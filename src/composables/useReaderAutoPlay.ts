@@ -152,6 +152,12 @@ export function useReaderAutoPlay(options: {
     )
   }
 
+  function handleSpaceKey(): boolean {
+    if (!isPlaying.value) return false
+    stop()
+    return true
+  }
+
   watch(
     () => options.isVertical.value,
     () => {
@@ -192,5 +198,6 @@ export function useReaderAutoPlay(options: {
     updateInterval,
     handleVolumeDirection,
     handleDirectionKey,
+    handleSpaceKey,
   }
 }

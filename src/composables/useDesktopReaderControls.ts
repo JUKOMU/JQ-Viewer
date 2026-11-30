@@ -14,6 +14,7 @@ interface UseDesktopReaderControlsOptions {
   onNextPage: () => void
   onVolumeDirection: (direction: ReaderDirection) => boolean
   onDirectionKey?: (direction: ArrowDirection) => boolean
+  onSpaceKey?: () => boolean
   setFullscreen: (enabled: boolean) => Promise<unknown>
   onFullscreenError: (error: unknown) => void
 }
@@ -78,6 +79,10 @@ export function useDesktopReaderControls(options: UseDesktopReaderControlsOption
     }
 
     if (isReaderControlTarget(event.target)) return
+    if (event.code === 'Space' && options.onSpaceKey?.()) {
+      event.preventDefault()
+      return
+    }
     const arrowKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
     if (arrowKeys.includes(event.key) && options.onDirectionKey?.(event.key as ArrowDirection)) {
       event.preventDefault()

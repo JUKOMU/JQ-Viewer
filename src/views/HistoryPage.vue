@@ -1634,7 +1634,7 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 .date-group + .date-group {
-  margin-top: 4px;
+  padding-top: 4px;
 }
 
 .date-group-heading {

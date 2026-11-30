@@ -2645,7 +2645,7 @@ const clearFailed = async () => {
 }
 
 .download-group + .download-group {
-  margin-top: 10px;
+  padding-top: 10px;
 }
 
 .section-header {

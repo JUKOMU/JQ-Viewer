@@ -121,17 +121,17 @@
             </div>
           </div>
 
-          <!-- 默认宽度 -->
-          <div v-if="!isAndroidRuntime" class="row divider reader-width-row">
+          <!-- 显示宽度 -->
+          <div class="row divider reader-width-row">
             <div class="row-left">
-              <span class="row-title">默认宽度</span>
+              <span class="row-title">显示宽度</span>
               <span class="row-subtitle">
                 {{ readerWidthPercent === null ? '自动适配' : `${readerWidthPercent}%` }}
               </span>
             </div>
             <div class="row-right reader-width-right">
               <input
-                aria-label="默认宽度"
+                aria-label="显示宽度"
                 type="range"
                 min="0"
                 max="100"
@@ -1191,7 +1191,7 @@ function onDisplayModeChange(mode: string) {
   JmcomicService.setReaderDisplayMode(mode).catch(() => {})
 }
 
-// ---- 默认宽度 ----
+// ---- 显示宽度 ----
 function onReaderWidthInput(event: Event) {
   const value = Number((event.target as HTMLInputElement).value)
   if (!Number.isFinite(value)) return

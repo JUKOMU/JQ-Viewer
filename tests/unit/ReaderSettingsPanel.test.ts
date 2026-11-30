@@ -92,7 +92,7 @@ vi.mock('@/services/SettingsService', () => ({
 
 import ReaderSettingsPanel from '@/components/reader/ReaderSettingsPanel.vue'
 
-describe('ReaderSettingsPanel Desktop 宿主能力', () => {
+describe('ReaderSettingsPanel 宿主能力', () => {
   test('明确展示不可用原因并禁用对应设置', () => {
     const wrapper = mount(ReaderSettingsPanel, { props: { isVertical: true } })
 
@@ -120,13 +120,13 @@ describe('ReaderSettingsPanel Desktop 宿主能力', () => {
   })
 })
 
-test.each([true, false])('桌面宽度实时变更和独立重置，纵向=%s', async (isVertical) => {
+test.each([true, false])('宽度实时变更和独立重置，纵向=%s', async (isVertical) => {
   const { SettingsStore } = await import('@/services/SettingsService')
   const wrapper = mount(ReaderSettingsPanel, {
-    props: { isVertical, showWidthControl: true, widthPercent: null },
+    props: { isVertical, widthPercent: null },
   })
   expect(wrapper.text()).toContain('自动适配')
-  const slider = wrapper.get('input[aria-label="默认宽度"]')
+  const slider = wrapper.get('input[aria-label="显示宽度"]')
   await slider.setValue('100')
   expect(wrapper.emitted('update:width-percent')?.at(-1)).toEqual([100])
   expect(SettingsStore.setReaderWidthPercent).toHaveBeenLastCalledWith(100)
@@ -141,9 +141,9 @@ test.each([true, false])('桌面宽度实时变更和独立重置，纵向=%s', 
   wrapper.unmount()
 })
 
-test('非桌面阅读设置隐藏宽度控件', () => {
+test('阅读设置始终显示宽度控件', () => {
   const wrapper = mount(ReaderSettingsPanel, { props: { isVertical: true } })
-  expect(wrapper.find('input[aria-label="默认宽度"]').exists()).toBe(false)
+  expect(wrapper.find('input[aria-label="显示宽度"]').exists()).toBe(true)
   expect(wrapper.find('input[aria-label="自动播放速度"]').exists()).toBe(true)
   wrapper.unmount()
 })

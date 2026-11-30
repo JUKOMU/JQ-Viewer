@@ -285,18 +285,18 @@ describe('SettingPage 导出格式重置', () => {
     wrapper.unmount()
   })
 
-  test('Desktop 展示默认宽度并支持重置为自动适配', async () => {
+  test('Desktop 展示显示宽度并支持重置为自动适配', async () => {
     mocks.runtimePlatform = 'windows'
 
     const wrapper = mount(SettingPage)
     await flushPromises()
 
-    const row = wrapper.findAll('.row').find((candidate) => candidate.text().includes('默认宽度'))
+    const row = wrapper.findAll('.row').find((candidate) => candidate.text().includes('显示宽度'))
     expect(row).toBeDefined()
-    expect(row?.find('input[aria-label="默认宽度"]').exists()).toBe(true)
+    expect(row?.find('input[aria-label="显示宽度"]').exists()).toBe(true)
     expect(row?.text()).toContain('自动适配')
 
-    const input = row?.find('input[aria-label="默认宽度"]')
+    const input = row?.find('input[aria-label="显示宽度"]')
     await input?.setValue('60')
     await input?.trigger('input')
     await flushPromises()
@@ -307,6 +307,16 @@ describe('SettingPage 导出格式重置', () => {
     await flushPromises()
     expect(mocks.setReaderWidthPercent).toHaveBeenLastCalledWith(null)
     expect(row?.text()).toContain('自动适配')
+    wrapper.unmount()
+  })
+
+  test('Android 设置页展示显示宽度', async () => {
+    const wrapper = mount(SettingPage)
+    await flushPromises()
+
+    const row = wrapper.findAll('.row').find((candidate) => candidate.text().includes('显示宽度'))
+    expect(row).toBeDefined()
+    expect(row?.find('input[aria-label="显示宽度"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

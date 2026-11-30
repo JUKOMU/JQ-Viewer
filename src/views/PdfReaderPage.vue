@@ -85,7 +85,6 @@
       <ReaderSettingsPanel
         v-if="settingsPanelVisible"
         :is-vertical="isVertical"
-        :show-width-control="isDesktopRuntime"
         :width-percent="readerWidthPercent"
         @update:width-percent="readerWidthPercent = $event"
         @update:auto-play-interval="autoPlay.updateInterval"
@@ -179,7 +178,7 @@ const fileId = computed(() => Number(route.query.fileId) || 0)
 
 // ---- 核心状态 ----
 const isVertical = ref(SettingsStore.getReaderDisplayMode() === 'vertical')
-const readerWidthPercent = ref(isDesktopRuntime ? SettingsStore.getReaderWidthPercent() : null)
+const readerWidthPercent = ref(SettingsStore.getReaderWidthPercent())
 const currentIndex = ref(0)
 const totalCount = ref(0)
 const imageMap = ref<Map<number, string>>(new Map())

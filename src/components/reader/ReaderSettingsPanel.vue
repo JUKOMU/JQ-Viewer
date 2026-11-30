@@ -25,16 +25,16 @@
           </div>
         </div>
 
-        <div v-if="showWidthControl" class="setting-row divider width-setting">
+        <div class="setting-row divider width-setting">
           <div class="setting-left">
-            <span class="setting-label">默认宽度</span>
+            <span class="setting-label">显示宽度</span>
             <span class="setting-sub">{{
               widthPercent === null ? '自动适配' : `${widthPercent}%`
             }}</span>
           </div>
           <div class="setting-right width-control">
             <input
-              aria-label="默认宽度"
+              aria-label="显示宽度"
               type="range"
               min="0"
               max="100"
@@ -334,10 +334,9 @@ defineOptions({ name: 'ReaderSettingsPanel' })
 withDefaults(
   defineProps<{
     isVertical: boolean
-    showWidthControl?: boolean
     widthPercent?: number | null
   }>(),
-  { showWidthControl: false, widthPercent: null },
+  { widthPercent: null },
 )
 
 const emit = defineEmits<{

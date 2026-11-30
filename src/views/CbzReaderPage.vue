@@ -81,7 +81,6 @@
       <ReaderSettingsPanel
         v-if="settingsPanelVisible"
         :is-vertical="isVertical"
-        :show-width-control="isDesktopRuntime"
         :width-percent="readerWidthPercent"
         @update:width-percent="readerWidthPercent = $event"
         @update:auto-play-interval="autoPlay.updateInterval"
@@ -142,7 +141,7 @@ const coverUrl = computed(() => (route.query.coverUrl as string) || '')
 const fileId = computed(() => Number(route.query.fileId) || 0)
 
 const isVertical = ref(SettingsStore.getReaderDisplayMode() === 'vertical')
-const readerWidthPercent = ref(isDesktopRuntime ? SettingsStore.getReaderWidthPercent() : null)
+const readerWidthPercent = ref(SettingsStore.getReaderWidthPercent())
 const toolbarVisible = ref(true)
 const settingsPanelVisible = ref(false)
 const readerRoot = ref<HTMLElement | null>(null)

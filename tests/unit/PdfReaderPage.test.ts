@@ -21,6 +21,8 @@ const deferred = <T>(): Deferred<T> => {
 }
 
 const mocks = vi.hoisted(() => ({
+  runtimePlatform: 'windows' as 'android' | 'windows',
+  readerWidthPercent: null as number | null,
   route: {
     query: {
       fileRef: '/books/test.pdf',
@@ -94,6 +96,7 @@ vi.mock('@/services/PdfReaderService', () => ({
 
 vi.mock('@/runtime/runtimeContext', () => ({
   getRuntime: () => ({
+    platform: mocks.runtimePlatform,
     services: {
       reader: {
         orientation: { available: true, api: {} },
@@ -133,7 +136,7 @@ vi.mock('@/services/JmcomicService', () => ({
 
 vi.mock('@/services/SettingsService', () => ({
   SettingsStore: {
-    getReaderWidthPercent: vi.fn(() => null),
+    getReaderWidthPercent: vi.fn(() => mocks.readerWidthPercent),
     setReaderWidthPercent: vi.fn(),
     getReaderDisplayMode: () => mocks.displayMode,
     getReaderPreloadPages: () => mocks.preloadPages,
@@ -356,6 +359,8 @@ function triggerResize() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.runtimePlatform = 'windows'
+  mocks.readerWidthPercent = null
   mocks.displayMode = 'vertical'
   mocks.preloadPages = 1
   mocks.setRouteQuery?.({
@@ -748,5 +753,16 @@ test('PDF 调宽后按新宽度重新渲染，切换模式和重置保留独立�
   panel.vm.$emit('update:width-percent', null)
   await settle()
   expect(currentView(wrapper).attributes('width-percent')).toBeUndefined()
+  wrapper.unmount()
+})
+
+test('Android PDF 阅读页读取显示宽度', async () => {
+  mocks.runtimePlatform = 'android'
+  mocks.readerWidthPercent = 45
+
+  const wrapper = mountPage()
+  await settle()
+
+  expect(currentView(wrapper).attributes('width-percent')).toBe('45')
   wrapper.unmount()
 })

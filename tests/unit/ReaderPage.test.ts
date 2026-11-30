@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ImageInfo, PhotoDetail, PreloadResult } from '@/services/JmcomicTypes'
 
 const mocks = vi.hoisted(() => ({
+  runtimePlatform: 'windows' as 'android' | 'windows',
+  readerWidthPercent: null as number | null,
   setRouteSource: undefined as undefined | ((source?: string) => void),
   setRouteChapterId: undefined as undefined | ((chapterId: string) => void),
   router: {
@@ -68,6 +70,7 @@ vi.mock('@ionic/vue', async () => {
 
 vi.mock('@/runtime/runtimeContext', () => ({
   getRuntime: () => ({
+    platform: mocks.runtimePlatform,
     services: {
       reader: {
         orientation: { available: true, api: {} },
@@ -105,7 +108,7 @@ vi.mock('@/services/JmcomicService', () => ({
 
 vi.mock('@/services/SettingsService', () => ({
   SettingsStore: {
-    getReaderWidthPercent: vi.fn(() => null),
+    getReaderWidthPercent: vi.fn(() => mocks.readerWidthPercent),
     setReaderWidthPercent: vi.fn(),
     getReaderPreloadPages: () => 1,
     getReaderDisplayMode: () => 'vertical',
@@ -274,6 +277,8 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
   beforeEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
+    mocks.runtimePlatform = 'windows'
+    mocks.readerWidthPercent = null
     mocks.setRouteSource?.('download')
     mocks.setRouteChapterId?.('chapter-1')
     mocks.autoShowToolbarAtEnd = false
@@ -307,7 +312,18 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     vi.useRealTimers()
   })
 
-  test('普通阅读页同步默认宽度到纵向和横向视图', async () => {
+  test('Android 普通阅读页读取显示宽度', async () => {
+    mocks.runtimePlatform = 'android'
+    mocks.readerWidthPercent = 45
+
+    const wrapper = mountReader()
+    await settle()
+
+    expect(wrapper.findComponent(VerticalScrollViewStub).attributes('width-percent')).toBe('45')
+    wrapper.unmount()
+  })
+
+  test('普通阅读页同步显示宽度到纵向和横向视图', async () => {
     const wrapper = mountReader()
     await settle()
     wrapper.findComponent(ReaderBottomToolbarStub).vm.$emit('open-settings')

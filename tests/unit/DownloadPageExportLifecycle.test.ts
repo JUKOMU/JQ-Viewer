@@ -902,7 +902,11 @@ describe('DownloadPage PDF keepAlive 生命周期', () => {
         mocks.exportBatch.mockResolvedValueOnce({
           tasks: outcome === 'accepted'
             ? [{ accepted: true }]
-            : [{ accepted: false, errorCode: 'PDF_OUTPUT_EXISTS', displayPath: '/pdf/existing.pdf' }],
+            : [{
+                accepted: false,
+                errorCode: 'PDF_OUTPUT_EXISTS',
+                conflicts: [{ volumeIndex: 1, target: 'existing', displayPath: '/pdf/existing.pdf' }],
+              }],
         })
       }
       mocks.route.query = { view: 'downloads' }
@@ -997,7 +1001,7 @@ describe('DownloadPage PDF keepAlive 生命周期', () => {
     wrapper.unmount()
   })
 
-  test('仅重提发生 PDF_OUTPUT_EXISTS 的原始任务并允许覆盖', async () => {
+  test('只对冲突任务回传对话框中已确认的分卷', async () => {
     const firstTask = { displayPath: '/pdf/first.pdf' }
     const conflictTask = { displayPath: '/pdf/conflict.pdf' }
     mocks.buildExportPlan.mockReturnValueOnce({
@@ -1013,6 +1017,10 @@ describe('DownloadPage PDF keepAlive 生命周期', () => {
             errorCode: 'PDF_OUTPUT_EXISTS',
             errorMessage: '目标已存在',
             displayPath: conflictTask.displayPath,
+            conflicts: [
+              { volumeIndex: 1, target: 'volume-1', displayPath: '/pdf/conflict_001-010.pdf' },
+              { volumeIndex: 3, target: 'volume-3', displayPath: '/pdf/conflict_021-030.pdf' },
+            ],
           },
         ],
       })
@@ -1039,13 +1047,13 @@ describe('DownloadPage PDF keepAlive 生命周期', () => {
     await flushPromises()
 
     expect(mocks.createAppAlert).toHaveBeenCalledOnce()
+    const message = mocks.createAppAlert.mock.calls[0][0].message
+    expect(message).toContain('/pdf/conflict_001-010.pdf')
+    expect(message).toContain('/pdf/conflict_021-030.pdf')
     expect(mocks.exportBatch).toHaveBeenCalledTimes(2)
-    expect(mocks.exportBatch.mock.calls[0][0]).toEqual([
-      expect.objectContaining({ allowOverwrite: false }),
-      expect.objectContaining({ allowOverwrite: false }),
-    ])
+    expect(mocks.exportBatch.mock.calls[0][0]).toEqual([firstTask, conflictTask])
     expect(mocks.exportBatch.mock.calls[1][0]).toEqual([
-      expect.objectContaining({ displayPath: conflictTask.displayPath, allowOverwrite: true }),
+      { ...conflictTask, overwriteTargets: ['volume-1', 'volume-3'] },
     ])
     expect(mocks.showToast).toHaveBeenCalledWith('PDF 导出已开始，请查看通知', 'success')
     wrapper.unmount()
@@ -1061,7 +1069,7 @@ describe('DownloadPage PDF keepAlive 生命周期', () => {
       tasks: [{
         accepted: false,
         errorCode: 'PDF_OUTPUT_EXISTS',
-        displayPath: task.displayPath,
+        conflicts: [{ volumeIndex: 1, target: 'volume-1', displayPath: task.displayPath }],
       }],
     })
     const wrapper = mount(DownloadPage)
@@ -1103,7 +1111,7 @@ describe('DownloadPage PDF keepAlive 生命周期', () => {
         {
           accepted: false,
           errorCode: 'PDF_OUTPUT_EXISTS',
-          displayPath: conflictTask.displayPath,
+          conflicts: [{ volumeIndex: 1, target: 'volume-1', displayPath: conflictTask.displayPath }],
         },
         {
           accepted: false,

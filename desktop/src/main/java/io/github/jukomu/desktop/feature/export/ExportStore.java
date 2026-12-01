@@ -643,7 +643,7 @@ public final class ExportStore {
         }
     }
 
-    public synchronized boolean prepareRetry(String exportId, boolean allowOverwrite) {
+    public synchronized boolean prepareRetry(String exportId, boolean allowOverwrite, List<Volume> volumes) {
         return transaction(connection -> {
             long now = System.currentTimeMillis();
             try (PreparedStatement statement = connection.prepareStatement(
@@ -659,10 +659,15 @@ public final class ExportStore {
             }
             try (PreparedStatement statement = connection.prepareStatement(
                 "UPDATE export_task_volumes SET status='pending',actual_page_count=0,file_size=0,"
-                    + "completed_at=NULL,updated_at=? WHERE export_id=?")) {
-                statement.setLong(1, now);
-                statement.setString(2, exportId);
-                statement.executeUpdate();
+                    + "completed_at=NULL,updated_at=?,temp_path=? WHERE export_id=? AND volume_index=?")) {
+                for (Volume volume : volumes) {
+                    statement.setLong(1, now);
+                    statement.setString(2, volume.tempPath());
+                    statement.setString(3, exportId);
+                    statement.setInt(4, volume.volumeIndex());
+                    statement.addBatch();
+                }
+                statement.executeBatch();
             }
             return true;
         }, "准备导出重试失败");
@@ -775,7 +780,7 @@ public final class ExportStore {
             rows.getLong("snapshot_revision"), rows.getInt("cancel_requested") == 1,
             rows.getString("error_code"), rows.getString("error_message"),
             rows.getLong("created_at"), nullableLong(rows, "started_at"),
-            rows.getLong("updated_at"), nullableLong(rows, "completed_at")
+            rows.getLong("updated_at"), nullableLong(rows, "completed_at"), null
         );
     }
 

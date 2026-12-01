@@ -25,6 +25,7 @@ import type {
   ImportLocalFileItem,
   ImportLocalFilesResult,
   ExportBatchResult,
+  ExportRetryConflict,
   ExportSubmissionTaskResult,
   ExportTask,
   ExportTaskRecord,
@@ -435,7 +436,7 @@ type RawExportTaskRecord = Omit<ExportTaskRecord, 'outputFile' | 'displayPath'> 
 }
 
 type RawExportSubmissionTaskResult = Partial<RawExportTaskRecord> &
-  Pick<ExportSubmissionTaskResult, 'accepted' | 'errorCode' | 'errorMessage'>
+  Pick<ExportSubmissionTaskResult, 'accepted' | 'errorCode' | 'errorMessage' | 'conflicts'>
 
 function toLocalFileRecord(file: RawLocalFileRecord): LocalFileRecord {
   return { ...file, fileRef: asFileRef(file.fileRef) }
@@ -638,11 +639,11 @@ function createLocalFileService(events: BackendEvents, fetcher: BackendFetch): L
       requestBackend<RawExportTaskRecord>(fetcher, 'cancelExport', { exportId }).then(
         toExportTaskRecord,
       ),
-    retryExport: (exportId, allowOverwrite = false) =>
-      requestBackend<RawExportTaskRecord>(fetcher, 'retryExport', {
+    retryExport: (exportId, overwriteTargets) =>
+      requestBackend<RawExportTaskRecord | ExportRetryConflict>(fetcher, 'retryExport', {
         exportId,
-        allowOverwrite,
-      }).then(toExportTaskRecord),
+        overwriteTargets,
+      }).then((result) => ('conflicts' in result ? result : toExportTaskRecord(result))),
     deleteExportTask: (exportId) =>
       requestBackend<{ success: boolean }>(fetcher, 'deleteExportTask', { exportId }),
     deleteImportedLocalFile: (id) =>

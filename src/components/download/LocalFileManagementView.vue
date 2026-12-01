@@ -284,6 +284,7 @@ import { JmcomicService, sanitizeError, showToast } from '@/services/JmcomicServ
 import { LocalFileImportService } from '@/services/LocalFileImportService'
 import { normalizeRuntimeError } from '@/runtime/errors'
 import { getExportErrorMessageFrom } from '@/services/ExportErrorService'
+import { confirmExportOverwrite } from '@/services/ExportOverwriteService'
 import { LocalFileManagementService } from '@/services/LocalFileManagementService'
 import type {
   LocalFileRecord,
@@ -1062,35 +1063,29 @@ const cancelTask = async (task: ExportTaskRecord) => {
   }
 }
 const retryTask = async (task: ExportTaskRecord) => {
-  const alert = await createAppAlert({
-    header: '确认重试整个任务',
-    message:
-      '将从第一卷开始重新导出并覆盖已有同名文件。成功写完的卷会立即替换；若后续卷失败，未处理的旧卷会保留，但不计入本次结果。',
-    buttons: [
-      { text: '取消', role: 'cancel' },
-      {
-        text: '重新导出',
-        role: 'confirm',
-        handler: () => {
-          void (async () => {
-            try {
-              const updated = await LocalFileManagementService.retryTask(task.exportId, true)
-              mergeTaskIntoWindow(updated)
-            } catch (error) {
-              const runtimeError = normalizeRuntimeError(error)
-              if (runtimeError.code === 'not-found' || runtimeError.code === 'conflict') {
-                await requestTasksReload()
-                await showToast(getExportErrorMessageFrom(error, 'retry'), 'medium')
-                return
-              }
-              await showToast(getExportErrorMessageFrom(error, 'retry'), 'danger')
-            }
-          })()
-        },
-      },
-    ],
-  })
-  await alert.present()
+  try {
+    let result = await LocalFileManagementService.retryTask(task.exportId)
+    if ('conflicts' in result) {
+      if (!(await confirmExportOverwrite(task.format, result.conflicts))) return
+      result = await LocalFileManagementService.retryTask(
+        task.exportId,
+        result.conflicts.map(({ target }) => target),
+      )
+      if ('conflicts' in result) {
+        await showToast('导出目录出现新的同名文件，请重新确认后重试。', 'medium')
+        return
+      }
+    }
+    mergeTaskIntoWindow(result)
+  } catch (error) {
+    const runtimeError = normalizeRuntimeError(error)
+    if (runtimeError.code === 'not-found' || runtimeError.code === 'conflict') {
+      await requestTasksReload()
+      await showToast(getExportErrorMessageFrom(error, 'retry'), 'medium')
+      return
+    }
+    await showToast(getExportErrorMessageFrom(error, 'retry'), 'danger')
+  }
 }
 const deleteTask = async (task: ExportTaskRecord) => {
   const alert = await createAppAlert({

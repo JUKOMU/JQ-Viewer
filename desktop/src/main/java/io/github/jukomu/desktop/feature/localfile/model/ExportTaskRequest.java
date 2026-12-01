@@ -21,7 +21,7 @@ public record ExportTaskRequest(
     Boolean useOriginal,
     Double compressionRatio,
     Integer splitPages,
-    Boolean allowOverwrite,
+    List<String> overwriteTargets,
     Boolean deleteSourceAfterExport,
     Boolean retainDownloadEntry
 ) {
@@ -30,9 +30,9 @@ public record ExportTaskRequest(
                              String chapterId, String chapterTitle,
                              List<ExportTaskChapterRequest> chapters, ExportTargetRequest target,
                              String displayPath, Boolean useOriginal, Double compressionRatio,
-                             Integer splitPages, Boolean allowOverwrite) {
+                             Integer splitPages, List<String> overwriteTargets) {
         this(format, mode, albumId, albumTitle, coverUrl, authors, isSingleEpisode, chapterId,
             chapterTitle, chapters, target, displayPath, useOriginal, compressionRatio,
-            splitPages, allowOverwrite, false, false);
+            splitPages, overwriteTargets, false, false);
     }
 }

@@ -2,10 +2,13 @@ package io.github.jukomu.feature.export;
 
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 public class ExportTargetPathTest {
 
@@ -24,6 +27,19 @@ public class ExportTargetPathTest {
         assertEquals(".pdf", ExportTargetPath.normalize("???.pdf"));
         assertEquals("book/chapter_name.pdf",
             ExportTargetPath.normalize("book/??chapter:name??.pdf"));
+    }
+
+    @Test
+    public void truncatesOnUtf8BoundariesAndKeepsVolumeRanges() {
+        String title = "长标题🍀".repeat(120) + ".pdf";
+        String name = ExportTargetPath.normalize(title);
+        String volume = ExportTargetPath.withVolumeSuffix(name, 1000, 1010);
+
+        assertTrue(volume.endsWith("_1000-1010.pdf"));
+        assertTrue(volume.getBytes(StandardCharsets.UTF_8).length <= 255);
+        assertEquals(volume, new String(volume.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
+        assertArrayEquals(new String[]{"series__one", "book__title.pdf"},
+            ExportTargetPath.validatedSegments("series__one/book__title.pdf"));
     }
 
     @Test

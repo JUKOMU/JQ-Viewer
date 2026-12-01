@@ -654,7 +654,7 @@ export interface ExportTask {
   useOriginal: boolean
   compressionRatio: number // 0.1~1.0
   splitPages: number // 0=不分卷, >0=每卷页数
-  allowOverwrite?: boolean
+  overwriteTargets?: string[]
   deleteSourceAfterExport: boolean
   retainDownloadEntry: boolean
 }
@@ -714,7 +714,21 @@ export type ExportSubmissionTaskResult = Partial<ExportTaskRecord> & {
   accepted: boolean
   errorCode?: string
   errorMessage?: string
+  conflicts?: ExportOverwriteConflict[]
 }
+
+export interface ExportOverwriteConflict {
+  volumeIndex: number
+  target: string
+  displayPath: string
+}
+
+export interface ExportRetryConflict {
+  exportId: string
+  conflicts: ExportOverwriteConflict[]
+}
+
+export type ExportRetryResult = ExportTaskRecord | ExportRetryConflict
 
 export interface ExportBatchResult {
   tasks: ExportSubmissionTaskResult[]

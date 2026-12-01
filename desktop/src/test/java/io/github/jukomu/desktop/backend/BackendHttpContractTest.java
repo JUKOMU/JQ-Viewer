@@ -382,8 +382,7 @@ class BackendHttpContractTest {
                             + "/exported.pdf"),
                     Map.entry("useOriginal", true),
                     Map.entry("compressionRatio", 1D),
-                    Map.entry("splitPages", 0),
-                    Map.entry("allowOverwrite", false)
+                    Map.entry("splitPages", 0)
             ))));
             ObjectNode exported = body(post(http, base, requestedMethods,
                     "exportBatch", exportBody));
@@ -394,9 +393,15 @@ class BackendHttpContractTest {
                     "getExportTasks", "{\"limit\":50}"));
             ObjectNode cancelledCompletedExport = body(post(http, base, requestedMethods,
                     "cancelExport", "{\"exportId\":\"" + exportId + "\"}"));
+            ObjectNode retryConflict = body(post(http, base, requestedMethods,
+                    "retryExport", MAPPER.writeValueAsString(Map.of("exportId", exportId))));
+            assertEquals(exportId, retryConflict.path("exportId").asText());
+            assertEquals("PDF_OUTPUT_EXISTS", retryConflict.path("errorCode").asText());
+            assertEquals(1, retryConflict.path("conflicts").size());
+            String target = retryConflict.path("conflicts").get(0).required("target").asText();
             ObjectNode retriedExport = body(post(http, base, requestedMethods,
-                    "retryExport", "{\"exportId\":\"" + exportId
-                            + "\",\"allowOverwrite\":true}"));
+                    "retryExport", MAPPER.writeValueAsString(Map.of(
+                            "exportId", exportId, "overwriteTargets", List.of(target)))));
             ObjectNode completedRetry = waitForPdfExport(
                     http, base, requestedMethods, exportId, "completed");
             assertOk(post(http, base, requestedMethods, "deleteExportTask",

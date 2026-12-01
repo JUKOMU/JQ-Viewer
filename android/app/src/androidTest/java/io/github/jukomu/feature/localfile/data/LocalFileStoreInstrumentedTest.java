@@ -454,9 +454,13 @@ public class LocalFileStoreInstrumentedTest {
         store.updateExportProgress(
             "export-retry", "completed", "completed", 2, 2, 1, 1, null, null);
 
-        assertTrue(store.prepareExportRetry("export-retry", true));
+        JSONArray retryVolumes = store.getExportVolumes("export-retry");
+        String retryTemp = new File(context.getCacheDir(), "new-retry.tmp").getAbsolutePath();
+        retryVolumes.getJSONObject(0).put("tempPath", retryTemp);
+        assertTrue(store.prepareExportRetry("export-retry", true, retryVolumes));
         assertEquals("queued", store.getExportTask("export-retry").optString("status"));
         assertEquals("pending", store.getExportVolume("export-retry", 1).optString("status"));
+        assertEquals(retryTemp, store.getExportVolume("export-retry", 1).getString("tempPath"));
     }
 
     @Test
@@ -504,7 +508,8 @@ public class LocalFileStoreInstrumentedTest {
         store.updateExportProgress("export-partial-retry", "completed", "completed",
             3, 3, 3, 3, null, null);
 
-        assertTrue(store.prepareExportRetry("export-partial-retry", true));
+        assertTrue(store.prepareExportRetry("export-partial-retry", true,
+            store.getExportVolumes("export-partial-retry")));
         assertTrue(store.claimQueuedExport("export-partial-retry"));
         JSONObject first = store.getExportVolume("export-partial-retry", 1);
         store.completeVolumeAndRegisterFile("export-partial-retry", 1,

@@ -2,8 +2,10 @@ package io.github.jukomu.feature.export;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 
 /**
  * PDF/归档共用的最终文件提交；临时文件完成后再发布到最终路径。
@@ -24,7 +26,19 @@ public final class OutputFilePublisher {
             Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             return;
         }
-        // 同目录移动默认不替换已有目标，并在发布时才让目标路径可见。
-        Files.move(temporary.toPath(), target.toPath());
+        // 独占创建把同名检查和占用目标合为一次操作。
+        OutputStream created = Files.newOutputStream(target.toPath(), StandardOpenOption.CREATE_NEW,
+            StandardOpenOption.WRITE);
+        try (OutputStream output = created) {
+            Files.copy(temporary.toPath(), output);
+        } catch (IOException | RuntimeException failure) {
+            try {
+                Files.delete(target.toPath());
+            } catch (IOException | RuntimeException cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
+        Files.delete(temporary.toPath());
     }
 }

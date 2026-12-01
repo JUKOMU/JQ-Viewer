@@ -690,11 +690,6 @@ describe('LocalFileManagementView', () => {
     mocks.retryExport.mockRejectedValueOnce(
       new RuntimeError('conflict', '相同章节已有任务正在运行'),
     )
-    mocks.alertCreate.mockImplementationOnce(async (options: any) => {
-      await options.buttons[1].handler()
-      return { present: vi.fn() }
-    })
-
     const wrapper = mountManagement({ props: { initialView: 'tasks' } })
     await flushPromises()
     const initialCalls = mocks.getExportTasks.mock.calls.length

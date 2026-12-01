@@ -19,6 +19,22 @@ final class ExportTargetPath {
     }
 
     static List<String> segments(String targetName) {
+        String[] rawSegments = validatedSegments(targetName);
+        List<String> result = new ArrayList<>(rawSegments.length);
+        for (int index = 0; index < rawSegments.length; index++) {
+            String sanitized = index == rawSegments.length - 1
+                ? sanitizeFileName(rawSegments[index], "")
+                : sanitizeSegment(rawSegments[index], 255);
+            if (index == rawSegments.length - 1 && sanitized.isEmpty()) {
+                throw new IllegalArgumentException("targetName 文件名不能为空");
+            }
+            if (!sanitized.isEmpty()) result.add(sanitized);
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /** 已生成或持久化的卷名只校验相对路径，保留各段的原始拼写。 */
+    static String[] validatedSegments(String targetName) {
         if (targetName == null || targetName.isEmpty()) {
             throw new IllegalArgumentException("targetName 不能为空");
         }
@@ -29,38 +45,27 @@ final class ExportTargetPath {
         }
 
         String[] rawSegments = normalized.split("/", -1);
-        List<String> result = new ArrayList<>(rawSegments.length);
-        for (int index = 0; index < rawSegments.length; index++) {
-            String segment = rawSegments[index];
+        for (String segment : rawSegments) {
             if (segment.isEmpty()) {
                 throw new IllegalArgumentException("targetName 不能包含空目录段");
             }
             if (".".equals(segment) || "..".equals(segment)) {
                 throw new IllegalArgumentException("targetName 不能包含 . 或 .. 目录段");
             }
-            String sanitized = index == rawSegments.length - 1
-                ? sanitizeFileName(segment)
-                : sanitizeSegment(segment);
-            if (index == rawSegments.length - 1 && sanitized.isEmpty()) {
-                throw new IllegalArgumentException("targetName 文件名不能为空");
-            }
-            if (!sanitized.isEmpty()) result.add(sanitized);
         }
-        return Collections.unmodifiableList(result);
+        return rawSegments;
     }
 
     static String basename(String targetName) {
-        List<String> segments = segments(targetName);
-        return segments.get(segments.size() - 1);
+        String[] segments = validatedSegments(targetName);
+        return segments[segments.length - 1];
     }
 
     static String withVolumeSuffix(String targetName, int startPage, int endPage) {
-        String normalized = normalize(targetName);
-        int separator = normalized.lastIndexOf('.');
-        String extension = separator >= 0 ? normalized.substring(separator) : "";
-        String base = separator >= 0 ? normalized.substring(0, separator) : normalized;
-        return base + String.format(java.util.Locale.ROOT,
-            "_%03d-%03d%s", startPage, endPage, extension);
+        int slash = targetName.lastIndexOf('/');
+        String suffix = String.format(java.util.Locale.ROOT, "_%03d-%03d", startPage, endPage);
+        return targetName.substring(0, slash + 1)
+            + sanitizeFileName(targetName.substring(slash + 1), suffix);
     }
 
     private static boolean isWindowsAbsolute(String value) {
@@ -69,7 +74,7 @@ final class ExportTargetPath {
             && value.charAt(1) == ':';
     }
 
-    private static String sanitizeSegment(String segment) {
+    private static String sanitizeSegment(String segment, int limit) {
         String sanitized = segment
             .replace(':', '_')
             .replace('*', '_')
@@ -80,15 +85,22 @@ final class ExportTargetPath {
             .replace('|', '_')
             .replaceAll("_+", "_")
             .replaceAll("^[_.\\s]+|[_.\\s]+$", "");
-        return sanitized.substring(0, Math.min(255, sanitized.length()));
+        int end = 0;
+        while (end < sanitized.length()) {
+            int point = sanitized.codePointAt(end);
+            int units = Character.charCount(point);
+            int bytes = point <= 0x7f ? 1 : point <= 0x7ff ? 2 : units + 2;
+            if (limit < bytes) break;
+            limit -= bytes;
+            end += units;
+        }
+        return sanitized.substring(0, end).replaceAll("[_.\\s]+$", "");
     }
 
-    private static String sanitizeFileName(String segment) {
+    private static String sanitizeFileName(String segment, String suffix) {
         int separator = segment.lastIndexOf('.');
         String extension = separator >= 0 ? segment.substring(separator) : "";
         String base = separator >= 0 ? segment.substring(0, separator) : segment;
-        String sanitizedBase = sanitizeSegment(base);
-        int maxBaseLength = Math.max(0, 255 - extension.length());
-        return sanitizedBase.substring(0, Math.min(maxBaseLength, sanitizedBase.length())) + extension;
+        return sanitizeSegment(base, 255 - suffix.length() - extension.length()) + suffix + extension;
     }
 }

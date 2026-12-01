@@ -309,10 +309,11 @@ function createLocalFileService(native: JmcomicClient, events: BackendEvents): L
       withRuntimeError(async () => toExportTaskRecord(await native.getExportTask({ exportId }))),
     cancelExport: (exportId) =>
       withRuntimeError(async () => toExportTaskRecord(await native.cancelExport({ exportId }))),
-    retryExport: (exportId, allowOverwrite = false) =>
-      withRuntimeError(async () =>
-        toExportTaskRecord(await native.retryExport({ exportId, allowOverwrite })),
-      ),
+    retryExport: (exportId, overwriteTargets) =>
+      withRuntimeError(async () => {
+        const result = await native.retryExport({ exportId, overwriteTargets })
+        return 'conflicts' in result ? result : toExportTaskRecord(result)
+      }),
     deleteExportTask: (exportId) =>
       withRuntimeError(() => native.deleteExportTask({ exportId })),
     deleteImportedLocalFile: (id) => withRuntimeError(() => native.deleteImportedLocalFile({ id })),

@@ -181,6 +181,21 @@ describe('PDF export plan', () => {
     expect(ExportService.sanitizeSegment(normalized)).toBe(normalized)
   })
 
+  it.each(['android', 'linux', 'windows'] as const)(
+    'reserves room for volume suffixes without splitting emoji on %s',
+    async (platform) => {
+      await ExportService.initialize(preferencesStore, platform)
+      const base = '/exports/' + '漫画🍀'.repeat(150) + '.pdf'
+      const names = buildExportOutputPaths(base, 1005, 999).map((path) => path.split('/').at(-1)!)
+      expect(names[0]).toMatch(/_001-999\.pdf$/)
+      expect(names[1]).toMatch(/_1000-1005\.pdf$/)
+      for (const name of names) {
+        expect(platform === 'windows' ? name.length : Buffer.byteLength(name)).toBeLessThanOrEqual(255)
+        expect(name).not.toMatch(/[\uD800-\uDFFF]/u)
+      }
+    },
+  )
+
   it('normalizes a Windows drive root without mixed separators', () => {
     expect(
       ExportService.buildTemplatePath('C:\\', '', 'book', EXPORT_SAMPLE_DATA, 'pdf'),

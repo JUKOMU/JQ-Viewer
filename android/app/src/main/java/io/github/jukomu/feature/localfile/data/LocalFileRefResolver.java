@@ -153,20 +153,29 @@ public final class LocalFileRefResolver {
 
     public static DocumentFile findChild(Context context, DocumentFile folder, String name)
         throws IOException {
+        return findChild(context, folder, name, false);
+    }
+
+    /** 导出目标只允许一个同名文档，避免在多个文档间误选覆盖对象。 */
+    public static DocumentFile findChild(Context context, DocumentFile folder, String name,
+                                         boolean requireUnique) throws IOException {
         Uri parent = folder.getUri();
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(parent,
             DocumentsContract.getDocumentId(parent));
         try (Cursor cursor = queryDocument(context, children,
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME)) {
+            String documentId = null;
             while (cursor.moveToNext()) {
                 if (name.equals(cursor.getString(1))) {
-                    return DocumentFile.fromTreeUri(context,
-                        DocumentsContract.buildDocumentUriUsingTree(parent, cursor.getString(0)));
+                    if (documentId != null) throw new IOException("目标目录存在多个同名文档: " + name);
+                    documentId = cursor.getString(0);
+                    if (!requireUnique) break;
                 }
             }
+            return documentId == null ? null : DocumentFile.fromTreeUri(context,
+                DocumentsContract.buildDocumentUriUsingTree(parent, documentId));
         }
-        return null;
     }
 
     /**

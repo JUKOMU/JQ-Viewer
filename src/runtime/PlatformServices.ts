@@ -7,6 +7,7 @@ import type {
   ExportBatchResult,
   ExportFormat,
   ExportProgressEvent,
+  ExportRetryResult,
   ExportStatus,
   ExportTask,
   ExportTaskRecord,
@@ -212,7 +213,7 @@ export interface LocalFileService {
   }): Promise<{ tasks: ExportTaskRecord[]; nextCursor?: string }>
   getExportTask(exportId: string): Promise<ExportTaskRecord>
   cancelExport(exportId: string): Promise<ExportTaskRecord>
-  retryExport(exportId: string, allowOverwrite?: boolean): Promise<ExportTaskRecord>
+  retryExport(exportId: string, overwriteTargets?: string[]): Promise<ExportRetryResult>
   deleteExportTask(exportId: string): Promise<{ success: boolean }>
   deleteImportedLocalFile(id: number): Promise<{ success: boolean }>
   updateLocalEpisodeType(

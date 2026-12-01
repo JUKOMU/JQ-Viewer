@@ -144,7 +144,7 @@ public final class ExportService implements AutoCloseable {
             try {
                 task = normalize(request);
                 long preflightStarted = System.nanoTime();
-                Plan plan = preflight(exportId, batchId, task, task.allowOverwrite());
+                Plan plan = preflight(exportId, batchId, task, request.overwriteTargets(), null, List.of());
                 logEvent("preflight", plan, "preflight", "queued", elapsed(preflightStarted),
                     0, plan.images().size(), 0, plan.volumes().size(), null, null, false, null);
                 if (store.hasActiveChapterConflict(plan.chapters())) {
@@ -163,8 +163,8 @@ public final class ExportService implements AutoCloseable {
             } catch (OutputExistsException exception) {
                 logEvent("failed", exportId, batchId, task.format(), "preflight", "failed", 0,
                     0, 0, 0, exception.code(), exception.getMessage(), false, exception);
-                results.add(ExportTaskResponse.rejected(task.format(),
-                    exception.code(), exception.getMessage(), task.displayPath()));
+                results.add(ExportTaskResponse.rejected(null, task.format(),
+                    exception.code(), exception.getMessage(), task.displayPath(), exception.conflicts));
             } catch (ExportException exception) {
                 logEvent("failed", exportId, batchId, task.format(), "preflight", "failed", 0,
                     0, 0, 0, exception.code(), exception.getMessage(), false, exception);
@@ -216,32 +216,35 @@ public final class ExportService implements AutoCloseable {
         return task;
     }
 
-    public synchronized ExportTaskResponse retry(String exportId, boolean allowOverwrite) {
+    public synchronized ExportTaskResponse retry(String exportId, List<String> overwriteTargets) {
         synchronized (downloadFiles) {
-            return retryWhileRootStable(exportId, allowOverwrite);
+            return retryWhileRootStable(exportId, overwriteTargets);
         }
     }
 
-    private ExportTaskResponse retryWhileRootStable(String exportId, boolean allowOverwrite) {
+    private ExportTaskResponse retryWhileRootStable(String exportId, List<String> overwriteTargets) {
         requireOpen();
         ExportTaskResponse persisted = requireTask(requireText(exportId, "exportId"));
         if (!ExportStore.isTerminal(persisted.status())) {
             throw ApiException.conflict("当前导出任务不能重试");
         }
-        NormalizedTask task = taskFromPersisted(persisted, store.chapters(exportId));
+        List<ExportStore.Chapter> chapters = store.chapters(exportId);
+        NormalizedTask task = taskFromPersisted(persisted, chapters);
         final Plan plan;
         try {
-            plan = preflight(exportId, persisted.batchId(), task, allowOverwrite);
-            ensureRetryLayoutUnchanged(store.chapters(exportId), store.volumes(exportId), plan);
+            plan = preflight(exportId, persisted.batchId(), task, overwriteTargets,
+                chapters, store.volumes(exportId));
         } catch (OutputExistsException exception) {
-            throw ApiException.conflict(exception.getMessage());
+            return ExportTaskResponse.rejected(exportId, task.format(), exception.code(),
+                exception.getMessage(), task.displayPath(), exception.conflicts);
         } catch (ExportException exception) {
             throw new ApiException("internal", 409, exception.getMessage());
         }
         if (store.hasActiveChapterConflict(plan.chapters())) {
             throw ApiException.conflict("相同章节已有导出任务正在排队或运行");
         }
-        if (!store.prepareRetry(exportId, allowOverwrite)) {
+        if (!store.prepareRetry(exportId, plan.volumes().stream().anyMatch(VolumePlan::overwrite),
+                plan.volumes().stream().map(VolumePlan::record).toList())) {
             throw ApiException.conflict("当前导出任务不能重试");
         }
         ExportTaskResponse queued = requireTask(exportId);
@@ -309,7 +312,12 @@ public final class ExportService implements AutoCloseable {
                     volume.record().endPage(), plan.images().size(), volume.record().volumeIndex(),
                     plan.volumes().size(), null, null, false, null);
                 long publishStarted = System.nanoTime();
-                publishTemporary(plan, volume);
+                Path target = ExportTargetResolver.resolvePersisted(
+                    plan.task().folderRef(), volume.record().targetName());
+                if (!target.equals(volume.outputFile())) {
+                    throw new ExportException(code(plan.task().format(), "TARGET_INVALID"), "导出目标位置已变化");
+                }
+                publishTemporary(plan.task().format(), volume);
                 logEvent("published", plan, "publishing", "running", elapsed(publishStarted),
                     volume.record().endPage(), plan.images().size(), volume.record().volumeIndex(),
                     plan.volumes().size(), null, null, false, null);
@@ -461,7 +469,9 @@ public final class ExportService implements AutoCloseable {
         String exportId,
         String batchId,
         NormalizedTask task,
-        boolean allowOverwrite
+        List<String> overwriteTargets,
+        List<ExportStore.Chapter> persistedChapters,
+        List<ExportStore.Volume> persistedVolumes
     ) throws ExportException {
         List<ExportStore.Chapter> chapters = new ArrayList<>();
         List<Path> images = new ArrayList<>();
@@ -517,6 +527,11 @@ public final class ExportService implements AutoCloseable {
         }
         if (images.isEmpty()) throw new ExportException("DOWNLOAD_MANIFEST_INVALID", "没有可导出的图片");
 
+        if (persistedChapters != null) {
+            ensureRetryLayoutUnchanged(persistedChapters, persistedVolumes, chapters,
+                images.size(), task.splitPages(), task.format());
+        }
+
         Path root;
         try {
             root = io.github.jukomu.desktop.feature.files.FileReferences.parseFolder(task.folderRef());
@@ -533,12 +548,12 @@ public final class ExportService implements AutoCloseable {
             albumTitle, coverUrl, authors, singleEpisode, resolvedDisplayTitle,
             chapters.stream().map(c -> new RequestedChapter(c.albumId(), c.chapterId(),
                 c.chapterTitle(), c.sortOrder())).toList(), task.folderRef(), task.targetName(),
-            task.preserveTargetName(),
             task.displayPath(), task.useOriginal(), task.compressionRatio(), task.splitPages(),
-            allowOverwrite, task.deleteSourceAfterExport(), task.retainDownloadEntry());
+            task.deleteSourceAfterExport(), task.retainDownloadEntry());
         // 元数据补全后再构造目标卷，确保后续目标布局使用已固定的任务快照。
         List<VolumePlan> volumes = buildVolumes(
-            exportId, resolved, images.size(), allowOverwrite);
+            exportId, resolved, images.size(), overwriteTargets == null ? Set.of() : new HashSet<>(overwriteTargets),
+            persistedChapters == null ? null : persistedVolumes);
         return new Plan(exportId, batchId, resolved,
             List.copyOf(chapters), List.copyOf(images), List.copyOf(volumes));
     }
@@ -547,47 +562,51 @@ public final class ExportService implements AutoCloseable {
         String exportId,
         NormalizedTask task,
         int totalPages,
-        boolean allowOverwrite
+        Set<String> overwriteTargets,
+        List<ExportStore.Volume> persistedVolumes
     ) throws ExportException {
         int pagesPerVolume = task.splitPages() > 0 ? task.splitPages() : totalPages;
-        int volumeCount = (totalPages + pagesPerVolume - 1) / pagesPerVolume;
+        int volumeCount = 1 + (totalPages - 1) / pagesPerVolume;
         List<VolumePlan> volumes = new ArrayList<>(volumeCount);
+        List<ExportTaskResponse.OverwriteConflict> conflicts = new ArrayList<>();
+        String taskKey = task.mode() + ":" + task.chapters().stream()
+            .map(chapter -> chapter.albumId() + "/" + chapter.chapterId()).toList();
         for (int index = 0; index < volumeCount; index++) {
             int start = index * pagesPerVolume;
-            int end = Math.min(totalPages, start + pagesPerVolume);
-            String targetName = volumeCount == 1 ? task.targetName()
-                : withVolumeSuffix(task.targetName(), start + 1, end);
+            int end = start + Math.min(totalPages - start, pagesPerVolume);
+            String targetName = persistedVolumes != null ? persistedVolumes.get(index).targetName()
+                : volumeCount == 1 ? task.targetName() : ExportTargetResolver.withVolumeSuffix(
+                    task.targetName(), String.format(Locale.ROOT, "_%03d-%03d", start + 1, end));
             Path output;
             try {
-                output = task.preserveTargetName()
-                    ? ExportTargetResolver.resolvePersisted(task.folderRef(), targetName)
-                    : ExportTargetResolver.resolve(task.folderRef(), targetName);
+                output = ExportTargetResolver.resolvePersisted(task.folderRef(), targetName);
                 ensureCleanupTargetOutsideSources(task, output);
                 Files.createDirectories(output.getParent());
             } catch (RuntimeException | IOException exception) {
                 throw new ExportException(code(task.format(), "TARGET_INVALID"),
                     "导出目标路径无效", exception);
             }
+            boolean overwrite = false;
             if (Files.exists(output)) {
                 if (!Files.isRegularFile(output)) {
                     throw new ExportException(code(task.format(), "TARGET_INVALID"),
                         "导出目标不是普通文件");
                 }
-                if (!allowOverwrite) {
-                    throw new OutputExistsException(code(task.format(), "OUTPUT_EXISTS"),
-                        "目标文件已存在，请确认覆盖后重试: " + output);
-                }
+                String target = taskKey + ":" + (index + 1) + ":" + start + ":" + end + ":"
+                    + FileReferences.fileRef(output);
+                overwrite = overwriteTargets.contains(target);
+                if (!overwrite) conflicts.add(new ExportTaskResponse.OverwriteConflict(
+                    index + 1, target, output.toString()));
             }
-            String displayPath = volumeCount == 1 ? task.displayPath()
-                : withVolumeSuffix(task.displayPath(), start + 1, end);
-            Path temporary = output.resolveSibling("." + output.getFileName() + "."
-                + exportId + ".tmp." + task.format());
+            Path temporary = output.resolveSibling(".jq-export-" + exportId + "-" + (index + 1)
+                + ".tmp." + task.format());
             ExportStore.Volume record = new ExportStore.Volume(
                 index + 1, start, end, end - start, targetName,
-                displayPath == null || displayPath.isBlank() ? output.toString() : displayPath,
-                temporary.toString());
-            volumes.add(new VolumePlan(record, output, temporary));
+                output.toString(), temporary.toString());
+            volumes.add(new VolumePlan(record, output, temporary, overwrite));
         }
+        if (!conflicts.isEmpty()) throw new OutputExistsException(code(task.format(), "OUTPUT_EXISTS"),
+            "目标文件已存在，请确认覆盖后重试: " + conflicts.get(0).displayPath(), List.copyOf(conflicts));
         return volumes;
     }
 
@@ -599,7 +618,7 @@ public final class ExportService implements AutoCloseable {
                 task.albumTitle(), task.coverUrl(), task.authors(), task.singleEpisode(),
                 "merged".equals(task.mode()) ? null : task.chapters().get(0).chapterId(),
                 task.displayTitle(), task.folderRef(), task.targetName(), task.displayPath(),
-                task.allowOverwrite(), task.useOriginal(), task.compressionRatio(),
+                plan.volumes().stream().anyMatch(VolumePlan::overwrite), task.useOriginal(), task.compressionRatio(),
                 task.splitPages(), task.deleteSourceAfterExport(), task.retainDownloadEntry(),
                 status, phase, plan.images().size(), code, message, now),
             plan.chapters(), plan.volumes().stream().map(VolumePlan::record).toList());
@@ -663,11 +682,10 @@ public final class ExportService implements AutoCloseable {
         boolean retainEntry = deleteSource && Boolean.TRUE.equals(request.retainDownloadEntry());
         return new NormalizedTask(
             format, mode, albumId, "", "", "", null, albumId,
-            List.copyOf(chapters), folderRef, targetName, false, value(request.displayPath()),
+            List.copyOf(chapters), folderRef, targetName, value(request.displayPath()),
             !"pdf".equals(format) || request.useOriginal() == null || request.useOriginal(),
             compressionRatio,
-            splitPages, request.allowOverwrite() != null && request.allowOverwrite(),
-            deleteSource, retainEntry);
+            splitPages, deleteSource, retainEntry);
     }
 
     private static NormalizedTask taskFromPersisted(
@@ -678,44 +696,43 @@ public final class ExportService implements AutoCloseable {
             .map(chapter -> new RequestedChapter(chapter.albumId(), chapter.chapterId(),
                 chapter.chapterTitle(), chapter.sortOrder()))
             .toList();
-        String targetName = task.targetName();
-        String displayPath = task.displayPath();
-        if (displayPath == null || displayPath.isBlank()) {
-            displayPath = ExportTargetResolver.resolvePersisted(
-                task.targetFolderRef(), targetName).toString();
-        }
         return new NormalizedTask(
             task.format(), task.mode(), task.albumId(), task.albumTitle(), task.coverUrl(), task.authors(),
             task.isSingleEpisode(), task.displayTitle(), requested, task.targetFolderRef(),
-            targetName, true, displayPath, task.useOriginal(), task.compressionRatio(),
-            task.splitPages(), task.allowOverwrite(), task.deleteSourceAfterExport(),
+            task.targetName(), task.displayPath(), task.useOriginal(), task.compressionRatio(),
+            task.splitPages(), task.deleteSourceAfterExport(),
             task.retainDownloadEntry());
     }
 
     private static void ensureRetryLayoutUnchanged(
         List<ExportStore.Chapter> persistedChapters,
         List<ExportStore.Volume> persistedVolumes,
-        Plan plan
+        List<ExportStore.Chapter> chapters,
+        int totalPages,
+        int splitPages,
+        String format
     ) throws ExportException {
-        if (persistedChapters.size() != plan.chapters().size()
-            || persistedVolumes.size() != plan.volumes().size()) {
-            throw retryInputChanged(plan);
+        int pagesPerVolume = splitPages > 0 ? splitPages : totalPages;
+        if (persistedChapters.size() != chapters.size()
+            || persistedVolumes.size() != 1 + (totalPages - 1) / pagesPerVolume) {
+            throw retryInputChanged(format);
         }
         for (int index = 0; index < persistedChapters.size(); index++) {
             ExportStore.Chapter before = persistedChapters.get(index);
-            ExportStore.Chapter after = plan.chapters().get(index);
+            ExportStore.Chapter after = chapters.get(index);
             if (!before.albumId().equals(after.albumId())
                 || !before.chapterId().equals(after.chapterId())
                 || before.expectedPageCount() != after.expectedPageCount()) {
-                throw retryInputChanged(plan);
+                throw retryInputChanged(format);
             }
         }
         for (int index = 0; index < persistedVolumes.size(); index++) {
             ExportStore.Volume before = persistedVolumes.get(index);
-            ExportStore.Volume after = plan.volumes().get(index).record();
-            if (before.startPage() != after.startPage() || before.endPage() != after.endPage()
-                || !before.targetName().equals(after.targetName())) {
-                throw retryInputChanged(plan);
+            int start = index * pagesPerVolume;
+            int end = start + Math.min(totalPages - start, pagesPerVolume);
+            if (before.volumeIndex() != index + 1 || before.startPage() != start
+                || before.endPage() != end || before.expectedPageCount() != end - start) {
+                throw retryInputChanged(format);
             }
         }
     }
@@ -729,9 +746,9 @@ public final class ExportService implements AutoCloseable {
         }
     }
 
-    private static void publishTemporary(Plan plan, VolumePlan volume) throws Exception {
+    private static void publishTemporary(String format, VolumePlan volume) throws Exception {
         try {
-            if (plan.task().allowOverwrite()) {
+            if (volume.overwrite()) {
                 try {
                     Files.move(volume.temporaryFile(), volume.outputFile(),
                         StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -756,8 +773,8 @@ public final class ExportService implements AutoCloseable {
                 Files.delete(volume.temporaryFile());
             }
         } catch (FileAlreadyExistsException exception) {
-            throw new OutputExistsException(code(plan.task().format(), "OUTPUT_EXISTS"),
-                "目标文件已存在，请确认覆盖后重试: " + volume.outputFile());
+            throw new OutputExistsException(code(format, "OUTPUT_EXISTS"),
+                "目标文件已存在，请确认覆盖后重试: " + volume.outputFile(), List.of());
         }
     }
 
@@ -795,14 +812,6 @@ public final class ExportService implements AutoCloseable {
             message == null || message.isBlank() ? "导出失败" : message);
     }
 
-    private static String withVolumeSuffix(String value, int start, int end) {
-        int separator = value == null ? -1 : value.lastIndexOf('.');
-        String extension = separator >= 0 ? value.substring(separator) : "";
-        String suffix = String.format(Locale.ROOT, "_%03d-%03d%s", start, end, extension);
-        if (value == null || value.isBlank()) return suffix.substring(1);
-        return separator >= 0 ? value.substring(0, separator) + suffix : value + suffix;
-    }
-
     private static boolean isFormat(String format) {
         return "pdf".equals(format) || "cbz".equals(format) || "zip".equals(format);
     }
@@ -816,8 +825,8 @@ public final class ExportService implements AutoCloseable {
             ? "DOWNLOAD_MANIFEST_INVALID" : "DOWNLOAD_FILE_INVALID";
     }
 
-    private static ExportException retryInputChanged(Plan plan) {
-        return new ExportException(code(plan.task().format(), "RETRY_INPUT_CHANGED"),
+    private static ExportException retryInputChanged(String format) {
+        return new ExportException(code(format, "RETRY_INPUT_CHANGED"),
             "下载内容已变化，请新建导出任务");
     }
 
@@ -954,20 +963,13 @@ public final class ExportService implements AutoCloseable {
         List<RequestedChapter> chapters,
         String folderRef,
         String targetName,
-        boolean preserveTargetName,
         String displayPath,
         boolean useOriginal,
         double compressionRatio,
         int splitPages,
-        boolean allowOverwrite,
         boolean deleteSourceAfterExport,
         boolean retainDownloadEntry
     ) {
-        NormalizedTask withAllowOverwrite(boolean value) {
-            return new NormalizedTask(format, mode, albumId, albumTitle, coverUrl, authors, singleEpisode,
-                displayTitle, chapters, folderRef, targetName, preserveTargetName, displayPath, useOriginal,
-                compressionRatio, splitPages, value, deleteSourceAfterExport, retainDownloadEntry);
-        }
     }
 
     private record Plan(
@@ -980,7 +982,7 @@ public final class ExportService implements AutoCloseable {
     ) {
     }
 
-    private record VolumePlan(ExportStore.Volume record, Path outputFile, Path temporaryFile) {
+    private record VolumePlan(ExportStore.Volume record, Path outputFile, Path temporaryFile, boolean overwrite) {
     }
 
     private record ExportFailure(String code, String message) {
@@ -1008,8 +1010,11 @@ public final class ExportService implements AutoCloseable {
     }
 
     private static final class OutputExistsException extends ExportException {
-        OutputExistsException(String code, String message) {
+        final List<ExportTaskResponse.OverwriteConflict> conflicts;
+
+        OutputExistsException(String code, String message, List<ExportTaskResponse.OverwriteConflict> conflicts) {
             super(code, message);
+            this.conflicts = conflicts;
         }
     }
 

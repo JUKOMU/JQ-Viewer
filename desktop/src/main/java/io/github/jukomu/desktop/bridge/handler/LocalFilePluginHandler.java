@@ -53,7 +53,7 @@ public final class LocalFilePluginHandler {
     public void retryExport(Context context) {
         requests.runLongOperation(context, ExportRetryRequest.class, request -> exports.retry(
             requiredText(request.exportId(), "exportId"),
-            Request.bool(request.allowOverwrite(), false)));
+            request.overwriteTargets()));
     }
 
     public void deleteExportTask(Context context) {

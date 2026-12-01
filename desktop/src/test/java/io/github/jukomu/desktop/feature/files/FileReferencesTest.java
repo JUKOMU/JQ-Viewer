@@ -74,5 +74,7 @@ class FileReferencesTest {
 
         assertThrows(ApiException.class, () -> ExportTargetResolver.resolve(
                 FileReferences.folderRef(folder), "outside-link/chapter.pdf"));
+        assertThrows(ApiException.class, () -> ExportTargetResolver.resolvePersisted(
+                FileReferences.folderRef(folder), "outside-link//chapter.pdf"));
     }
 }

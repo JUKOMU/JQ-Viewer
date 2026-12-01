@@ -722,7 +722,7 @@ describe('runtime', () => {
       ['/api/getExportTasks', { status: 'completed', limit: 20 }],
       ['/api/getExportTask', { exportId: 'export-1' }],
       ['/api/cancelExport', { exportId: 'export-1' }],
-      ['/api/retryExport', { exportId: 'export-1', allowOverwrite: false }],
+      ['/api/retryExport', { exportId: 'export-1' }],
       ['/api/deleteExportTask', { exportId: 'export-1' }],
     ])
   })

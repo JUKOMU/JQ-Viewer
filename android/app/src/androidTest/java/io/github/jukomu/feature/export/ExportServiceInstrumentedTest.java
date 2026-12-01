@@ -32,8 +32,11 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Collections;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -275,6 +278,18 @@ public class ExportServiceInstrumentedTest {
         assertEquals("PDF_OUTPUT_EXISTS", result.getString("errorCode"));
         assertEquals(output.getAbsolutePath(), result.getString("displayPath"));
         assertFalse(result.has("exportId"));
+    }
+
+    @Test
+    public void rejectsRenamedSafDirectoryWhenRequestedNameIsAbsent() throws Exception {
+        android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(
+            io.github.jukomu.bridge.FixtureDocumentsProvider.AUTHORITY, "root");
+        DocumentFile parent = DocumentFile.fromTreeUri(context, tree);
+        DocumentFile renamed = DocumentFile.fromSingleUri(context,
+            android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "series (1)"));
+        IOException error = assertThrows(IOException.class,
+            () -> ExportService.requireExactSafChild(context, parent, "series", renamed, "pdf"));
+        assertTrue(error.getMessage().startsWith("PDF_OUTPUT_EXISTS:"));
     }
 
     @Test
@@ -594,6 +609,81 @@ public class ExportServiceInstrumentedTest {
         job.deleteSourceAfterExport = true;
         job.retainDownloadEntry = true;
         return job;
+    }
+
+    @Test
+    public void retryKeepsPersistedLongVolumeNamesAndRequestsIndividualOverwrites() throws Exception {
+        String chapterId = "900000122";
+        File source = fileStore.ensureChapterDir(ALBUM_ID, chapterId);
+        createImage(source, "page-001.jpg", 20, 30, Color.RED);
+        createImage(source, "page-002.jpg", 20, 30, Color.BLUE);
+        registerChapter(chapterId, 2);
+        ExportService.ExportJob job = cleanupJob(chapterId, "pdf");
+        job.deleteSourceAfterExport = false;
+        StringBuilder title = new StringBuilder();
+        for (int index = 0; index < 100; index++) title.append("长标题🍀");
+        job.targetName = title + ".pdf";
+        job.displayPath = new File(outputDirectory, job.targetName).getAbsolutePath();
+        job.splitPages = 1;
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            ExportService service = new ExportService(context, executor, (ctx, snapshot) -> {}, null);
+            JSONObject accepted = service.submitExport(Arrays.asList(job)).getJSONArray("tasks").getJSONObject(0);
+            String exportId = accepted.getString("exportId");
+            assertEquals("completed", waitForTaskTerminal(exportId, EXPORT_TIMEOUT_MS).optString("status"));
+            executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            LocalFileStore store = LocalFileStore.getInstance(context);
+            JSONArray before = store.getExportVolumes(exportId);
+            assertTrue(before.getJSONObject(0).getString("targetName").endsWith("_001-001.pdf"));
+            assertTrue(before.getJSONObject(1).getString("targetName").endsWith("_002-002.pdf"));
+            store.getWritableDatabase().execSQL(
+                "UPDATE export_tasks SET status='interrupted' WHERE export_id=?", new Object[]{exportId});
+
+            JSONArray conflicts = service.retryExport(exportId, Collections.emptySet()).getJSONArray("conflicts");
+            assertEquals(2, conflicts.length());
+            HashSet<String> approved = new HashSet<>();
+            for (int index = 0; index < conflicts.length(); index++) {
+                approved.add(conflicts.getJSONObject(index).getString("target"));
+            }
+            service.retryExport(exportId, approved);
+            assertEquals("completed", waitForTaskTerminal(exportId, EXPORT_TIMEOUT_MS).optString("status"));
+            JSONArray after = store.getExportVolumes(exportId);
+            for (int index = 0; index < after.length(); index++) {
+                assertEquals(before.getJSONObject(index).getString("targetName"),
+                    after.getJSONObject(index).getString("targetName"));
+                assertFalse(new File(after.getJSONObject(index).getString("workDir")).exists());
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void retryRejectsOriginalCleanupWhenThePersistedTargetIsInsideTheSource() throws Exception {
+        String chapterId = "900000123";
+        File source = fileStore.ensureChapterDir(ALBUM_ID, chapterId);
+        createImage(source, "page-0001.jpg", 20, 30, Color.RED);
+        registerChapter(chapterId, 1);
+        ExportService.ExportJob job = cleanupJob(chapterId, "pdf");
+        job.deleteSourceAfterExport = false;
+        ExportService service = ExportService.getInstance(context);
+        String exportId = service.submitExport(Arrays.asList(job)).getJSONArray("tasks").getJSONObject(0)
+            .getString("exportId");
+        assertEquals("completed", waitForTaskTerminal(exportId, EXPORT_TIMEOUT_MS).optString("status"));
+        String oldTarget = chapterId + "/archive__folder/book__name.pdf";
+        LocalFileStore store = LocalFileStore.getInstance(context);
+        store.getWritableDatabase().execSQL(
+            "UPDATE export_tasks SET target_folder_ref=?,target_name=?,delete_source_after_export=1,"
+                + "status='interrupted' WHERE export_id=?",
+            new Object[]{LocalFileRef.createPathFolderRef(source.getParent()), oldTarget, exportId});
+        store.getWritableDatabase().execSQL(
+            "UPDATE export_task_volumes SET target_name=? WHERE export_id=?", new Object[]{oldTarget, exportId});
+
+        IOException error = assertThrows(IOException.class,
+            () -> service.retryExport(exportId, Collections.emptySet()));
+        assertTrue(error.getMessage().contains("待清理的原图目录"));
+        assertTrue(new File(source, "page-0001.jpg").isFile());
+        assertFalse(store.isSourceDeletedAfterExport(ALBUM_ID, chapterId));
     }
 
     private ExportService.ExportChapter chapter(String chapterId, String title, int sortOrder) {

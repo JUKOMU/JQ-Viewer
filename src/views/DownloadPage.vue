@@ -469,6 +469,7 @@ import {
   deleteRetainedDownloads,
 } from '@/services/RetainedDownloadService'
 import { ExportService, type ExportPlan } from '@/services/ExportService'
+import { confirmExportOverwrite } from '@/services/ExportOverwriteService'
 import {
   downloadRefreshGroupForStatus,
   shouldLoadDownloadNextPage,
@@ -1928,38 +1929,6 @@ const openBatchExportSheet = (tasks: DownloadTask[]) => {
   showExportSheet.value = true
 }
 
-const requestOverwriteConfirmation = async (
-  format: ExportFormat,
-  paths: string[],
-): Promise<boolean> => {
-  let confirmed = false
-  const visiblePaths = [...new Set(paths.filter((path) => path.trim().length > 0))].slice(0, 3)
-  const pathSummary = visiblePaths.length
-    ? `\n${visiblePaths.map((path) => `· ${path}`).join('\n')}`
-    : ''
-  const remaining = paths.length - visiblePaths.length
-  const remainingSummary = remaining > 0 ? `\n另有 ${remaining} 个文件未展开。` : ''
-
-  const alert = await createAppAlert({
-    tone: 'danger',
-    header: '目标文件已存在',
-    message: `以下 ${format.toUpperCase()} 文件已存在，是否覆盖？${pathSummary}${remainingSummary}`,
-    buttons: [
-      { text: '取消', role: 'cancel' },
-      {
-        text: '覆盖',
-        role: 'destructive',
-        handler: () => {
-          confirmed = true
-        },
-      },
-    ],
-  })
-  await alert.present()
-  await alert.onDidDismiss()
-  return confirmed
-}
-
 const onExportConfirm = async (payload: {
   selectedChapters: DownloadTask[]
   format: ExportFormat
@@ -2004,47 +1973,34 @@ const onExportConfirm = async (payload: {
     return
   }
 
-  // 输出文件 ref 只在原生创建目标文档后产生，提交前不能把展示路径冒充 fileRef。
-  const allowOverwrite = false
-
   if (isBatchExport) await showToast('批量导出已开始', 'success')
   await ensureNotificationPermission()
 
   try {
-    const result = await JmcomicService.exportBatch(
-      exportPlan.tasks.map((task) => ({ ...task, allowOverwrite })),
-    )
-    const conflictIndexes = result.tasks.flatMap((task, index) =>
-      !task.accepted && task.errorCode === `${payload.format.toUpperCase()}_OUTPUT_EXISTS`
-        ? [index]
-        : [],
+    const result = await JmcomicService.exportBatch(exportPlan.tasks)
+    const conflictingTasks = result.tasks.flatMap((task, index) =>
+      !task.accepted && task.conflicts?.length ? [{ index, conflicts: task.conflicts }] : [],
     )
     let finalTasks = result.tasks
     let overwriteConfirmed = false
 
-    if (conflictIndexes.length > 0) {
-      const conflictPaths = conflictIndexes.map((index) => {
-        const resultPath = result.tasks[index]?.displayPath
-        return (
-          resultPath ||
-          exportPlan.tasks[index]?.displayPath ||
-          exportPlan.outputDisplayPaths[index] ||
-          ''
-        )
-      })
-      overwriteConfirmed = await requestOverwriteConfirmation(payload.format, conflictPaths)
+    if (conflictingTasks.length > 0) {
+      overwriteConfirmed = await confirmExportOverwrite(
+        payload.format,
+        conflictingTasks.flatMap(({ conflicts }) => conflicts),
+      )
       if (overwriteConfirmed) {
         try {
           const overwriteResult = await JmcomicService.exportBatch(
-            conflictIndexes.map((index) => ({
+            conflictingTasks.map(({ index, conflicts }) => ({
               ...exportPlan.tasks[index],
-              allowOverwrite: true,
+              overwriteTargets: conflicts.map(({ target }) => target),
             })),
           )
           finalTasks = result.tasks.slice()
-          conflictIndexes.forEach((originalIndex, retryIndex) => {
+          conflictingTasks.forEach(({ index }, retryIndex) => {
             const retryTask = overwriteResult.tasks[retryIndex]
-            if (retryTask) finalTasks[originalIndex] = retryTask
+            if (retryTask) finalTasks[index] = retryTask
           })
         } catch (e: any) {
           await showToast(getExportErrorMessageFrom(e, 'overwrite'), 'danger')
@@ -2055,21 +2011,21 @@ const onExportConfirm = async (payload: {
 
     const accepted = finalTasks.filter((task) => task.accepted).length
     const rejected = finalTasks.length - accepted
-    if (conflictIndexes.length > 0 && !overwriteConfirmed) {
-      const conflictIndexSet = new Set(conflictIndexes)
+    if (conflictingTasks.length > 0 && !overwriteConfirmed) {
+      const conflictIndexSet = new Set(conflictingTasks.map(({ index }) => index))
       const otherRejected = finalTasks.filter(
         (task, index) => !task.accepted && !conflictIndexSet.has(index),
       ).length
       if (otherRejected > 0) {
         await showToast(
-          `已开始 ${accepted} 个，${conflictIndexes.length} 个已取消覆盖，另有 ${otherRejected} 个失败`,
+          `已开始 ${accepted} 个，${conflictingTasks.length} 个已取消覆盖，另有 ${otherRejected} 个失败`,
           'medium',
         )
       } else if (accepted === 0) {
         await showToast('目标文件已存在。已取消覆盖。', 'medium')
       } else {
         await showToast(
-          `部分导出任务未开始。已开始 ${accepted} 个，${conflictIndexes.length} 个已取消覆盖。`,
+          `部分导出任务未开始。已开始 ${accepted} 个，${conflictingTasks.length} 个已取消覆盖。`,
           'medium',
         )
       }

@@ -236,16 +236,16 @@ public class ExportServiceTest {
         List<ExportService.ExportVolume> volumes =
             ExportService.buildVolumes(output, 205, 100);
         ExportService.ensureRetryLayoutUnchanged(
-            Arrays.asList(100, 105), volumes, Arrays.asList(100, 105), volumes);
+            Arrays.asList(100, 105), volumes, Arrays.asList(100, 105), 205, 100, "pdf");
 
         IOException pageError = assertThrows(IOException.class,
             () -> ExportService.ensureRetryLayoutUnchanged(
-                Arrays.asList(100, 104), volumes, Arrays.asList(100, 105), volumes));
+                Arrays.asList(100, 104), volumes, Arrays.asList(100, 105), 205, 100, "pdf"));
         assertTrue(pageError.getMessage().startsWith("PDF_RETRY_LAYOUT_CHANGED:"));
     }
 
     @Test
-    public void retryRejectsChangedVolumePath() throws Exception {
+    public void retryKeepsThePersistedVolumeNameAndRejectsChangedPageRanges() throws Exception {
         File output = new File(temporaryFolder.getRoot(), "retry.pdf");
         List<ExportService.ExportVolume> volumes =
             ExportService.buildVolumes(output, 205, 100);
@@ -254,12 +254,14 @@ public class ExportServiceTest {
             new ExportService.ExportVolume(
                 volumes.get(1).start,
                 volumes.get(1).end,
-                new File(temporaryFolder.getRoot(), "other.pdf")),
+                new File(temporaryFolder.getRoot(), "book__name.pdf")),
             volumes.get(2));
 
+        ExportService.ensureRetryLayoutUnchanged(
+            Arrays.asList(205), persistedVolumes, Arrays.asList(205), 205, 100, "pdf");
         IOException error = assertThrows(IOException.class,
             () -> ExportService.ensureRetryLayoutUnchanged(
-                Arrays.asList(205), persistedVolumes, Arrays.asList(205), volumes));
+                Arrays.asList(205), persistedVolumes, Arrays.asList(205), 205, 90, "pdf"));
 
         assertTrue(error.getMessage().startsWith("PDF_RETRY_LAYOUT_CHANGED:"));
     }
@@ -272,7 +274,7 @@ public class ExportServiceTest {
 
         IOException error = assertThrows(IOException.class,
             () -> ExportService.ensureRetryLayoutUnchanged(
-                Arrays.asList(1), volumes, Arrays.asList(2), volumes, "cbz"));
+                Arrays.asList(1), volumes, Arrays.asList(2), 2, 0, "cbz"));
 
         assertTrue(error.getMessage().startsWith("CBZ_RETRY_LAYOUT_CHANGED:"));
     }

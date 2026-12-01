@@ -7,6 +7,8 @@ import type { ImageInfo, PhotoDetail, PreloadResult } from '@/services/JmcomicTy
 const mocks = vi.hoisted(() => ({
   runtimePlatform: 'windows' as 'android' | 'windows',
   readerWidthPercent: null as number | null,
+  initSettings: vi.fn(),
+  persistReaderWidthPercent: vi.fn(),
   setRouteSource: undefined as undefined | ((source?: string) => void),
   setRouteChapterId: undefined as undefined | ((chapterId: string) => void),
   router: {
@@ -107,9 +109,10 @@ vi.mock('@/services/JmcomicService', () => ({
 }))
 
 vi.mock('@/services/SettingsService', () => ({
+  initSettings: mocks.initSettings,
+  persistReaderWidthPercent: mocks.persistReaderWidthPercent,
   SettingsStore: {
     getReaderWidthPercent: vi.fn(() => mocks.readerWidthPercent),
-    setReaderWidthPercent: vi.fn(),
     getReaderPreloadPages: () => 1,
     getReaderDisplayMode: () => 'vertical',
     getReaderScreenOrientation: () => 'auto',
@@ -193,7 +196,7 @@ const ReaderBottomToolbarStub = defineComponent({
 
 const WidthSettingsStub = defineComponent({
   name: 'ReaderSettingsPanel',
-  emits: ['update:width-percent', 'update:display-mode'],
+  emits: ['close', 'update:display-mode', 'update:width-percent', 'save-width-percent'],
   setup() {
     return () => h('div')
   },
@@ -279,6 +282,8 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     vi.clearAllMocks()
     mocks.runtimePlatform = 'windows'
     mocks.readerWidthPercent = null
+    mocks.initSettings.mockReset().mockResolvedValue(undefined)
+    mocks.persistReaderWidthPercent.mockReset()
     mocks.setRouteSource?.('download')
     mocks.setRouteChapterId?.('chapter-1')
     mocks.autoShowToolbarAtEnd = false
@@ -312,14 +317,24 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     vi.useRealTimers()
   })
 
-  test('Android 普通阅读页读取显示宽度', async () => {
+  test('Android 冷启动恢复阅读时在设置加载完成后应用显示宽度', async () => {
     mocks.runtimePlatform = 'android'
-    mocks.readerWidthPercent = 45
+    let resolveSettings!: () => void
+    mocks.initSettings.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveSettings = resolve
+      }),
+    )
 
     const wrapper = mountReader()
     await settle()
+    expect(wrapper.findComponent(VerticalScrollViewStub).attributes('width-percent')).toBeUndefined()
 
-    expect(wrapper.findComponent(VerticalScrollViewStub).attributes('width-percent')).toBe('45')
+    mocks.readerWidthPercent = 65
+    resolveSettings()
+    await settle()
+
+    expect(wrapper.findComponent(VerticalScrollViewStub).attributes('width-percent')).toBe('65')
     wrapper.unmount()
   })
 
@@ -335,6 +350,37 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     settings.vm.$emit('update:display-mode', false)
     await settle()
     expect(wrapper.findComponent(HorizontalPageViewStub).attributes('width-percent')).toBe('45')
+    wrapper.unmount()
+  })
+
+  test('保存失败时即使设置面板已经关闭也恢复原来的宽度', async () => {
+    mocks.readerWidthPercent = 45
+    let rejectSave!: (error: Error) => void
+    mocks.persistReaderWidthPercent.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectSave = reject
+      }),
+    )
+    const wrapper = mountReader()
+    await settle()
+    wrapper.findComponent(ReaderBottomToolbarStub).vm.$emit('open-settings')
+    await nextTick()
+    const settings = wrapper.findComponent(WidthSettingsStub)
+    settings.vm.$emit('update:width-percent', 65)
+    await nextTick()
+    expect(wrapper.findComponent(VerticalScrollViewStub).attributes('width-percent')).toBe('65')
+    expect(mocks.persistReaderWidthPercent).not.toHaveBeenCalled()
+
+    settings.vm.$emit('save-width-percent', 65)
+    settings.vm.$emit('close')
+    await nextTick()
+    expect(wrapper.findComponent(WidthSettingsStub).exists()).toBe(false)
+    expect(mocks.persistReaderWidthPercent).toHaveBeenCalledWith(65)
+
+    rejectSave(new Error('保存显示宽度失败'))
+    await settle()
+    expect(wrapper.findComponent(VerticalScrollViewStub).attributes('width-percent')).toBe('45')
+    expect(mocks.showToast).toHaveBeenLastCalledWith('保存显示宽度失败', 'danger')
     wrapper.unmount()
   })
 

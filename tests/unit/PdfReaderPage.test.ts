@@ -1,6 +1,15 @@
 /* eslint-disable vue/one-component-per-file -- test-only reader fixtures */
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, nextTick, onMounted, ref, type PropType } from 'vue'
+import {
+  defineComponent,
+  h,
+  KeepAlive,
+  nextTick,
+  onMounted,
+  ref,
+  type Component,
+  type PropType,
+} from 'vue'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { RuntimeError } from '@/runtime/errors'
 
@@ -135,9 +144,9 @@ vi.mock('@/services/JmcomicService', () => ({
 }))
 
 vi.mock('@/services/SettingsService', () => ({
+  initSettings: vi.fn().mockResolvedValue(undefined),
   SettingsStore: {
     getReaderWidthPercent: vi.fn(() => mocks.readerWidthPercent),
-    setReaderWidthPercent: vi.fn(),
     getReaderDisplayMode: () => mocks.displayMode,
     getReaderPreloadPages: () => mocks.preloadPages,
     getReaderScreenOrientation: () => 'auto',
@@ -326,8 +335,8 @@ const EmptyStub = defineComponent({
 
 import PdfReaderPage from '@/views/PdfReaderPage.vue'
 
-const mountPage = () =>
-  mount(PdfReaderPage, {
+const mountPage = (component: Component = PdfReaderPage) =>
+  mount(component, {
     global: {
       stubs: {
         ReaderTopToolbar: EmptyStub,
@@ -764,5 +773,33 @@ test('Android PDF 阅读页读取显示宽度', async () => {
   await settle()
 
   expect(currentView(wrapper).attributes('width-percent')).toBe('45')
+  wrapper.unmount()
+})
+
+test('PDF 在缓存停用期间不因宽度变化重新渲染，返回时应用新宽度', async () => {
+  viewWidths.vertical = 1440
+  const pageVisible = ref(true)
+  const wrapper = mountPage(
+    defineComponent({
+      setup() {
+        return () => h(KeepAlive, null, () => (pageVisible.value ? h(PdfReaderPage) : null))
+      },
+    }),
+  )
+  await settle()
+  expect(renderCalls.some(({ canvas }) => canvas.width === 1440)).toBe(true)
+
+  pageVisible.value = false
+  await settle()
+  const renderCount = renderCalls.length
+  mocks.readerWidthPercent = 100
+  triggerResize()
+  await settle()
+  expect(renderCalls).toHaveLength(renderCount)
+
+  pageVisible.value = true
+  await settle()
+  expect(currentView(wrapper).attributes('width-percent')).toBe('100')
+  expect(renderCalls.slice(renderCount).some(({ canvas }) => canvas.width === 2880)).toBe(true)
   wrapper.unmount()
 })

@@ -65,9 +65,9 @@ vi.mock('@/services/JmcomicService', () => ({
 }))
 
 vi.mock('@/services/SettingsService', () => ({
+  initSettings: vi.fn().mockResolvedValue(undefined),
   SettingsStore: {
     getReaderWidthPercent: vi.fn(() => mocks.readerWidthPercent),
-    setReaderWidthPercent: vi.fn(),
     getReaderDisplayMode: () => 'vertical',
     getReaderPreloadPages: () => 1,
     getReaderScreenOrientation: () => 'auto',
@@ -107,7 +107,7 @@ const VerticalViewStub = defineComponent({
 
 const WidthSettingsStub = defineComponent({
   name: 'ReaderSettingsPanel',
-  emits: ['update:width-percent', 'update:display-mode'],
+  emits: ['update:display-mode', 'update:width-percent', 'save-width-percent'],
   setup() {
     return () => h('div')
   },
@@ -202,7 +202,7 @@ test('CBZ 宽度修改与重置接入共享阅读视图', async () => {
   const wrapper = mountPage()
   await settle()
   wrapper.findComponent(BottomToolbarStub).vm.$emit('open-settings')
-  await settle()
+  await nextTick()
   const panel = wrapper.findComponent(WidthSettingsStub)
   panel.vm.$emit('update:width-percent', 0)
   await settle()

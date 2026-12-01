@@ -4,6 +4,7 @@ export type ReaderSettingPersistenceKey =
   | 'keepAwake'
   | 'volumeNavigation'
   | 'autoPlayInterval'
+  | 'widthPercent'
 
 interface ReaderSettingPersistenceState {
   version: number
@@ -19,6 +20,13 @@ export interface ReaderSettingPersistence<T> {
 }
 
 const states = new Map<ReaderSettingPersistenceKey, ReaderSettingPersistenceState>()
+
+/** 等待当前已排队的写入完成，以便页面重新读取缓存。 */
+export function getPendingReaderSettingSave(
+  key: ReaderSettingPersistenceKey,
+): Promise<void> | undefined {
+  return states.get(key)?.queue
+}
 
 function getState(key: ReaderSettingPersistenceKey): ReaderSettingPersistenceState {
   let state = states.get(key)

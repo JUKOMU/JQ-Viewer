@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   getDownloadPublic: vi.fn(),
   setDownloadPublic: vi.fn(),
   requestManageStorage: vi.fn(),
-  setReaderWidthPercent: vi.fn(),
+  persistReaderWidthPercent: vi.fn(),
+  readerWidthPercent: null as number | null,
   persistReaderAutoPlayInterval: vi.fn(),
   readerAutoPlayInterval: 10,
   readerCapabilities: {
@@ -68,7 +69,6 @@ vi.mock('@/services/JmcomicService', () => ({
     getExternalStoragePath: vi.fn().mockResolvedValue({ path: '/storage/emulated/0/' }),
     getDownloadPublic: mocks.getDownloadPublic,
     setDownloadPublic: mocks.setDownloadPublic,
-    setReaderWidthPercent: mocks.setReaderWidthPercent,
     requestManageStorage: mocks.requestManageStorage,
     addRelocationProgressListener: vi.fn().mockResolvedValue({ remove: vi.fn() }),
   },
@@ -92,6 +92,7 @@ vi.mock('@/services/SettingsService', () => ({
   persistDownloadConcurrency: vi.fn().mockResolvedValue(undefined),
   persistPreloadConcurrency: vi.fn().mockResolvedValue(undefined),
   persistReaderAutoPlayInterval: mocks.persistReaderAutoPlayInterval,
+  persistReaderWidthPercent: mocks.persistReaderWidthPercent,
   SettingsStore: {
     getCacheCapacityMb: vi.fn(() => 512),
     getDownloadConcurrency: vi.fn(() => 4),
@@ -102,7 +103,7 @@ vi.mock('@/services/SettingsService', () => ({
     getReaderAutoShowToolbarAtEnd: vi.fn(() => true),
     getReaderBrightness: vi.fn(() => -1),
     getReaderDisplayMode: vi.fn(() => 'vertical'),
-    getReaderWidthPercent: vi.fn(() => null),
+    getReaderWidthPercent: vi.fn(() => mocks.readerWidthPercent),
     getReaderKeepScreenOn: vi.fn(() => false),
     getReaderPreloadPages: vi.fn(() => 10),
     getReaderScreenOrientation: vi.fn(() => 'auto'),
@@ -113,7 +114,6 @@ vi.mock('@/services/SettingsService', () => ({
     setReaderAutoShowToolbarAtEnd: vi.fn(),
     setReaderBrightness: vi.fn(),
     setReaderDisplayMode: vi.fn(),
-    setReaderWidthPercent: vi.fn(),
     setReaderKeepScreenOn: vi.fn(),
     setReaderPreloadPages: vi.fn(),
     setReaderScreenOrientation: vi.fn(),
@@ -167,7 +167,10 @@ beforeEach(() => {
     downloadPublic: true,
     moved: 0,
   })
-  mocks.setReaderWidthPercent.mockResolvedValue({ success: true })
+  mocks.readerWidthPercent = null
+  mocks.persistReaderWidthPercent.mockImplementation(async (value: number | null) => {
+    mocks.readerWidthPercent = value
+  })
   mocks.persistReaderAutoPlayInterval.mockReset()
   mocks.readerAutoPlayInterval = 10
   mocks.requestManageStorage.mockResolvedValue({
@@ -291,32 +294,31 @@ describe('SettingPage 导出格式重置', () => {
     const wrapper = mount(SettingPage)
     await flushPromises()
 
-    const row = wrapper.findAll('.row').find((candidate) => candidate.text().includes('显示宽度'))
-    expect(row).toBeDefined()
-    expect(row?.find('input[aria-label="显示宽度"]').exists()).toBe(true)
-    expect(row?.text()).toContain('自动适配')
+    const input = wrapper.get<HTMLInputElement>('input[aria-label="显示宽度"]')
+    expect(input.attributes('aria-valuetext')).toBe('自动适配')
 
-    const input = row?.find('input[aria-label="显示宽度"]')
-    await input?.setValue('60')
-    await input?.trigger('input')
-    await flushPromises()
-    expect(mocks.setReaderWidthPercent).toHaveBeenLastCalledWith(60)
-    expect(row?.text()).toContain('60%')
+    input.element.value = '60'
+    await input.trigger('input')
+    expect(input.attributes('aria-valuetext')).toBe('60%')
+    expect(mocks.persistReaderWidthPercent).not.toHaveBeenCalled()
 
-    await row?.get('button[aria-label="重置为自动适配"]').trigger('click')
-    await flushPromises()
-    expect(mocks.setReaderWidthPercent).toHaveBeenLastCalledWith(null)
-    expect(row?.text()).toContain('自动适配')
+    await input.trigger('change')
+    expect(mocks.persistReaderWidthPercent).toHaveBeenLastCalledWith(60)
+
+    await wrapper.get('.reader-width-control button').trigger('click')
+    expect(mocks.persistReaderWidthPercent).toHaveBeenLastCalledWith(null)
+    expect(input.attributes('aria-valuetext')).toBe('自动适配')
     wrapper.unmount()
   })
 
-  test('Android 设置页展示显示宽度', async () => {
+  test('Android 设置页将显示宽度标题和控件分行', async () => {
     const wrapper = mount(SettingPage)
     await flushPromises()
 
     const row = wrapper.findAll('.row').find((candidate) => candidate.text().includes('显示宽度'))
     expect(row).toBeDefined()
-    expect(row?.find('input[aria-label="显示宽度"]').exists()).toBe(true)
+    expect(row?.find('input[type="range"]').exists()).toBe(false)
+    expect(wrapper.get('.reader-width-control input[aria-label="显示宽度"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

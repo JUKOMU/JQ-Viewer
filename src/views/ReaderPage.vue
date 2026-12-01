@@ -98,7 +98,8 @@
         v-if="settingsPanelVisible"
         :is-vertical="isVertical"
         :width-percent="readerWidthPercent"
-        @update:width-percent="readerWidthPercent = $event"
+        @update:width-percent="widthPreview = $event"
+        @save-width-percent="saveReaderWidth"
         @update:auto-play-interval="autoPlay.updateInterval"
         @close="settingsPanelVisible = false"
         @update:display-mode="onDisplayModeChange"
@@ -137,6 +138,7 @@ import ReaderSettingsPanel from '@/components/reader/ReaderSettingsPanel.vue'
 import ReaderAutoPlayButton from '@/components/reader/ReaderAutoPlayButton.vue'
 import { useDesktopReaderControls } from '@/composables/useDesktopReaderControls'
 import { useReaderAutoPlay } from '@/composables/useReaderAutoPlay'
+import { useReaderWidth } from '@/composables/useReaderWidth'
 
 defineOptions({ name: 'ReaderPage' })
 
@@ -166,7 +168,7 @@ const isOffline = ref(route.query.source === 'download')
 
 // ---- 核心状态 ----
 const isVertical = ref(SettingsStore.getReaderDisplayMode() === 'vertical')
-const readerWidthPercent = ref(SettingsStore.getReaderWidthPercent())
+const { readerWidthPercent, widthPreview, saveReaderWidth } = useReaderWidth()
 const currentIndex = ref(0)
 const totalCount = ref(0)
 const imageMap = shallowRef<Map<number, string>>(new Map())

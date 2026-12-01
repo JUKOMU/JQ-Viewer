@@ -57,7 +57,6 @@ vi.mock('@/services/JmcomicService', () => ({
     setReaderAutoShowToolbarAtEnd: vi.fn(),
     setReaderBrightness: vi.fn(),
     setReaderDisplayMode: vi.fn(),
-    setReaderWidthPercent: vi.fn(() => Promise.resolve({ success: true })),
     setReaderKeepScreenOn: vi.fn(),
     setReaderScreenOrientation: vi.fn(),
     setReaderVolumeNavigation: vi.fn(),
@@ -70,8 +69,6 @@ vi.mock('@/services/SettingsService', () => ({
   persistPreloadConcurrency: vi.fn(),
   persistReaderAutoPlayInterval: vi.fn(() => Promise.resolve()),
   SettingsStore: {
-    getReaderWidthPercent: vi.fn(() => null),
-    setReaderWidthPercent: vi.fn(),
     getPreloadConcurrency: vi.fn(() => 4),
     getReaderAutoShowToolbarAtEnd: vi.fn(() => true),
     getReaderAutoPlayInterval: vi.fn(() => 2),
@@ -120,24 +117,24 @@ describe('ReaderSettingsPanel 宿主能力', () => {
   })
 })
 
-test.each([true, false])('宽度实时变更和独立重置，纵向=%s', async (isVertical) => {
-  const { SettingsStore } = await import('@/services/SettingsService')
-  const wrapper = mount(ReaderSettingsPanel, {
-    props: { isVertical, widthPercent: null },
-  })
-  expect(wrapper.text()).toContain('自动适配')
-  const slider = wrapper.get('input[aria-label="显示宽度"]')
-  await slider.setValue('100')
-  expect(wrapper.emitted('update:width-percent')?.at(-1)).toEqual([100])
-  expect(SettingsStore.setReaderWidthPercent).toHaveBeenLastCalledWith(100)
-  await slider.setValue('0')
-  expect(wrapper.emitted('update:width-percent')?.at(-1)).toEqual([0])
-  await wrapper.setProps({ widthPercent: 0 })
-  expect(wrapper.text()).toContain('0%')
-  const reset = wrapper.findAll('button').find((button) => button.text() === '重置为自动适配')!
-  await reset.trigger('click')
-  expect(wrapper.emitted('update:width-percent')?.at(-1)).toEqual([null])
-  expect(SettingsStore.setReaderWidthPercent).toHaveBeenLastCalledWith(null)
+test('拖动宽度只通知预览，松手或重置才通知保存', async () => {
+  const wrapper = mount(ReaderSettingsPanel, { props: { isVertical: true } })
+  const slider = wrapper.get<HTMLInputElement>('input[aria-label="显示宽度"]')
+  expect(slider.attributes('aria-valuetext')).toBe('自动适配')
+
+  slider.element.value = '50'
+  await slider.trigger('input')
+  slider.element.value = '65'
+  await slider.trigger('input')
+  expect(wrapper.emitted('update:width-percent')).toEqual([[50], [65]])
+  expect(wrapper.emitted('save-width-percent')).toBeUndefined()
+  await wrapper.setProps({ widthPercent: 65 })
+  expect(slider.attributes('aria-valuetext')).toBe('65%')
+
+  await slider.trigger('change')
+  await wrapper.get('.width-control button').trigger('click')
+  expect(wrapper.emitted('save-width-percent')).toEqual([[65], [null]])
+
   wrapper.unmount()
 })
 

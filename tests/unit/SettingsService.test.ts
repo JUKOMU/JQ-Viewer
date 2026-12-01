@@ -5,6 +5,7 @@ const getAllSettings = vi.hoisted(() => vi.fn())
 const setPreloadConcurrency = vi.hoisted(() => vi.fn())
 const setDownloadConcurrency = vi.hoisted(() => vi.fn())
 const setReaderAutoPlayInterval = vi.hoisted(() => vi.fn())
+const setReaderWidthPercent = vi.hoisted(() => vi.fn())
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -22,6 +23,7 @@ vi.mock('@/services/JmcomicService', () => ({
     setPreloadConcurrency,
     setDownloadConcurrency,
     setReaderAutoPlayInterval,
+    setReaderWidthPercent,
   },
 }))
 
@@ -37,7 +39,6 @@ const legacySettings: AllSettings = {
   readerBrightness: -1,
   readerKeepScreenOn: true,
   readerVolumeNavigation: false,
-  readerWidthPercent: 42,
 }
 
 describe('SettingsService', () => {
@@ -47,6 +48,7 @@ describe('SettingsService', () => {
     setPreloadConcurrency.mockReset()
     setDownloadConcurrency.mockReset()
     setReaderAutoPlayInterval.mockReset()
+    setReaderWidthPercent.mockReset()
   })
 
   test('旧版设置缺少阅读结束工具栏字段时默认开启', async () => {
@@ -207,15 +209,44 @@ describe('SettingsService', () => {
 
     expect(SettingsStore.getDownloadConcurrency()).toBe(10)
   })
-})
+  test.each([
+    [legacySettings, null],
+    [{ ...legacySettings, readerWidthPercent: 0 }, 0],
+    [{ ...legacySettings, readerWidthPercent: 42 }, 42],
+  ])('宽度设置初始化为快照值或自动适配 %#', async (settings, expected) => {
+    getAllSettings.mockResolvedValue(settings)
+    const { initSettings, SettingsStore } = await import('@/services/SettingsService')
+    await initSettings()
 
-test('宽度设置由原生设置快照初始化并区分自动和 0%', async () => {
-  getAllSettings.mockResolvedValue({ ...legacySettings, readerWidthPercent: 42 })
-  const { SettingsStore } = await import('@/services/SettingsService')
-  await (await import('@/services/SettingsService')).initSettings()
-  expect(SettingsStore.getReaderWidthPercent()).toBe(42)
-  SettingsStore.setReaderWidthPercent(0)
-  expect(SettingsStore.getReaderWidthPercent()).toBe(0)
-  SettingsStore.setReaderWidthPercent(null)
-  expect(SettingsStore.getReaderWidthPercent()).toBeNull()
+    expect(SettingsStore.getReaderWidthPercent()).toBe(expected)
+  })
+
+  test('宽度立刻更新，连续写入时只在最新一笔失败后恢复已保存值', async () => {
+    getAllSettings.mockResolvedValue({ ...legacySettings, readerWidthPercent: 42 })
+    const first = deferred<{ success: boolean }>()
+    setReaderWidthPercent
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ success: false })
+      .mockResolvedValueOnce({ success: true })
+    const { initSettings, SettingsStore, persistReaderWidthPercent } =
+      await import('@/services/SettingsService')
+    await initSettings()
+
+    const firstSave = persistReaderWidthPercent(60)
+    expect(SettingsStore.getReaderWidthPercent()).toBe(60)
+    const secondSave = persistReaderWidthPercent(80)
+    const secondFailure = expect(secondSave).rejects.toThrow('保存显示宽度失败')
+    expect(SettingsStore.getReaderWidthPercent()).toBe(80)
+    await Promise.resolve()
+    expect(setReaderWidthPercent.mock.calls).toEqual([[60]])
+
+    first.resolve({ success: true })
+    await firstSave
+    await secondFailure
+    expect(SettingsStore.getReaderWidthPercent()).toBe(60)
+
+    await persistReaderWidthPercent(null)
+    expect(setReaderWidthPercent.mock.calls).toEqual([[60], [80], [null]])
+    expect(SettingsStore.getReaderWidthPercent()).toBeNull()
+  })
 })

@@ -72,7 +72,8 @@ describe('Android bridge adapters', () => {
 
   test('只绑定 common backend allowlist', async () => {
     const search = vi.fn().mockResolvedValue({ content: [] })
-    const native = createNative({ search })
+    const setReaderWidthPercent = vi.fn().mockResolvedValue({ success: true })
+    const native = createNative({ search, setReaderWidthPercent })
     const backend = createAndroidBackendClient(native)
 
     await backend.search({
@@ -80,6 +81,10 @@ describe('Android bridge adapters', () => {
     })
 
     expect(search).toHaveBeenCalledOnce()
+    await expect(backend.setReaderWidthPercent({ value: 45 })).resolves.toEqual({ success: true })
+    await expect(backend.setReaderWidthPercent({ value: 0 })).resolves.toEqual({ success: true })
+    await expect(backend.setReaderWidthPercent({ value: null })).resolves.toEqual({ success: true })
+    expect(setReaderWidthPercent.mock.calls).toEqual([[{ value: 45 }], [{ value: 0 }], [{ value: null }]])
     expect(Object.keys(backend)).toEqual([...COMMON_BACKEND_METHODS])
     expect('setDownloadPublic' in backend).toBe(false)
     expect('addListener' in backend).toBe(false)

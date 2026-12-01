@@ -87,6 +87,21 @@ public final class ReaderPluginHandler {
         }
     }
 
+    /** 保存阅读器显示宽度，空值表示恢复自动适配。 */
+    public void setReaderWidthPercent(PluginCall call) {
+        Integer value = call.getInt("value");
+        if (value == null && !call.getData().isNull("value")) {
+            call.reject("value must be an integer or null");
+            return;
+        }
+        try {
+            settingsService().setReaderWidthPercent(value);
+            call.resolve(successResult());
+        } catch (IllegalArgumentException | IllegalStateException error) {
+            call.reject(error.getMessage(), error);
+        }
+    }
+
     /**
      * 保存并应用屏幕方向。
      */

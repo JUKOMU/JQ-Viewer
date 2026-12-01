@@ -1,7 +1,7 @@
 /**
  * 应用设置服务（平台后端持久化 + 内存缓存）。
  * 启动时由 App.vue 调用 initSettings() 从 DB 加载到缓存，
- * 之后所有读写走同步缓存，持久化由 SettingPage handler 调用 JmcomicService 完成。
+ * 页面读取内存缓存，设置服务和页面通过 JmcomicService 持久化修改。
  */
 import { JmcomicService } from './JmcomicService'
 import { persistReaderSettingValue } from './ReaderSettingPersistence'
@@ -81,9 +81,6 @@ export function initSettings(): Promise<void> {
 export const SettingsStore = {
   getReaderWidthPercent(): number | null {
     return cachedReaderWidthPercent
-  },
-  setReaderWidthPercent(value: number | null) {
-    cachedReaderWidthPercent = normalizeReaderWidthPercent(value)
   },
   getApiRouteMode(): 'auto' | 'manual' {
     return cachedApiRouteMode
@@ -225,6 +222,29 @@ export async function persistReaderAutoPlayInterval(seconds: number): Promise<vo
   } catch (error) {
     if (operation.isLatest()) {
       SettingsStore.setReaderAutoPlayInterval(operation.getConfirmedValue())
+    }
+    throw error
+  }
+}
+
+/** 串行保存显示宽度，并在最新一次保存失败时恢复已确认的值。 */
+export async function persistReaderWidthPercent(value: number | null): Promise<void> {
+  if (!settingsLoaded) await initSettings()
+  const operation = persistReaderSettingValue(
+    'widthPercent',
+    value,
+    cachedReaderWidthPercent,
+    async () => {
+      const result = await JmcomicService.setReaderWidthPercent(value)
+      if (!result.success) throw new Error('保存显示宽度失败')
+    },
+  )
+  cachedReaderWidthPercent = value
+  try {
+    await operation.promise
+  } catch (error) {
+    if (operation.isLatest()) {
+      cachedReaderWidthPercent = operation.getConfirmedValue()
     }
     throw error
   }

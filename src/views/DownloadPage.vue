@@ -511,7 +511,9 @@ const resolveDownloadScrollElement = async () => {
 const restoreDownloadScrollPosition = async () => {
   await nextTick()
   const el = await resolveDownloadScrollElement()
-  if (el) el.scrollTop = Math.max(0, downloadScrollTop)
+  if (!el) return
+  el.scrollTop = Math.max(0, downloadScrollTop)
+  updateDownloadStickyHeaders(el)
 }
 
 onActivated(() => {
@@ -1475,6 +1477,16 @@ const toggleGroup = async (key: DownloadGroupKey, event?: MouseEvent) => {
   }
 }
 
+function updateDownloadStickyHeaders(scrollElement: HTMLElement) {
+  const content = downloadContentRef.value?.$el as HTMLElement | undefined
+  const edge = scrollElement.getBoundingClientRect().top
+  // 标题接触滚动区上沿时遮挡列表，直到被下一组完全推出。
+  content?.querySelectorAll('.section-header').forEach((header) => {
+    const { top, bottom } = header.getBoundingClientRect()
+    header.classList.toggle('is-stuck', top <= edge + 0.5 && bottom > edge)
+  })
+}
+
 const onDownloadScroll = async (event: CustomEvent<{ scrollTop?: number }>) => {
   const scrollTop = event.detail?.scrollTop ?? 0
   downloadScrollTop = scrollTop
@@ -1483,21 +1495,9 @@ const onDownloadScroll = async (event: CustomEvent<{ scrollTop?: number }>) => {
   if (restoredDownloadScrollTop !== null) {
     restoredDownloadScrollTop = null
   }
-  const scrollElement = await downloadContentRef.value?.$el?.getScrollElement?.()
-  const contentElement = downloadContentRef.value?.$el as HTMLElement | undefined
-  if (!scrollElement || !contentElement) return
-
-  const scrollTopEdge = scrollElement.getBoundingClientRect().top
-  const sections = contentElement.querySelectorAll('.download-group')
-  sections.forEach((section) => {
-    const header = section.querySelector('.section-header') as HTMLElement | null
-    const sectionRect = section.getBoundingClientRect()
-    const isStuck =
-      header !== null &&
-      sectionRect.top <= scrollTopEdge &&
-      sectionRect.bottom > scrollTopEdge + header.offsetHeight
-    header?.classList.toggle('is-stuck', isStuck)
-  })
+  const scrollElement = await resolveDownloadScrollElement()
+  if (!scrollElement) return
+  updateDownloadStickyHeaders(scrollElement)
   if (isRestoredScroll) return
 
   if (shouldLoadDownloadPreviousPage(scrollTop)) {
@@ -2626,13 +2626,15 @@ const clearFailed = async () => {
 .section-header.is-stuck::before {
   position: absolute;
   z-index: -1;
-  top: 0;
+  /* 背景覆盖标题上沿的像素接缝，不改变吸顶位置。 */
+  top: -1px;
   right: auto;
   bottom: 0;
   left: 50%;
   width: 100vw;
   transform: translateX(-50%);
   background: var(--ion-background-color);
+  pointer-events: none;
   content: '';
 }
 

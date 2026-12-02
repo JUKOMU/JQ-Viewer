@@ -6,13 +6,15 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.Arrays;
 
-/** 只支持 DocumentsContract 删除的测试 provider，通用 resolver.delete 不能成功。 */
+/** 模拟通过 DocumentsContract 管理文档、通过 URI 读写成品的提供方。 */
 public final class FixtureDocumentsProvider extends ContentProvider {
     public static final String AUTHORITY = "io.github.jukomu.test.documents";
 
@@ -37,15 +39,15 @@ public final class FixtureDocumentsProvider extends ContentProvider {
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE} : projection;
         MatrixCursor cursor = new MatrixCursor(columns);
+        if (id.equals("export-book") && !exportFile().exists()) return cursor;
         if (id.startsWith("missing") || deleted(id).exists()) return cursor;
         MatrixCursor.RowBuilder row = cursor.newRow();
         for (String column : columns) {
             switch (column) {
                 case DocumentsContract.Document.COLUMN_DOCUMENT_ID: row.add(id); break;
-                case DocumentsContract.Document.COLUMN_DISPLAY_NAME: row.add("fixture.pdf"); break;
+                case DocumentsContract.Document.COLUMN_DISPLAY_NAME: row.add("export-book".equals(id) ? "saved.pdf" : "fixture.pdf"); break;
                 case DocumentsContract.Document.COLUMN_MIME_TYPE:
-                    row.add("root".equals(id) || "opaque-parent".equals(id) || id.startsWith("empty-dir-")
-                        || id.startsWith("populated-dir-") || id.startsWith("unreadable-dir-")
+                    row.add("root".equals(id) || "opaque-parent".equals(id) || "export-root".equals(id)
                         ? DocumentsContract.Document.MIME_TYPE_DIR : "application/pdf"); break;
                 case DocumentsContract.Document.COLUMN_FLAGS:
                     row.add(DocumentsContract.Document.FLAG_SUPPORTS_DELETE); break;
@@ -56,12 +58,12 @@ public final class FixtureDocumentsProvider extends ContentProvider {
     }
 
     public Cursor queryChildDocuments(String parent, String[] projection, String sortOrder) {
-        if (parent.startsWith("query-failed") || parent.startsWith("unreadable-dir-")) {
+        if ("export-root".equals(parent)) return queryDocument("export-book", projection);
+        if (parent.startsWith("query-failed")) {
             throw new IllegalStateException("fixture query failed");
         }
         MatrixCursor cursor = new MatrixCursor(projection == null
             ? new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID} : projection);
-        if (parent.startsWith("populated-dir-")) cursor.newRow().add("kept-child");
         return cursor;
     }
 
@@ -74,7 +76,16 @@ public final class FixtureDocumentsProvider extends ContentProvider {
     public Bundle call(String method, String arg, Bundle extras) {
         Uri uri = extras.getParcelable("uri");
         String id = DocumentsContract.getDocumentId(uri);
+        if ("android:createDocument".equals(method) && "export-root".equals(id)) {
+            Bundle result = new Bundle();
+            result.putParcelable("uri", DocumentsContract.buildDocumentUriUsingTree(uri, "export-book"));
+            return result;
+        }
         if ("android:deleteDocument".equals(method)) {
+            if ("export-book".equals(id)) {
+                if (exportFile().exists() && !exportFile().delete()) throw new IllegalStateException("delete failed");
+                return new Bundle();
+            }
             deleteDocument(id);
             return new Bundle();
         }
@@ -87,6 +98,16 @@ public final class FixtureDocumentsProvider extends ContentProvider {
             return result;
         }
         throw new UnsupportedOperationException(method);
+    }
+
+    private File exportFile() {
+        return new File(getContext().getCacheDir(), "fixture-export-book.pdf");
+    }
+
+    @Override
+    public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        if (!"export-book".equals(DocumentsContract.getDocumentId(uri))) throw new FileNotFoundException(uri.toString());
+        return ParcelFileDescriptor.open(exportFile(), ParcelFileDescriptor.parseMode(mode));
     }
 
     private void deleteDocument(String id) {

@@ -1,13 +1,13 @@
 package io.github.jukomu.feature.export;
 
-import android.system.ErrnoException;
-import android.system.Os;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.InputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 
@@ -29,26 +29,33 @@ public final class OutputFilePublisher {
             throw new IOException("导出目标是目录: " + target.getAbsolutePath());
         }
         if (allowOverwrite) {
-            // 同一文件系统内用一次 rename 发布完整成品；失败时旧目标仍可用。
+            // 普通路径优先移动完整成品；不能移动时仍可通过已授权的目标写入。
+            if (temporary.renameTo(target)) return;
+        } else {
             try {
-                Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
-            } catch (ErrnoException error) {
-                throw new IOException("无法原子替换导出文件: " + target.getAbsolutePath(), error);
+                Files.move(temporary.toPath(), target.toPath());
+                return;
+            } catch (FileAlreadyExistsException conflict) {
+                throw conflict;
+            } catch (IOException moveFailure) {
+                LOGGER.debug("无法移动导出文件，将改为复制", moveFailure);
             }
-            return;
         }
-        // 独占创建把同名检查和占用目标合为一次操作。
-        OutputStream created = Files.newOutputStream(target.toPath(), StandardOpenOption.CREATE_NEW,
-            StandardOpenOption.WRITE);
-        try (OutputStream output = created) {
-            Files.copy(temporary.toPath(), output);
-        } catch (IOException | RuntimeException failure) {
-            try {
-                Files.delete(target.toPath());
-            } catch (IOException | RuntimeException cleanupFailure) {
-                failure.addSuppressed(cleanupFailure);
+        try (InputStream input = Files.newInputStream(temporary.toPath())) {
+            OutputStream destination = allowOverwrite ? Files.newOutputStream(target.toPath())
+                : Files.newOutputStream(target.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            try (OutputStream output = destination) {
+                input.transferTo(output);
+            } catch (IOException failure) {
+                if (!allowOverwrite) {
+                    try {
+                        Files.delete(target.toPath());
+                    } catch (IOException cleanupFailure) {
+                        failure.addSuppressed(cleanupFailure);
+                    }
+                }
+                throw failure;
             }
-            throw failure;
         }
         try {
             Files.delete(temporary.toPath());

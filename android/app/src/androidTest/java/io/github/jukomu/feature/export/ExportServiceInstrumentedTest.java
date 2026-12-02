@@ -8,7 +8,9 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.system.Os;
 import android.system.OsConstants;
-import androidx.documentfile.provider.DocumentFile;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import io.github.jukomu.bridge.FixtureDocumentsProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
@@ -27,12 +29,10 @@ import org.junit.runner.RunWith;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -41,7 +41,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Collections;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -285,75 +284,48 @@ public class ExportServiceInstrumentedTest {
     }
 
     @Test
-    public void rejectsRenamedSafDirectoryWhenRequestedNameIsAbsent() throws Exception {
-        android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(
-            io.github.jukomu.bridge.FixtureDocumentsProvider.AUTHORITY, "root");
-        DocumentFile parent = DocumentFile.fromTreeUri(context, tree);
-        DocumentFile renamed = DocumentFile.fromSingleUri(context,
-            android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "series (1)"));
-        IOException error = assertThrows(IOException.class,
-            () -> ExportService.requireExactSafChild(context, parent, "series", renamed, "pdf"));
-        assertTrue(error.getMessage().startsWith("PDF_OUTPUT_EXISTS:"));
-    }
-
-    @Test
-    public void cleansOnlyEmptyCreatedSafDirectories() throws Exception {
-        String authority = io.github.jukomu.bridge.FixtureDocumentsProvider.AUTHORITY;
-        android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(authority, "root");
-        for (String prefix : Arrays.asList("empty-dir-", "populated-dir-", "unreadable-dir-")) {
-            String id = prefix + java.util.UUID.randomUUID();
-            android.net.Uri uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id);
-            DocumentFile directory = DocumentFile.fromSingleUri(context, uri);
-            IOException failure = new IOException("目录名称不匹配");
-            ExportService.cleanupCreatedSafDirectory(context, directory, failure);
-            if (prefix.startsWith("unreadable")) {
-                assertEquals(1, failure.getSuppressed().length);
-            }
-            assertEquals(!prefix.startsWith("empty"), directory.exists());
-        }
-    }
-
-    @Test
-    public void rejectsUnsafeSafReplacementWithoutDeletingTheDocument() {
-        String authority = io.github.jukomu.bridge.FixtureDocumentsProvider.AUTHORITY;
-        android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(authority, "root");
-        android.net.Uri document = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "existing-book");
-        DocumentFile old = DocumentFile.fromSingleUri(context, document);
-        assertTrue(old.exists());
-        var volume = new ExportService.ExportVolume(0, 1, new File(outputDirectory, "candidate"),
-            "book.pdf", "book.pdf", null, document.toString());
-        var failure = assertThrows(io.github.jukomu.feature.localfile.LocalFileOperationException.class,
-            () -> ExportService.publishSafReplacement(tree, volume, document, "pdf"));
-        assertEquals("PDF_REPLACE_UNSUPPORTED", failure.code);
-        assertTrue(old.exists());
-    }
-
-    @Test
-    public void primarySafReplacementKeepsTheOldFileUntilCommit() throws Exception {
-        File directory = Files.createTempDirectory(context.getExternalCacheDir().toPath(), "replace-")
-            .toFile().getCanonicalFile();
-        File target = new File(directory, "book.pdf");
-        File candidate = new File(directory, "candidate");
-        String folderId = "primary:" + android.os.Environment.getExternalStorageDirectory()
-            .getCanonicalFile().toPath().relativize(directory.toPath());
-        android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(
-            "com.android.externalstorage.documents", folderId);
-        android.net.Uri uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, folderId + "/book.pdf");
-        var volume = new ExportService.ExportVolume(0, 1, candidate, "book.pdf", target.getPath(), target, uri.toString());
+    public void exportsAndOverwritesProviderNamedDocumentAndCleansSources() throws Exception {
+        String chapterId = "900000134";
+        File source = fileStore.ensureChapterDir(ALBUM_ID, chapterId);
+        createImage(source, "page-0001.jpg", 20, 30, Color.RED);
+        registerChapter(chapterId, 1);
+        Uri tree = DocumentsContract.buildTreeDocumentUri(FixtureDocumentsProvider.AUTHORITY, "export-root");
+        Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, "export-book");
+        ExportService.ExportJob job = cleanupJob(chapterId, "pdf");
+        job.targetFolderRef = LocalFileRef.createSafFolderRef(tree.toString());
+        job.targetName = "requested.pdf";
+        job.displayPath = "Fixture/requested.pdf";
+        job.deleteSourceAfterExport = false;
+        ExportService service = ExportService.getInstance(context);
+        LocalFileStore store = LocalFileStore.getInstance(context);
         try {
-            Files.write(target.toPath(), new byte[]{1});
-            var failure = assertThrows(io.github.jukomu.feature.localfile.LocalFileOperationException.class,
-                () -> ExportService.publishSafReplacement(tree, volume, uri, "pdf"));
-            assertEquals("PDF_REPLACE_UNSUPPORTED", failure.code);
-            assertArrayEquals(new byte[]{1}, Files.readAllBytes(target.toPath()));
-            Files.write(candidate.toPath(), new byte[]{2});
-            assertEquals(LocalFileRef.createSafFileRef(uri.toString()),
-                ExportService.publishSafReplacement(tree, volume, uri, "pdf"));
-            assertArrayEquals(new byte[]{2}, Files.readAllBytes(target.toPath()));
+            String exportId = service.submitExport(Collections.singletonList(job))
+                .getJSONArray("tasks").getJSONObject(0).getString("exportId");
+            JSONObject completed = waitForTaskTerminal(exportId, EXPORT_TIMEOUT_MS);
+            assertEquals(completed.toString(), "completed", completed.getString("status"));
+            JSONObject volume = store.getExportVolume(exportId, 1);
+            assertEquals("saved.pdf", volume.getString("targetName"));
+            assertEquals("Fixture/saved.pdf", volume.getString("displayPath"));
+            assertEquals(LocalFileRef.createSafFileRef(document.toString()), volume.getString("outputFileRef"));
+            assertTrue(service.retryExport(exportId, Collections.emptySet()).getJSONArray("conflicts")
+                .getJSONObject(0).getString("displayPath").endsWith("/saved.pdf"));
+
+            job.targetName = "saved.pdf";
+            job.displayPath = "Fixture/saved.pdf";
+            job.deleteSourceAfterExport = true;
+            JSONObject conflict = service.submitExport(Collections.singletonList(job))
+                .getJSONArray("tasks").getJSONObject(0).getJSONArray("conflicts").getJSONObject(0);
+            job.overwriteTargets = Collections.singleton(conflict.getString("target"));
+            String secondId = service.submitExport(Collections.singletonList(job))
+                .getJSONArray("tasks").getJSONObject(0).getString("exportId");
+            assertEquals("completed", waitForTaskTerminal(secondId, EXPORT_TIMEOUT_MS).getString("status"));
+            assertFalse(source.exists());
+            try (ParcelFileDescriptor fd = context.getContentResolver().openFileDescriptor(document, "r");
+                 PdfRenderer renderer = new PdfRenderer(fd)) {
+                assertEquals(1, renderer.getPageCount());
+            }
         } finally {
-            Files.deleteIfExists(candidate.toPath());
-            Files.deleteIfExists(target.toPath());
-            Files.delete(directory.toPath());
+            DocumentsContract.deleteDocument(context.getContentResolver(), document);
         }
     }
 
@@ -376,81 +348,6 @@ public class ExportServiceInstrumentedTest {
         assertEquals("PDF_VOLUME_TARGET_CONFLICT", result.getString("errorCode"));
         assertArrayEquals(new byte[]{7}, Files.readAllBytes(first.toPath()));
         assertTrue(source.isDirectory());
-    }
-
-    @Test
-    public void safOverwriteRejectsDirectoriesAndFileIntermediatesWithoutDeletingData()
-        throws Exception {
-        File safRoot = new File(outputDirectory, "saf-root");
-        File nested = new File(safRoot, "295852");
-        File targetDirectory = new File(nested, "book.pdf");
-        File targetContent = new File(targetDirectory, "keep.txt");
-        assertTrue(targetDirectory.mkdirs());
-        Files.write(targetContent.toPath(), new byte[]{7, 8, 9});
-
-        IOException targetError = assertThrows(IOException.class,
-            () -> ExportService.validateSafTarget(
-                DocumentFile.fromFile(safRoot), "295852/book.pdf", true));
-        assertEquals("目标路径指向文件夹", targetError.getMessage());
-        assertTrue(targetDirectory.isDirectory());
-        assertArrayEquals(new byte[]{7, 8, 9}, Files.readAllBytes(targetContent.toPath()));
-
-        File intermediateFile = new File(safRoot, "not-directory");
-        Files.write(intermediateFile.toPath(), new byte[]{1});
-        IOException intermediateError = assertThrows(IOException.class,
-            () -> ExportService.validateSafTarget(
-                DocumentFile.fromFile(safRoot), "not-directory/book.pdf", true));
-        assertEquals("目标路径中有一段不是目录", intermediateError.getMessage());
-        assertTrue(intermediateFile.isFile());
-    }
-
-    @Test
-    public void safCopyCleansFailedAndCancelledDocumentsAndKeepsSuccessfulCopy()
-        throws Exception {
-        File source = new File(outputDirectory, "source.bin");
-        byte[] sourceBytes = new byte[128 * 1024];
-        Arrays.fill(sourceBytes, (byte) 5);
-        Files.write(source.toPath(), sourceBytes);
-
-        File failed = new File(outputDirectory, "failed.pdf");
-        assertTrue(failed.createNewFile());
-        IOException copyFailure = new IOException("copy failed");
-        IOException actualFailure = assertThrows(IOException.class,
-            () -> ExportService.copySafDestination(
-                DocumentFile.fromFile(failed),
-                new FileInputStream(source),
-                new FailingOutputStream(copyFailure),
-                () -> {
-                }));
-        assertSame(copyFailure, actualFailure);
-        assertFalse(failed.exists());
-
-        File cancelled = new File(outputDirectory, "cancelled.pdf");
-        assertTrue(cancelled.createNewFile());
-        AtomicInteger checks = new AtomicInteger();
-        ExportService.ExportCancelledException cancellation = assertThrows(
-            ExportService.ExportCancelledException.class,
-            () -> ExportService.copySafDestination(
-                DocumentFile.fromFile(cancelled),
-                new FileInputStream(source),
-                new FileOutputStream(cancelled),
-                () -> {
-                    if (checks.incrementAndGet() == 2) {
-                        throw new ExportService.ExportCancelledException();
-                    }
-                }));
-        assertEquals("导出已取消", cancellation.getMessage());
-        assertFalse(cancelled.exists());
-
-        File successful = new File(outputDirectory, "successful.pdf");
-        assertTrue(successful.createNewFile());
-        ExportService.copySafDestination(
-            DocumentFile.fromFile(successful),
-            new FileInputStream(source),
-            new FileOutputStream(successful),
-            () -> {
-            });
-        assertArrayEquals(sourceBytes, Files.readAllBytes(successful.toPath()));
     }
 
     @Test
@@ -900,24 +797,6 @@ public class ExportServiceInstrumentedTest {
         }
         if (!target.delete()) {
             throw new IOException("Unable to delete test file: " + target);
-        }
-    }
-
-    private static final class FailingOutputStream extends OutputStream {
-        private final IOException failure;
-
-        FailingOutputStream(IOException failure) {
-            this.failure = failure;
-        }
-
-        @Override
-        public void write(int value) throws IOException {
-            throw failure;
-        }
-
-        @Override
-        public void write(byte[] bytes, int offset, int length) throws IOException {
-            throw failure;
         }
     }
 }

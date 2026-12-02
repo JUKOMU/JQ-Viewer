@@ -4,7 +4,7 @@
  * 页面读取内存缓存，设置服务和页面通过 JmcomicService 持久化修改。
  */
 import { JmcomicService } from './JmcomicService'
-import { persistReaderSettingValue } from './ReaderSettingPersistence'
+import { getPendingReaderSettingSave, persistReaderSettingValue } from './ReaderSettingPersistence'
 
 let settingsLoaded = false
 let settingsLoading: Promise<void> | null = null
@@ -24,6 +24,7 @@ let cachedReaderVolumeNavigation = false
 let cachedReaderAutoShowToolbarAtEnd = true
 let cachedReaderAutoPlayInterval = 10
 let cachedReaderWidthPercent: number | null = null
+let confirmedReaderWidthPercent: number | null = null
 let cachedApiRouteMode: 'auto' | 'manual' = 'auto'
 let cachedApiRouteDomain = ''
 let cachedImageRouteMode: 'auto' | 'manual' = 'auto'
@@ -43,6 +44,8 @@ export function initSettings(): Promise<void> {
   const loading = (async () => {
     try {
       const startAutoPlayIntervalWriteVersion = autoPlayIntervalWriteVersion
+      const savingWidth = getPendingReaderSettingSave('widthPercent')
+      if (savingWidth) await savingWidth
       const all = await JmcomicService.getAllSettings()
       cachedReaderPreloadPages = all.readerPreloadPages
       cachedPreloadConcurrency = all.preloadConcurrency
@@ -62,6 +65,7 @@ export function initSettings(): Promise<void> {
         cachedReaderAutoPlayInterval = all.readerAutoPlayInterval ?? 10
       }
       cachedReaderWidthPercent = normalizeReaderWidthPercent(all.readerWidthPercent)
+      confirmedReaderWidthPercent = cachedReaderWidthPercent
       cachedApiRouteMode = all.apiRouteMode === 'manual' ? 'manual' : 'auto'
       cachedApiRouteDomain = all.apiRouteDomain ?? ''
       cachedImageRouteMode = all.imageRouteMode === 'manual' ? 'manual' : 'auto'
@@ -229,10 +233,7 @@ export async function persistReaderAutoPlayInterval(seconds: number): Promise<vo
 
 /** 串行保存显示宽度，并在最新一次保存失败时恢复已确认的值。 */
 export async function persistReaderWidthPercent(value: number | null): Promise<void> {
-  if (!settingsLoaded) {
-    await initSettings()
-    if (!settingsLoaded) throw new Error('读取显示宽度失败')
-  }
+  if (settingsLoading) await settingsLoading
   const operation = persistReaderSettingValue(
     'widthPercent',
     value,
@@ -240,6 +241,7 @@ export async function persistReaderWidthPercent(value: number | null): Promise<v
     async () => {
       const result = await JmcomicService.setReaderWidthPercent(value)
       if (!result.success) throw new Error('保存显示宽度失败')
+      confirmedReaderWidthPercent = value
     },
   )
   cachedReaderWidthPercent = value
@@ -247,7 +249,7 @@ export async function persistReaderWidthPercent(value: number | null): Promise<v
     await operation.promise
   } catch (error) {
     if (operation.isLatest()) {
-      cachedReaderWidthPercent = operation.getConfirmedValue()
+      cachedReaderWidthPercent = confirmedReaderWidthPercent
     }
     throw error
   }

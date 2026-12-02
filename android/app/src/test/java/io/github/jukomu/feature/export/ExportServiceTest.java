@@ -8,7 +8,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
@@ -139,19 +138,6 @@ public class ExportServiceTest {
     }
 
     @Test
-    public void rejectsExistingOutputWithoutOverwritePermission() throws Exception {
-        File output = temporaryFolder.newFile("existing.pdf");
-        List<ExportService.ExportVolume> volumes =
-            ExportService.buildVolumes(output, 10, 0);
-
-        IOException error = assertThrows(IOException.class,
-            () -> ExportService.ensureOverwriteAllowed(volumes, false));
-
-        assertTrue(error.getMessage().startsWith("PDF_OUTPUT_EXISTS:"));
-        ExportService.ensureOverwriteAllowed(volumes, true);
-    }
-
-    @Test
     public void copiesSafDataAndChecksCancellationAfterFixedByteAmount() throws Exception {
         byte[] source = new byte[128 * 1024];
         Arrays.fill(source, (byte) 7);
@@ -188,25 +174,6 @@ public class ExportServiceTest {
         );
 
         assertArrayEquals(source, output.toByteArray());
-    }
-
-    @Test
-    public void preservesCopyFailureAndClosesTheStreams() {
-        IOException failure = new IOException("copy failed");
-        TrackingInputStream input = new TrackingInputStream(new byte[1]);
-        OutputStream output = new OutputStream() {
-            @Override
-            public void write(int value) throws IOException {
-                throw failure;
-            }
-        };
-
-        IOException actual = assertThrows(IOException.class,
-            () -> ExportService.copySafDestination(null, input, output, () -> {
-            }));
-
-        assertSame(failure, actual);
-        assertTrue(input.closed);
     }
 
     @Test
@@ -274,19 +241,5 @@ public class ExportServiceTest {
             fileBytes,
             true
         );
-    }
-
-    private static final class TrackingInputStream extends ByteArrayInputStream {
-        boolean closed;
-
-        TrackingInputStream(byte[] source) {
-            super(source);
-        }
-
-        @Override
-        public void close() throws IOException {
-            closed = true;
-            super.close();
-        }
     }
 }

@@ -1311,7 +1311,7 @@ public class LocalFileStore extends SQLiteOpenHelper {
 
     public void completeVolumeAndRegisterFile(String exportId, int volumeIndex,
                                               String outputFileRef, String displayPath,
-                                              String fileName, long fileSize, int pageCount, String mode, String albumId,
+                                              String targetName, long fileSize, int pageCount, String mode, String albumId,
                                               String albumTitle, String coverUrl, String authors, String chapterId,
                                               String chapterTitle, int chapterSortOrder, int singleEpisode) throws IOException {
         requireFileRef(outputFileRef);
@@ -1330,12 +1330,14 @@ public class LocalFileStore extends SQLiteOpenHelper {
             values.put("actual_page_count", pageCount);
             values.put("file_size", fileSize);
             values.put("output_file_ref", outputFileRef);
+            values.put("target_name", targetName);
             values.put("display_path", displayPath == null ? "" : displayPath);
             values.put("updated_at", now);
             values.put("completed_at", now);
             updateVolumeOrThrow(db, exportId, volumeIndex, values);
             long fileId = upsertFileInTransaction(
-                db, task.optString("format"), outputFileRef, displayPath, fileName,
+                db, task.optString("format"), outputFileRef, displayPath,
+                targetName.substring(targetName.lastIndexOf('/') + 1),
                 SOURCE_EXPORTED, OWNERSHIP_APP_CREATED, albumId, albumTitle, coverUrl, authors,
                 "merged".equals(mode) ? null : chapterId, chapterTitle, chapterSortOrder,
                 singleEpisode, null, fileSize, pageCount, now, true, "merged".equals(mode));

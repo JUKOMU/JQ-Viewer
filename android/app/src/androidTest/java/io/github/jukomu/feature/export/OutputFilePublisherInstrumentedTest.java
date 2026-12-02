@@ -37,7 +37,7 @@ public class OutputFilePublisherInstrumentedTest {
     }
 
     @Test
-    public void failedOverwriteKeepsPreviousFile() throws Exception {
+    public void copiesAuthorizedOverwriteWhenSourceCannotBeMoved() throws Exception {
         File directory = Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
             .getTargetContext().getCacheDir().toPath(), "publisher-").toFile();
         File staging = new File(directory, "work");
@@ -47,10 +47,10 @@ public class OutputFilePublisherInstrumentedTest {
             assertTrue(staging.mkdir());
             Files.write(temporary.toPath(), new byte[]{1});
             Files.write(target.toPath(), new byte[]{9});
-            // 目标目录可写，但源目录禁止移出暂存文件，使实际替换失败。
+            // 父目录只读时仍可读取候选文件并覆盖目标。
             assertTrue(staging.setWritable(false, false));
-            assertThrows(IOException.class, () -> OutputFilePublisher.publish(temporary, target, true));
-            assertArrayEquals(new byte[]{9}, Files.readAllBytes(target.toPath()));
+            OutputFilePublisher.publish(temporary, target, true);
+            assertArrayEquals(new byte[]{1}, Files.readAllBytes(target.toPath()));
             assertArrayEquals(new byte[]{1}, Files.readAllBytes(temporary.toPath()));
         } finally {
             assertTrue(staging.setWritable(true));

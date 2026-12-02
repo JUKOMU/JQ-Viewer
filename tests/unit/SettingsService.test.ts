@@ -221,18 +221,19 @@ describe('SettingsService', () => {
     expect(SettingsStore.getReaderWidthPercent()).toBe(expected)
   })
 
-  test('首次读取失败时不写入宽度，重试保存失败时恢复设备原值', async () => {
-    getAllSettings
-      .mockRejectedValueOnce(new Error('read failed'))
-      .mockResolvedValueOnce({ ...legacySettings, readerWidthPercent: 45 })
-    setReaderWidthPercent.mockResolvedValue({ success: false })
-    const { persistReaderWidthPercent, SettingsStore } = await import('@/services/SettingsService')
+  test('读取全部设置失败时仍可单独保存宽度', async () => {
+    getAllSettings.mockRejectedValue(new Error('read failed'))
+    setReaderWidthPercent.mockResolvedValue({ success: true })
+    const { initSettings, persistReaderWidthPercent, SettingsStore } = await import('@/services/SettingsService')
+    await initSettings()
+    await persistReaderWidthPercent(60)
 
-    await expect(persistReaderWidthPercent(60)).rejects.toThrow('读取显示宽度失败')
-    expect(setReaderWidthPercent).not.toHaveBeenCalled()
-
+    expect(setReaderWidthPercent).toHaveBeenCalledWith(60)
+    expect(SettingsStore.getReaderWidthPercent()).toBe(60)
+    getAllSettings.mockResolvedValueOnce({ ...legacySettings, readerWidthPercent: 45 })
+    await initSettings()
+    setReaderWidthPercent.mockResolvedValueOnce({ success: false })
     await expect(persistReaderWidthPercent(80)).rejects.toThrow('保存显示宽度失败')
-    expect(setReaderWidthPercent).toHaveBeenCalledWith(80)
     expect(SettingsStore.getReaderWidthPercent()).toBe(45)
   })
 

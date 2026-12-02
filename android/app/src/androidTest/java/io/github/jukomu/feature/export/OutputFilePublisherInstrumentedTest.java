@@ -37,6 +37,29 @@ public class OutputFilePublisherInstrumentedTest {
     }
 
     @Test
+    public void successfulCopySurvivesTemporaryFileCleanupFailure() throws Exception {
+        File directory = Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
+            .getTargetContext().getCacheDir().toPath(), "publisher-").toFile();
+        File work = new File(directory, "work");
+        File temporary = new File(work, "output.pdf");
+        File target = new File(directory, "book.pdf");
+        try {
+            assertTrue(work.mkdir());
+            Files.write(temporary.toPath(), new byte[]{1, 2, 3});
+            assertTrue(work.setWritable(false, false));
+            OutputFilePublisher.publish(temporary, target, false);
+            assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(target.toPath()));
+            assertTrue(temporary.isFile());
+        } finally {
+            assertTrue(work.setWritable(true));
+            Files.deleteIfExists(temporary.toPath());
+            Files.deleteIfExists(target.toPath());
+            Files.delete(work.toPath());
+            Files.delete(directory.toPath());
+        }
+    }
+
+    @Test
     public void cleansOnlyCreatedPartialFileAndNeverReplacesDirectory() throws Exception {
         File directory = Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
             .getTargetContext().getCacheDir().toPath(), "publisher-").toFile();

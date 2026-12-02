@@ -293,6 +293,86 @@ public class ExportServiceInstrumentedTest {
     }
 
     @Test
+    public void cleansOnlyEmptyCreatedSafDirectories() throws Exception {
+        String authority = io.github.jukomu.bridge.FixtureDocumentsProvider.AUTHORITY;
+        android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(authority, "root");
+        for (String prefix : Arrays.asList("empty-dir-", "populated-dir-", "unreadable-dir-")) {
+            String id = prefix + java.util.UUID.randomUUID();
+            android.net.Uri uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id);
+            DocumentFile directory = DocumentFile.fromSingleUri(context, uri);
+            IOException failure = new IOException("目录名称不匹配");
+            ExportService.cleanupCreatedSafDirectory(context, directory, failure);
+            if (prefix.startsWith("unreadable")) {
+                assertEquals(1, failure.getSuppressed().length);
+            }
+            assertEquals(!prefix.startsWith("empty"), directory.exists());
+        }
+    }
+
+    @Test
+    public void rejectsUnsafeSafReplacementWithoutDeletingTheDocument() {
+        String authority = io.github.jukomu.bridge.FixtureDocumentsProvider.AUTHORITY;
+        android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(authority, "root");
+        android.net.Uri document = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "existing-book");
+        DocumentFile old = DocumentFile.fromSingleUri(context, document);
+        assertTrue(old.exists());
+        var volume = new ExportService.ExportVolume(0, 1, new File(outputDirectory, "candidate"),
+            "book.pdf", "book.pdf", null, document.toString());
+        var failure = assertThrows(io.github.jukomu.feature.localfile.LocalFileOperationException.class,
+            () -> ExportService.publishSafReplacement(tree, volume, document, "pdf"));
+        assertEquals("PDF_REPLACE_UNSUPPORTED", failure.code);
+        assertTrue(old.exists());
+    }
+
+    @Test
+    public void primarySafReplacementKeepsTheOldFileUntilCommit() throws Exception {
+        File directory = Files.createTempDirectory(context.getExternalCacheDir().toPath(), "replace-")
+            .toFile().getCanonicalFile();
+        File target = new File(directory, "book.pdf");
+        File candidate = new File(directory, "candidate");
+        String folderId = "primary:" + android.os.Environment.getExternalStorageDirectory()
+            .getCanonicalFile().toPath().relativize(directory.toPath());
+        android.net.Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri(
+            "com.android.externalstorage.documents", folderId);
+        android.net.Uri uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, folderId + "/book.pdf");
+        var volume = new ExportService.ExportVolume(0, 1, candidate, "book.pdf", target.getPath(), target, uri.toString());
+        try {
+            Files.write(target.toPath(), new byte[]{1});
+            assertThrows(IOException.class, () -> ExportService.publishSafReplacement(tree, volume, uri, "pdf"));
+            assertArrayEquals(new byte[]{1}, Files.readAllBytes(target.toPath()));
+            Files.write(candidate.toPath(), new byte[]{2});
+            assertEquals(LocalFileRef.createSafFileRef(uri.toString()),
+                ExportService.publishSafReplacement(tree, volume, uri, "pdf"));
+            assertArrayEquals(new byte[]{2}, Files.readAllBytes(target.toPath()));
+        } finally {
+            Files.deleteIfExists(candidate.toPath());
+            Files.deleteIfExists(target.toPath());
+            Files.delete(directory.toPath());
+        }
+    }
+
+    @Test
+    public void rejectsVolumesSharingAPathBeforePublishingOrCleaningSources() throws Exception {
+        String chapterId = "900000132";
+        File source = fileStore.ensureChapterDir(ALBUM_ID, chapterId);
+        createImage(source, "page-001.jpg", 20, 30, Color.RED);
+        createImage(source, "page-002.jpg", 20, 30, Color.BLUE);
+        registerChapter(chapterId, 2);
+        ExportService.ExportJob job = cleanupJob(chapterId, "pdf");
+        job.splitPages = 1;
+        File first = new File(outputDirectory, chapterId + "_001-001.pdf");
+        File second = new File(outputDirectory, chapterId + "_002-002.pdf");
+        Files.write(first.toPath(), new byte[]{7});
+        Files.createSymbolicLink(second.toPath(), first.toPath());
+        JSONObject result = ExportService.getInstance(context).submitExport(Collections.singletonList(job))
+            .getJSONArray("tasks").getJSONObject(0);
+        assertFalse(result.getBoolean("accepted"));
+        assertEquals("PDF_VOLUME_TARGET_CONFLICT", result.getString("errorCode"));
+        assertArrayEquals(new byte[]{7}, Files.readAllBytes(first.toPath()));
+        assertTrue(source.isDirectory());
+    }
+
+    @Test
     public void safOverwriteRejectsDirectoriesAndFileIntermediatesWithoutDeletingData()
         throws Exception {
         File safRoot = new File(outputDirectory, "saf-root");
@@ -368,88 +448,29 @@ public class ExportServiceInstrumentedTest {
     }
 
     @Test
-    public void pathCancellationCleanupDeletesOnlyOwnedCurrentVolumeFile() throws Exception {
-        File currentVolume = new File(outputDirectory, "current-volume.pdf");
-        File otherVolume = new File(outputDirectory, "other-volume.pdf");
-        Files.write(currentVolume.toPath(), new byte[]{1, 2, 3});
-        Files.write(otherVolume.toPath(), new byte[]{4, 5, 6});
-        String outputRef = LocalFileRef.createPathFileRef(currentVolume.getCanonicalPath());
-        IOException cancellation = new IOException("PDF 导出已取消");
+    public void cancellationAtRegistrationKeepsThePublishedVolumeAndSource() throws Exception {
+        String chapterId = "900000131";
+        File source = fileStore.ensureChapterDir(ALBUM_ID, chapterId);
+        createImage(source, "page-0001.jpg", 20, 30, Color.RED);
+        registerChapter(chapterId, 1);
+        ExportService.ExportJob job = cleanupJob(chapterId, "pdf");
         LocalFileStore store = LocalFileStore.getInstance(context);
-        assertNull(store.getFileByRef(outputRef));
-
-        ExportService.cleanupOwnedPathOutput(
-            store,
-            currentVolume,
-            outputRef,
-            LocalFileRef.payload(outputRef),
-            currentVolume.length(),
-            currentVolume.lastModified(),
-            cancellation
-        );
-
-        assertFalse(currentVolume.exists());
-        assertTrue(otherVolume.exists());
-        assertNull(LocalFileStore.getInstance(context).getFileByRef(outputRef));
-
-        File directory = new File(outputDirectory, "protected-directory");
-        File content = new File(directory, "keep.txt");
-        assertTrue(directory.mkdirs());
-        Files.write(content.toPath(), new byte[]{9});
-        String directoryRef = LocalFileRef.createPathFileRef(directory.getCanonicalPath());
-        ExportService.cleanupOwnedPathOutput(
-            store,
-            directory,
-            directoryRef,
-            directory.getCanonicalPath(),
-            directory.length(),
-            directory.lastModified(),
-            cancellation
-        );
-        assertTrue(directory.isDirectory());
-        assertTrue(content.isFile());
-    }
-
-    @Test
-    public void registeredPathOutputIsKeptWhenCancellationCleanupRuns() throws Exception {
-        File registered = new File(outputDirectory, "registered.pdf");
-        Files.write(registered.toPath(), new byte[]{10, 11, 12});
-        String outputRef = LocalFileRef.createPathFileRef(registered.getCanonicalPath());
-        LocalFileStore store = LocalFileStore.getInstance(context);
-        long recordId = store.insertImportedFile(
-            "pdf",
-            outputRef,
-            registered.getCanonicalPath(),
-            registered.getName(),
-            ALBUM_ID,
-            "已登记 PDF",
-            "",
-            "",
-            "chapter-registered",
-            "已登记章节",
-            1,
-            -1,
-            System.currentTimeMillis(),
-            null,
-            registered.length(),
-            1
-        );
-
-        IOException cancellation = new IOException("PDF 导出已取消");
-        ExportService.cleanupOwnedPathOutput(
-            store,
-            registered,
-            outputRef,
-            LocalFileRef.payload(outputRef),
-            registered.length(),
-            registered.lastModified(),
-            cancellation
-        );
-
-        assertTrue(registered.isFile());
-        assertNotNull(store.getFileByRef(outputRef));
-        assertArrayEquals(new byte[]{10, 11, 12}, Files.readAllBytes(registered.toPath()));
-        assertTrue(store.removeFileFromLibrary(recordId));
+        var db = store.getWritableDatabase();
+        // 在登记成品的事务内模拟取消，避免测试依赖线程调度。
+        db.execSQL("CREATE TRIGGER cancel_registered_test_volume AFTER UPDATE OF status ON export_task_volumes "
+            + "WHEN NEW.status='completed' AND NEW.target_name='900000131.pdf' BEGIN "
+            + "UPDATE export_tasks SET cancel_requested=1 WHERE export_id=NEW.export_id; END");
+        try {
+            String id = ExportService.getInstance(context).submitExport(Collections.singletonList(job))
+                .getJSONArray("tasks").getJSONObject(0).getString("exportId");
+            assertEquals("partial", waitForTaskTerminal(id, EXPORT_TIMEOUT_MS).getString("status"));
+            JSONObject volume = store.getExportVolume(id, 1);
+            assertNotNull(store.getFileByRef(volume.getString("outputFileRef")));
+            assertTrue(new File(outputDirectory, job.targetName).isFile());
+            assertTrue(source.isDirectory());
+        } finally {
+            db.execSQL("DROP TRIGGER cancel_registered_test_volume");
+        }
     }
 
     @Test
@@ -578,6 +599,10 @@ public class ExportServiceInstrumentedTest {
         String exportId = accepted.getString("exportId");
         assertEquals("completed", waitForTaskTerminal(exportId, EXPORT_TIMEOUT_MS).optString("status"));
         LocalFileStore store = LocalFileStore.getInstance(context);
+        JSONObject volume = store.getExportVolume(exportId, 1);
+        File workDir = new File(volume.getString("workDir"));
+        assertTrue(workDir.mkdir());
+        assertTrue(new File(volume.getString("tempPath")).createNewFile());
         store.getWritableDatabase().execSQL(
             "UPDATE export_tasks SET status='running',phase='writing' WHERE export_id=?",
             new Object[]{exportId});
@@ -588,6 +613,8 @@ public class ExportServiceInstrumentedTest {
             assertEquals("completed", store.getExportTask(exportId).optString("status"));
             assertTrue(store.getExportTask(exportId).optString("errorCode").isEmpty());
             assertTrue(store.isSourceDeletedAfterExport(ALBUM_ID, chapterId));
+            assertFalse(workDir.exists());
+            assertTrue(new File(outputDirectory, job.targetName).isFile());
             assertNotNull(store.findRetainedExportForChapter(ALBUM_ID, chapterId));
             assertFalse(source.exists());
         } finally {

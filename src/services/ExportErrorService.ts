@@ -13,6 +13,8 @@ const exportErrorMessages: Record<string, string> = {
   TARGET_INVALID: '导出路径无效。请重新选择导出目录或检查文件名后重试。',
   TARGET_INACCESSIBLE: '导出目录不可用。请选择可写的导出目录后重试。',
   OUTPUT_EXISTS: '目标文件已存在。确认覆盖后重试。',
+  REPLACE_UNSUPPORTED: '无法安全替换已有文件。请改名或更换导出目录。',
+  VOLUME_TARGET_CONFLICT: '多个分卷指向同一文件。请检查分卷路径或更换导出目录。',
   DOWNLOAD_NOT_COMPLETED: '下载内容未完成。请先完成下载后重试。',
   DOWNLOAD_METADATA_INCOMPLETE: '下载信息不完整。请刷新下载任务后重试。',
   DOWNLOAD_MANIFEST_INVALID: '下载内容不完整。请重新下载后重试。',
@@ -75,5 +77,10 @@ export function getExportErrorMessageFrom(
   context: ExportErrorContext,
 ): string {
   const normalized = errorCode(error)
+  // Android 适配器会在归一化的错误中保留原生业务错误码。
+  if (normalized === 'INTERNAL' && error instanceof Error) {
+    const causeCode = errorCode(error.cause)
+    if (causeCode && Object.hasOwn(exportErrorMessages, causeCode)) return exportErrorMessages[causeCode]
+  }
   return normalized ? getExportErrorMessage(normalized, context) : contextFallbacks[context]
 }

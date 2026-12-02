@@ -1,5 +1,8 @@
 package io.github.jukomu.feature.export;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -11,6 +14,8 @@ import java.nio.file.StandardOpenOption;
  * PDF/归档共用的最终文件提交；临时文件完成后再发布到最终路径。
  */
 public final class OutputFilePublisher {
+    private static final Logger LOGGER = LoggerFactory.getLogger(OutputFilePublisher.class);
+
     private OutputFilePublisher() {
     }
 
@@ -39,6 +44,11 @@ public final class OutputFilePublisher {
             }
             throw failure;
         }
-        Files.delete(temporary.toPath());
+        try {
+            Files.delete(temporary.toPath());
+        } catch (IOException | SecurityException cleanupFailure) {
+            // 成品已提交；导出任务结束时还会按卷清理暂存目录。
+            LOGGER.warn("成品已写入，暂存文件清理失败: " + temporary, cleanupFailure);
+        }
     }
 }

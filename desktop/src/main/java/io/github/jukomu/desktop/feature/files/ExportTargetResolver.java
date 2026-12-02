@@ -24,7 +24,13 @@ public final class ExportTargetResolver {
         if (relativePath == null || relativePath.isBlank()) {
             throw ApiException.invalidRequest("relativePath不能为空");
         }
-        return resolveValidated(folderReference, relativePath.replace('\\', '/'));
+        String normalized = relativePath.replace('\\', '/');
+        for (String segment : normalized.split("/")) {
+            if (".".equals(segment) || "..".equals(segment)) {
+                throw ApiException.invalidRequest("relativePath包含无效路径段");
+            }
+        }
+        return resolveValidated(folderReference, normalized);
     }
 
     private static Path resolveValidated(String folderReference, String relativePath) {

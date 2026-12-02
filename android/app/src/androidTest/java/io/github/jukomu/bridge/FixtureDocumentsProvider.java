@@ -44,7 +44,8 @@ public final class FixtureDocumentsProvider extends ContentProvider {
                 case DocumentsContract.Document.COLUMN_DOCUMENT_ID: row.add(id); break;
                 case DocumentsContract.Document.COLUMN_DISPLAY_NAME: row.add("fixture.pdf"); break;
                 case DocumentsContract.Document.COLUMN_MIME_TYPE:
-                    row.add("root".equals(id) || "opaque-parent".equals(id)
+                    row.add("root".equals(id) || "opaque-parent".equals(id) || id.startsWith("empty-dir-")
+                        || id.startsWith("populated-dir-") || id.startsWith("unreadable-dir-")
                         ? DocumentsContract.Document.MIME_TYPE_DIR : "application/pdf"); break;
                 case DocumentsContract.Document.COLUMN_FLAGS:
                     row.add(DocumentsContract.Document.FLAG_SUPPORTS_DELETE); break;
@@ -55,9 +56,13 @@ public final class FixtureDocumentsProvider extends ContentProvider {
     }
 
     public Cursor queryChildDocuments(String parent, String[] projection, String sortOrder) {
-        if (parent.startsWith("query-failed")) throw new IllegalStateException("fixture query failed");
-        return new MatrixCursor(projection == null
+        if (parent.startsWith("query-failed") || parent.startsWith("unreadable-dir-")) {
+            throw new IllegalStateException("fixture query failed");
+        }
+        MatrixCursor cursor = new MatrixCursor(projection == null
             ? new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID} : projection);
+        if (parent.startsWith("populated-dir-")) cursor.newRow().add("kept-child");
+        return cursor;
     }
 
     @Override

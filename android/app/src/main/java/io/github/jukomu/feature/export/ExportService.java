@@ -1,8 +1,10 @@
 package io.github.jukomu.feature.export;
 
 import android.content.Context;
+import android.net.Uri;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.DocumentsContract;
 import androidx.documentfile.provider.DocumentFile;
 import io.github.jukomu.feature.download.data.DownloadStore;
 import io.github.jukomu.feature.download.storage.FileStore;
@@ -24,6 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -122,6 +125,31 @@ public class ExportService {
         }
     }
 
+    private static JSONArray volumeSnapshots(ExportPreflight preflight) throws Exception {
+        JSONArray volumes = new JSONArray();
+        for (int index = 0; index < preflight.volumes.size(); index++) {
+            ExportVolume volume = preflight.volumes.get(index);
+            volumes.put(new JSONObject().put("volumeIndex", index + 1)
+                .put("startPage", volume.start)
+                .put("endPage", volume.end)
+                .put("expectedPageCount", volume.end - volume.start)
+                .put("targetName", volume.targetName)
+                .put("displayPath", volume.displayPath)
+                .put("tempPath", volume.file.getAbsolutePath())
+                .put("workDir", volume.file.getParentFile().getAbsolutePath()));
+        }
+        return volumes;
+    }
+
+    private static JSONObject overwriteConflictResult(ExportJob job, PdfOutputExistsException error)
+        throws Exception {
+        return new JSONObject().put("accepted", false)
+            .put("errorCode", errorCode(error, job))
+            .put("errorMessage", error.getMessage())
+            .put("displayPath", nullToEmpty(job.displayPath))
+            .put("conflicts", error.conflicts);
+    }
+
     /**
      * 恢复成品已登记的原图清理，其余未完成任务标为中断并清理临时文件。
      */
@@ -144,7 +172,6 @@ public class ExportService {
                 if (allCompleted) {
                     try {
                         ExportJob job = jobFromSnapshot(task, localFileStore.getExportChapters(exportId));
-                        ensureCleanupTargetOutsideSources(job);
                         for (int volumeIndex = 0; volumeIndex < volumes.length(); volumeIndex++) {
                             JSONObject volume = volumes.getJSONObject(volumeIndex);
                             JSONObject file = localFileStore.getFileByRef(volume.getString("outputFileRef"));
@@ -154,11 +181,12 @@ public class ExportService {
                                 throw new IOException("已登记的导出分卷不可用");
                             }
                         }
-                        boolean complete = deleteSourceDownloads(job, true);
+                        cleanupKnownArtifactsQuietly(exportId);
+                        String cleanupError = cleanupSourceDownloadsIfSafe(job, true);
                         updateProgress(exportId, "completed", "completed",
                             task.optInt("totalPages"), task.optInt("totalPages"),
-                            volumes.length(), volumes.length(), complete ? null : "SOURCE_CLEANUP_FAILED",
-                            complete ? null : "导出已完成，但部分原下载文件未能删除");
+                            volumes.length(), volumes.length(),
+                            cleanupError == null ? null : "SOURCE_CLEANUP_FAILED", cleanupError);
                         continue;
                     } catch (Exception error) {
                         LOGGER.warn("无法恢复导出清理，保留剩余原图: exportId={}", exportId, error);
@@ -207,7 +235,7 @@ public class ExportService {
         return localFileStore.requestExportCancel(exportId);
     }
 
-    public synchronized JSONObject retryExport(String exportId, boolean allowOverwrite) throws Exception {
+    public synchronized JSONObject retryExport(String exportId, Set<String> overwriteTargets) throws Exception {
         JSONObject task = localFileStore.getExportTask(exportId);
         if (task == null) {
             throw LocalFileOperationException.notFound("导出任务不存在");
@@ -215,20 +243,18 @@ public class ExportService {
         JSONArray persistedChapters = localFileStore.getExportChapters(exportId);
         JSONArray persistedVolumes = localFileStore.getExportVolumes(exportId);
         ExportJob job = jobFromSnapshot(task, persistedChapters);
-        job.allowOverwrite = allowOverwrite;
+        job.overwriteTargets = overwriteTargets;
         ExportPreflight preflight;
         try {
-            preflight = preflight(job);
-            ensureRetryLayoutUnchanged(persistedChapters, persistedVolumes, preflight, job.format);
-        } catch (Exception error) {
-            cleanupStagingDirectoryQuietly(job);
-            throw error;
+            preflight = preflight(job, persistedChapters, persistedVolumes);
+        } catch (PdfOutputExistsException error) {
+            return overwriteConflictResult(job, error).put("exportId", exportId);
         }
         job.exportId = exportId;
         if (!acquireJobLocks(job)) {
             throw LocalFileOperationException.conflict("相同章节已有任务正在运行");
         }
-        if (!localFileStore.prepareExportRetry(exportId, allowOverwrite)) {
+        if (!localFileStore.prepareExportRetry(exportId, job.allowOverwrite, volumeSnapshots(preflight))) {
             releaseJobLocksAndUpdate(job);
             throw LocalFileOperationException.conflict("当前任务状态不能重试");
         }
@@ -318,22 +344,7 @@ public class ExportService {
             chapters.put(value);
         }
 
-        JSONArray volumes = new JSONArray();
-        if (preflight != null) {
-            for (int index = 0; index < preflight.volumes.size(); index++) {
-                ExportVolume volume = preflight.volumes.get(index);
-                JSONObject value = new JSONObject();
-                value.put("volumeIndex", index + 1);
-                value.put("startPage", volume.start);
-                value.put("endPage", volume.end);
-                value.put("expectedPageCount", volume.end - volume.start);
-                value.put("targetName", volume.targetName);
-                value.put("displayPath", volume.displayPath);
-                value.put("tempPath", temporaryFile(job.format, volume.file).getAbsolutePath());
-                value.put("workDir", workDirectory(job.format, volume.file).getAbsolutePath());
-                volumes.put(value);
-            }
-        }
+        JSONArray volumes = preflight == null ? new JSONArray() : volumeSnapshots(preflight);
         localFileStore.reserveExport(task, chapters, volumes);
         if ("failed".equals(status)) {
             updateProgress(job.exportId, "failed", "failed", 0, 0, 0, 0,
@@ -473,6 +484,7 @@ public class ExportService {
     }
 
     private static String errorCode(Throwable error, ExportJob job) {
+        if (error instanceof LocalFileOperationException failure) return failure.code;
         String message = findErrorMessage(error);
         int separator = message.indexOf(':');
         return separator > 0 ? message.substring(0, separator)
@@ -503,7 +515,8 @@ public class ExportService {
         public boolean useOriginal;
         public float compressionRatio; // 0.1~1.0
         public int splitPages;         // 0=不分卷, >0=每卷页数
-        public boolean allowOverwrite;
+        public Set<String> overwriteTargets = Collections.emptySet();
+        private boolean allowOverwrite;
         public boolean deleteSourceAfterExport;
         public boolean retainDownloadEntry;
     }
@@ -544,7 +557,7 @@ public class ExportService {
                     0, 0, null, null, null);
                 publishExportForeground(0, job, "排队中", 0, 0, 0, 0);
                 try {
-                    ExportPreflight preflight = preflight(job);
+                    ExportPreflight preflight = preflight(job, null, null);
                     logExportEvent(job, String.valueOf(batchId), "phase", "preflight", "queued",
                         0, preflight.totalPages, 0, preflight.volumes.size(), null, null, null);
                     reserveExport(job, preflight, String.valueOf(batchId), "queued", null, null);
@@ -558,14 +571,10 @@ public class ExportService {
                     logExportEvent(job, String.valueOf(batchId), "failed", "preflight", "failed",
                         0, 0, errorCode(error, job), null, error);
                     taskStartedAtNanos.remove(job.exportId);
-                    if (error instanceof PdfOutputExistsException) {
+                    if (error instanceof PdfOutputExistsException conflict) {
                         cleanupStagingDirectoryQuietly(job);
                         releaseJobLocksAndUpdate(job);
-                        results.put(new JSONObject()
-                            .put("accepted", false)
-                            .put("errorCode", errorCode(error, job))
-                            .put("errorMessage", error.getMessage())
-                            .put("displayPath", nullToEmpty(job.displayPath)));
+                        results.put(overwriteConflictResult(job, conflict));
                         continue;
                     }
                     ExportFailure failure = describeExportFailure(error, job);
@@ -688,11 +697,11 @@ public class ExportService {
                     publishExportForeground(sessionId, job, "准备写入", 0, preflight.totalPages, 1,
                         preflight.volumes.size());
                     exportJob(job, preflight, notificationId, sessionId, String.valueOf(batchId));
-                    boolean cleanupComplete = deleteSourceDownloads(job, false);
+                    cleanupKnownArtifactsQuietly(job.exportId);
+                    String cleanupError = cleanupSourceDownloadsIfSafe(job, false);
                     updateProgress(job.exportId, "completed", "completed", preflight.totalPages,
                         preflight.totalPages, preflight.volumes.size(), preflight.volumes.size(),
-                        cleanupComplete ? null : "SOURCE_CLEANUP_FAILED",
-                        cleanupComplete ? null : "导出已完成，但部分原下载文件未能删除");
+                        cleanupError == null ? null : "SOURCE_CLEANUP_FAILED", cleanupError);
                     success++;
                     logExportEvent(job, String.valueOf(batchId), "completed", "completed", "completed",
                         preflight.totalPages, preflight.totalPages, preflight.volumes.size(),
@@ -776,15 +785,10 @@ public class ExportService {
             + ", preflightMs=" + formatMillis(preflight.preflightDurationNanos) + ")");
 
         List<ExportVolume> volumes = preflight.volumes;
-        cleanStaleArtifacts(job.format, preflight.pdfFile);
-        for (ExportVolume volume : volumes) {
-            validateOutputFile(volume.file);
-            cleanStaleArtifacts(job.format, volume.file);
-        }
-
         long totalOutputBytes = 0L;
         String firstOutputFileRef = null;
         String firstOutputFileName = null;
+        Map<String, DocumentFile> createdDirectories = new HashMap<>();
         for (int volumeIndex = 0; volumeIndex < volumes.size(); volumeIndex++) {
             if (localFileStore.isCancelRequested(job.exportId)) throw new ExportCancelledException();
             ExportVolume volume = volumes.get(volumeIndex);
@@ -792,7 +796,7 @@ public class ExportService {
             final int volumeCount = volumes.size();
             long volumeStartedAt = SystemClock.elapsedRealtimeNanos();
             LOGGER.info("Volume " + (volumeIndex + 1) + "/" + volumes.size()
-                + ": " + volume.file.getName());
+                + ": " + volume.targetName);
             logExportEvent(job, batchId, "phase", "writing", "running", volume.start, total,
                 volumeNumber, volumeCount, null, null, null);
 
@@ -801,6 +805,9 @@ public class ExportService {
             localFileStore.markVolumeWriting(job.exportId, volumeNumber);
             updateProgress(job.exportId, "running", "writing", volume.start, total,
                 volumeNumber, volumeCount, null, null);
+            File stagingDirectory = volume.file.getParentFile();
+            if (volume.destination == null) Files.createDirectories(stagingDirectory.getParentFile().toPath());
+            Files.createDirectory(stagingDirectory.toPath());
             ensureUsableSpace(
                 volume.file.getParentFile(),
                 estimateRequiredBytesForVolume(volumeImages, job.useOriginal)
@@ -826,12 +833,10 @@ public class ExportService {
                 }
             };
             OutputReport report;
-            boolean overwriteWorkFile = job.allowOverwrite
-                || LocalFileRef.parse(job.targetFolderRef).provider == LocalFileRef.Provider.SAF;
             try {
                 if ("pdf".equals(job.format)) {
                     writer.writeVolume(volumeImages, volume.file, job.useOriginal,
-                        job.compressionRatio, progress, overwriteWorkFile);
+                        job.compressionRatio, progress, true);
                     try {
                         logExportEvent(job, batchId, "phase", "validating", "running", volume.end,
                             total, volumeNumber, volumeCount, null, null, null);
@@ -846,7 +851,7 @@ public class ExportService {
                     ArchiveExportPlanner.Plan archivePlan = archivePlan(job, preflight, volume,
                         volumeNumber, volumeCount);
                     ArchiveVolumeWriter.Report archiveReport = archiveWriter.write(
-                        archivePlan, volume.file, progress::onPageWritten, overwriteWorkFile);
+                        archivePlan, volume.file, progress::onPageWritten, true);
                     progress.onFinalizing();
                     report = new OutputReport(archiveReport.fileSize, archiveReport.pageCount);
                 }
@@ -855,36 +860,24 @@ public class ExportService {
                     + ": 目标文件已存在，请确认覆盖后重试");
             }
             long pathOutputLength = volume.file.length();
-            long pathOutputLastModified = volume.file.lastModified();
             logExportEvent(job, batchId, "phase", "publishing", "running", volume.end, total,
                 volumeNumber, volumeCount, null, null, null);
-            String outputFileRef = publishVolume(job, volume);
-            try {
-                checkExportCancelled(job.exportId);
-            } catch (ExportCancelledException error) {
-                cleanupPublishedOutput(
-                    job,
-                    volume,
-                    outputFileRef,
-                    pathOutputLength,
-                    pathOutputLastModified,
-                    error
-                );
-                throw error;
-            }
+            PublishedVolume output = publishVolume(job, volume, createdDirectories);
             if (firstOutputFileRef == null) {
-                firstOutputFileRef = outputFileRef;
-                firstOutputFileName = ExportTargetPath.basename(volume.targetName);
+                firstOutputFileRef = output.fileRef();
+                firstOutputFileName = ExportTargetPath.basename(output.targetName());
             }
             localFileStore.completeVolumeAndRegisterFile(job.exportId, volumeNumber,
-                outputFileRef, volume.displayPath, ExportTargetPath.basename(volume.targetName),
+                output.fileRef(), output.displayPath(), output.targetName(),
                 report.fileSize, report.pageCount, job.mode,
                 job.albumId, job.albumTitle, job.coverUrl, job.authors, job.chapterId,
                 job.chapterTitle, 0, job.singleEpisode);
-            LOGGER.info(job.format.toUpperCase(Locale.ROOT) + " saved: " + volume.displayPath
-                + " (" + volume.file.length() + " bytes, volumeMs="
+            // 发布成功的卷先登记；随后收到取消时保留成品并停止后续导出和原图清理。
+            checkExportCancelled(job.exportId);
+            LOGGER.info(job.format.toUpperCase(Locale.ROOT) + " saved: " + output.displayPath()
+                + " (" + pathOutputLength + " bytes, volumeMs="
                 + formatMillis(SystemClock.elapsedRealtimeNanos() - volumeStartedAt) + ")");
-            totalOutputBytes = saturatingAdd(totalOutputBytes, volume.file.length());
+            totalOutputBytes = saturatingAdd(totalOutputBytes, pathOutputLength);
         }
         ExportVolume firstVolume = volumes.get(0);
         String detail = volumes.size() > 1
@@ -911,28 +904,41 @@ public class ExportService {
             + ", totalMs=" + formatMillis(SystemClock.elapsedRealtimeNanos() - exportStartedAt));
     }
 
-    /** 检查真实目标目录；SAF 主存储引用沿用系统 provider 的 primary 文档标识。 */
-    private void ensureCleanupTargetOutsideSources(ExportJob job) throws IOException {
+    /** 只对可映射到本地路径的成品判断其是否位于待清理的章节目录。 */
+    private void ensureCleanupTargetOutsideSources(ExportJob job, LocalFileRef.Parsed target,
+                                                      String relativePath) throws IOException {
         if (!job.deleteSourceAfterExport || "zip".equals(job.format)) return;
-        LocalFileRef.Parsed target = LocalFileRef.parse(job.targetFolderRef);
-        File folder;
+        File output;
         if (target.provider == LocalFileRef.Provider.PATH) {
-            folder = new File(target.payload);
+            output = new File(target.payload);
         } else {
-            android.net.Uri uri = android.net.Uri.parse(target.payload);
-            if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) return;
-            String documentId = android.provider.DocumentsContract.getTreeDocumentId(uri);
-            if (!documentId.startsWith("primary:")) return;
-            folder = new File(android.os.Environment.getExternalStorageDirectory(),
-                documentId.substring("primary:".length()));
+            output = primaryDocumentPath(Uri.parse(target.payload), target.kind == LocalFileRef.Kind.FOLDER);
+            if (output == null) return;
         }
-        File output = new File(folder, ExportTargetPath.normalize(job.targetName)).getCanonicalFile();
+        if (target.kind == LocalFileRef.Kind.FOLDER) output = resolvePathOutput(output, relativePath);
+        File canonicalOutput = output.getCanonicalFile();
         for (ExportChapter chapter : requestedChapters(job)) {
             File source = FileStore.getInstance().getChapterDir(chapter.albumId, chapter.chapterId).getCanonicalFile();
-            if (output.toPath().startsWith(source.toPath())) {
+            if (canonicalOutput.toPath().startsWith(source.toPath())) {
                 throw new IOException("导出位置位于待清理的原图目录内，请更换导出位置");
             }
         }
+    }
+
+    private String cleanupSourceDownloadsIfSafe(ExportJob job, boolean recovering) throws Exception {
+        if (!job.deleteSourceAfterExport || "zip".equals(job.format)) return null;
+        JSONArray volumes = localFileStore.getExportVolumes(job.exportId);
+        try {
+            for (int index = 0; index < volumes.length(); index++) {
+                LocalFileRef.Parsed output = LocalFileRef.parse(
+                    volumes.getJSONObject(index).getString("outputFileRef"));
+                ensureCleanupTargetOutsideSources(job, output, null);
+            }
+        } catch (IOException error) {
+            LOGGER.warn("导出已完成，无法安全清理原图: exportId={}", job.exportId, error);
+            return "导出已完成，已保留原图。" + error.getMessage();
+        }
+        return deleteSourceDownloads(job, recovering) ? null : "导出已完成，但部分原下载文件未能删除";
     }
 
     private boolean deleteSourceDownloads(ExportJob job, boolean recovering) {
@@ -966,72 +972,91 @@ public class ExportService {
         return complete;
     }
 
-    private String publishVolume(ExportJob job, ExportVolume volume) throws IOException {
+    private record PublishedVolume(String fileRef, String targetName, String displayPath) {}
+
+    private PublishedVolume publishVolume(ExportJob job, ExportVolume volume,
+                                          Map<String, DocumentFile> createdDirectories) throws IOException {
         LocalFileRef.Parsed target = LocalFileRef.parse(job.targetFolderRef);
+        checkExportCancelled(job.exportId);
         if (target.provider == LocalFileRef.Provider.PATH) {
-            return LocalFileRef.createPathFileRef(volume.file.getCanonicalPath());
+            File destination = resolvePathOutput(new File(target.payload), volume.targetName);
+            if (!destination.equals(volume.destination)) throw new IOException("导出目标位置已变化");
+            try {
+                OutputFilePublisher.publish(volume.file, destination, volume.overwriteTarget != null);
+            } catch (java.nio.file.FileAlreadyExistsException error) {
+                throw new PdfOutputExistsException(formatCode(job.format, "OUTPUT_EXISTS")
+                    + ": 目标文件已存在，请确认覆盖后重试: " + volume.displayPath);
+            }
+            return new PublishedVolume(LocalFileRef.createPathFileRef(destination.getPath()),
+                volume.targetName, volume.displayPath);
         }
 
         DocumentFile folder = LocalFileRefResolver.documentFile(context, job.targetFolderRef);
-        if (folder == null || !folder.isDirectory() || !folder.canWrite()) {
-            throw new IOException("目标目录不可写，请重新授权");
-        }
-        List<String> segments = ExportTargetPath.segments(volume.targetName);
+        String[] segments = ExportTargetPath.validatedSegments(volume.targetName);
         DocumentFile current = folder;
-        for (int index = 0; index < segments.size() - 1; index++) {
-            String segment = segments.get(index);
-            DocumentFile child = LocalFileRefResolver.findChild(context, current, segment);
-            if (child == null) child = current.createDirectory(segment);
-            if (child == null || !child.isDirectory()) {
-                throw new IOException("无法创建导出子目录");
+        String requestedDirectory = "";
+        for (int index = 0; index < segments.length - 1; index++) {
+            String segment = segments[index];
+            requestedDirectory += "/" + segment;
+            DocumentFile child = createdDirectories.get(requestedDirectory);
+            if (child == null) {
+                child = LocalFileRefResolver.findChild(context, current, segment, true);
+                if (child == null) {
+                    child = current.createDirectory(segment);
+                    if (child == null) throw new IOException("无法创建导出子目录: " + segment);
+                    // 后续分卷沿用提供方实际创建的目录，即使提供方调整了目录名。
+                    createdDirectories.put(requestedDirectory, child);
+                }
             }
+            if (!child.isDirectory()) throw new IOException("导出路径中有一段不是目录");
+            segments[index] = Objects.toString(child.getName(), segment);
             current = child;
         }
-        String fileName = segments.get(segments.size() - 1);
-        DocumentFile destination = LocalFileRefResolver.findChild(context, current, fileName);
-        if (destination != null) {
-            checkExportCancelled(job.exportId);
-            if (destination.isDirectory()) {
-                throw new IOException("目标路径指向文件夹");
-            }
-            if (!destination.isFile()) {
-                throw new IOException("目标文件类型无效");
-            }
-            if (!job.allowOverwrite) {
-                throw new PdfOutputExistsException(
-                    formatCode(job.format, "OUTPUT_EXISTS")
-                        + ": 目标文件已存在，请确认覆盖后重试");
-            }
-            if (!android.provider.DocumentsContract.deleteDocument(
-                context.getContentResolver(), destination.getUri())) {
-                throw new IOException("目标文件删除失败，无法覆盖");
-            }
-        }
+        String fileName = segments[segments.length - 1];
+        DocumentFile destination = LocalFileRefResolver.findChild(context, current, fileName, true);
+        boolean created = destination == null;
         checkExportCancelled(job.exportId);
-        destination = current.createFile(mimeType(job.format), fileName);
-        if (destination == null) throw new IOException("无法创建 SAF 导出文件");
-        try (FileInputStream input = new FileInputStream(volume.file)) {
-            OutputStream output = context.getContentResolver().openOutputStream(destination.getUri());
-            copySafDestination(
-                destination,
-                input,
-                output,
-                () -> checkExportCancelled(job.exportId)
-            );
-        } catch (SecurityException error) {
-            cleanupCreatedSafDestination(destination, error);
-            throw new IOException("没有权限写入 SAF 导出文件", error);
-        } catch (ExportCancelledException error) {
-            cleanupCreatedSafDestination(destination, error);
-            throw error;
-        } catch (IOException error) {
-            cleanupCreatedSafDestination(destination, error);
-            throw error;
-        } catch (RuntimeException error) {
-            cleanupCreatedSafDestination(destination, error);
-            throw error;
+        if (created) {
+            destination = current.createFile(mimeType(job.format), fileName);
+            if (destination == null) throw new IOException("无法创建 SAF 导出文件");
+        } else {
+            if (!destination.isFile()) throw new IOException("导出目标不是普通文件");
+            if (!destination.getUri().toString().equals(volume.overwriteTarget)) {
+                throw new PdfOutputExistsException(formatCode(job.format, "OUTPUT_EXISTS")
+                    + ": 目标文件已存在，请确认覆盖后重试");
+            }
         }
-        return LocalFileRef.createSafFileRef(destination.getUri().toString());
+        Uri document = destination.getUri();
+        File direct = created ? null : primaryDocumentPath(document, false);
+        if (direct == null || !volume.file.renameTo(direct)) {
+            // 已确认的文档直接截断写入，提供方只需支持普通写入权限。
+            try (InputStream input = new FileInputStream(volume.file);
+                 OutputStream output = context.getContentResolver().openOutputStream(document, created ? "w" : "wt")) {
+                copySafData(input, output, () -> checkExportCancelled(job.exportId));
+            } catch (IOException | RuntimeException failure) {
+                if (created) cleanupCreatedSafDestination(destination, failure);
+                throw failure;
+            }
+        }
+        segments[segments.length - 1] = Objects.toString(destination.getName(), fileName);
+        String actualName = String.join("/", segments);
+        String displayPath = volume.displayPath.replace('\\', '/');
+        if (!actualName.equals(volume.targetName)) {
+            int cut = displayPath.length();
+            for (int index = 0; index < segments.length; index++) {
+                cut = displayPath.lastIndexOf('/', cut - 1);
+            }
+            displayPath = displayPath.substring(0, cut + 1) + actualName;
+        }
+        return new PublishedVolume(LocalFileRef.createSafFileRef(document.toString()), actualName, displayPath);
+    }
+
+    /** 使用系统外部存储提供方的 primary 文档 ID 定位本地主存储文件。 */
+    private static File primaryDocumentPath(Uri uri, boolean tree) {
+        if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) return null;
+        String id = tree ? DocumentsContract.getTreeDocumentId(uri) : DocumentsContract.getDocumentId(uri);
+        return id.startsWith("primary:") ? new File(android.os.Environment.getExternalStorageDirectory(),
+            id.substring("primary:".length())) : null;
     }
 
     // ---- 任务锁与预检 ----
@@ -1057,7 +1082,8 @@ public class ExportService {
         }
     }
 
-    private ExportPreflight preflight(ExportJob job) throws IOException {
+    private ExportPreflight preflight(ExportJob job, JSONArray persistedChapters,
+                                      JSONArray persistedVolumes) throws Exception {
         long preflightStartedAt = SystemClock.elapsedRealtimeNanos();
         FileStore fileStore = FileStore.getInstance();
         List<ExportChapter> exportChapters = new ArrayList<>();
@@ -1147,74 +1173,88 @@ public class ExportService {
         if (targetRef.kind != LocalFileRef.Kind.FOLDER) {
             throw new IOException("导出目标不是文件夹引用");
         }
-        if (targetRef.provider == LocalFileRef.Provider.SAF) {
-            DocumentFile folder = LocalFileRefResolver.documentFile(context, job.targetFolderRef);
-            if (folder == null || !folder.exists() || !folder.isDirectory()) {
-                throw new IOException("目标导出目录不存在");
-            }
-            if (!folder.canWrite()) {
-                throw new IOException("目标目录不可写，请重新授权");
-            }
-        }
-        File pdfFile = resolveOutputWorkFile(job, targetRef);
-        ensureCleanupTargetOutsideSources(job);
-        File parentDir = pdfFile.getParentFile();
-        if (parentDir == null) {
-            throw new IOException("目标路径不可用: " + job.displayPath);
-        }
-        if (!parentDir.exists() && !parentDir.mkdirs()) {
-            throw new IOException("无法创建目录: " + parentDir.getAbsolutePath());
-        }
-        if (!parentDir.isDirectory()) {
-            throw new IOException("目标路径中有一段不是目录: " + parentDir.getAbsolutePath());
-        }
-        if (!parentDir.canWrite()) {
-            throw new IOException("目标目录不可写: " + parentDir.getAbsolutePath());
-        }
-        if (pdfFile.exists() && !pdfFile.isFile()) {
-            throw new IOException("目标路径指向文件夹: " + pdfFile.getAbsolutePath());
-        }
-        if (pdfFile.isFile() && !pdfFile.canWrite()) {
-            throw new IOException("目标文件不可写: " + pdfFile.getAbsolutePath());
+        boolean saf = targetRef.provider == LocalFileRef.Provider.SAF;
+        DocumentFile safFolder = saf ? LocalFileRefResolver.documentFile(context, job.targetFolderRef) : null;
+        if (saf && (safFolder == null || !safFolder.isDirectory())) {
+            throw new IOException("目标导出目录不存在");
         }
 
-        long preflightDurationNanos = SystemClock.elapsedRealtimeNanos() - preflightStartedAt;
         if (totalPages > Integer.MAX_VALUE) {
             throw new IOException("导出页数过多，超出当前 PDF 引擎支持范围");
         }
         int totalPageCount = (int) totalPages;
         List<PdfBoxExportWriter.ExportImageDescriptor> imageDescriptors =
             flattenImageDescriptors(chapterResults, totalPageCount);
-        List<ExportVolume> volumes = buildVolumes(
-            pdfFile,
-            totalPageCount,
-            job.splitPages,
-            job.targetName,
-            job.displayPath,
-            job.format
-        );
-        if (targetRef.provider == LocalFileRef.Provider.SAF) {
-            ensureSafOverwriteAllowed(job, volumes);
-        } else {
-            ensureOverwriteAllowed(volumes, job.allowOverwrite, job.format);
+        List<ExportVolume> layouts = persistedVolumes == null
+            ? buildVolumes(new File(job.targetName), totalPageCount, job.splitPages,
+                job.targetName, job.displayPath, job.format)
+            : persistedVolumeLayouts(persistedChapters, persistedVolumes, chapterResults,
+                totalPageCount, job.splitPages, job.format);
+        List<ExportVolume> volumes = new ArrayList<>(layouts.size());
+        Map<String, Integer> volumeByTarget = new HashMap<>();
+        JSONArray conflicts = new JSONArray();
+        job.allowOverwrite = false;
+        String taskKey = ExportJobValidator.taskKey(job);
+        for (int index = 0; index < layouts.size(); index++) {
+            ExportVolume layout = layouts.get(index);
+            int volumeIndex = index + 1;
+            File destination = saf ? null : resolvePathOutput(new File(targetRef.payload), layout.targetName);
+            ensureCleanupTargetOutsideSources(job, targetRef, layout.targetName);
+            String displayPath = saf ? layout.displayPath : destination.getPath();
+            File staging;
+            String existing = null;
+            if (saf) {
+                staging = new File(stagingDirectory(job.exportId), String.valueOf(volumeIndex));
+                DocumentFile document = findSafTarget(safFolder, layout.targetName);
+                if (document != null && document.exists()) {
+                    if (!document.isFile()) throw new IOException("导出目标不是普通文件: " + displayPath);
+                    existing = document.getUri().toString();
+                }
+            } else {
+                File parent = destination.getParentFile();
+                Files.createDirectories(parent.toPath());
+                if (!parent.canWrite()) throw new IOException("目标目录不可写: " + parent);
+                validateOutputFile(destination);
+                staging = new File(parent, ".jq-export-" + job.exportId + "-" + volumeIndex);
+                if (destination.exists()) existing = destination.getPath();
+            }
+            String targetLocation = saf ? existing : destination.getPath();
+            if (targetLocation != null) {
+                Integer previous = volumeByTarget.put(targetLocation, volumeIndex);
+                if (previous != null) throw new LocalFileOperationException(formatCode(job.format, "VOLUME_TARGET_CONFLICT"),
+                    "第 " + previous + " 卷与第 " + volumeIndex + " 卷指向同一文件");
+            }
+            String overwriteTarget = null;
+            if (existing != null) {
+                String target = taskKey + ":" + volumeIndex + ":" + layout.start + ":" + layout.end + ":" + existing;
+                if (job.overwriteTargets.contains(target)) {
+                    overwriteTarget = existing;
+                    job.allowOverwrite = true;
+                } else {
+                    conflicts.put(new JSONObject().put("volumeIndex", volumeIndex)
+                        .put("target", target).put("displayPath", displayPath));
+                }
+            }
+            volumes.add(new ExportVolume(layout.start, layout.end, new File(staging, "output." + job.format),
+                layout.targetName, displayPath, destination, overwriteTarget));
         }
-        long requiredBytes = estimateRequiredBytesForExport(
-            volumes,
-            imageDescriptors,
-            job.useOriginal
-        );
-        long availableBytes = parentDir.getUsableSpace();
-        ensureUsableSpace(parentDir, requiredBytes);
+        if (conflicts.length() > 0) {
+            throw new PdfOutputExistsException(formatCode(job.format, "OUTPUT_EXISTS")
+                + ": 目标文件已存在，请确认覆盖后重试", conflicts);
+        }
+        long preflightDurationNanos = SystemClock.elapsedRealtimeNanos() - preflightStartedAt;
+        // SAF 成品统一在缓存中生成，提供方负责写入所选文档。
+        File stagingRoot = saf ? context.getCacheDir() : volumes.get(0).destination.getParentFile();
+        long requiredBytes = estimateRequiredBytesForExport(volumes, imageDescriptors, job.useOriginal);
+        ensureUsableSpace(stagingRoot, requiredBytes);
         LOGGER.info("PDF preflight passed: mode=" + job.mode
             + ", chapters=" + chapterResults.size()
             + ", pages=" + totalPages
             + ", imageBytes=" + totalImageBytes
             + ", requiredBytes=" + requiredBytes
-            + ", usableBytes=" + availableBytes
             + ", boundsDecodeMs=" + formatMillis(boundsDecodeNanos)
             + ", preflightMs=" + formatMillis(preflightDurationNanos));
         return new ExportPreflight(
-            pdfFile,
             chapterResults,
             volumes,
             totalPageCount,
@@ -1241,35 +1281,21 @@ public class ExportService {
                                            String targetName, String displayPath, String format) {
         String normalizedTargetName = ExportTargetPath.normalize(targetName);
         int pagesPerVolume = splitPages > 0 ? splitPages : totalPages;
-        int volumeCount = (totalPages + pagesPerVolume - 1) / pagesPerVolume;
+        int volumeCount = 1 + (totalPages - 1) / pagesPerVolume;
         List<ExportVolume> volumes = new ArrayList<>(volumeCount);
-        String basePath = pdfFile.getAbsolutePath();
-        String extension = "." + format;
-        String baseWithoutExtension = basePath.toLowerCase(Locale.ROOT).endsWith(extension)
-            ? basePath.substring(0, basePath.length() - extension.length()) : basePath;
-        String displayBase = displayPath.toLowerCase(Locale.ROOT).endsWith(extension)
-            ? displayPath.substring(0, displayPath.length() - extension.length()) : displayPath;
+        int displayNameStart = Math.max(displayPath.lastIndexOf('/'), displayPath.lastIndexOf('\\')) + 1;
 
         for (int index = 0; index < volumeCount; index++) {
             int start = index * pagesPerVolume;
-            int end = Math.min(start + pagesPerVolume, totalPages);
-            File volumeFile = volumeCount > 1
-                ? new File(String.format(
-                Locale.ROOT,
-                "%s_%03d-%03d%s",
-                baseWithoutExtension,
-                start + 1,
-                end,
-                extension
-            ))
-                : pdfFile;
+            int end = start + Math.min(totalPages - start, pagesPerVolume);
             String volumeTargetName = volumeCount > 1
                 ? ExportTargetPath.withVolumeSuffix(normalizedTargetName, start + 1, end)
                 : normalizedTargetName;
-            String volumeDisplayPath = volumeCount > 1
-                ? displayBase + String.format(Locale.ROOT, "_%03d-%03d%s",
-                start + 1, end, extension)
-                : displayPath;
+            File volumeFile = volumeCount > 1
+                ? new File(pdfFile.getAbsoluteFile().getParentFile(), ExportTargetPath.basename(volumeTargetName))
+                : pdfFile;
+            String volumeDisplayPath = displayPath.substring(0, displayNameStart)
+                + ExportTargetPath.basename(volumeTargetName);
             volumes.add(new ExportVolume(start, end, volumeFile,
                 volumeTargetName, volumeDisplayPath));
         }
@@ -1293,21 +1319,6 @@ public class ExportService {
         if ("pdf".equals(format)) return "application/pdf";
         if ("cbz".equals(format)) return "application/vnd.comicbook+zip";
         return "application/zip";
-    }
-
-    private static File temporaryFile(String format, File output) {
-        return "pdf".equals(format) ? PdfBoxExportWriter.getTempFile(output)
-            : ArchiveVolumeWriter.getTempFile(output);
-    }
-
-    private static File workDirectory(String format, File output) {
-        return "pdf".equals(format) ? PdfBoxExportWriter.getWorkDirectory(output)
-            : ArchiveVolumeWriter.getWorkDirectory(output);
-    }
-
-    private static void cleanStaleArtifacts(String format, File output) throws IOException {
-        if ("pdf".equals(format)) PdfBoxExportWriter.cleanStaleArtifacts(output);
-        else ArchiveVolumeWriter.cleanStaleArtifacts(output);
     }
 
     private static ArchiveExportPlanner.Plan archivePlan(
@@ -1335,81 +1346,19 @@ public class ExportService {
             chapters, images, volume.start, volume.end, volumeNumber, volumeCount);
     }
 
-    static void ensureOverwriteAllowed(List<ExportVolume> volumes, boolean allowOverwrite)
-        throws IOException {
-        ensureOverwriteAllowed(volumes, allowOverwrite, "pdf");
-    }
-
-    static void ensureOverwriteAllowed(List<ExportVolume> volumes, boolean allowOverwrite,
-                                       String format) throws IOException {
-        if (allowOverwrite) return;
-        for (ExportVolume volume : volumes) {
-            if (volume.file.exists()) {
-                throw new PdfOutputExistsException(formatCode(format, "OUTPUT_EXISTS")
-                    + ": 目标文件已存在，请确认覆盖后重试: " + volume.file.getAbsolutePath());
-            }
-        }
-    }
-
-    private void ensureSafOverwriteAllowed(ExportJob job, List<ExportVolume> volumes)
-        throws IOException {
-        DocumentFile folder = LocalFileRefResolver.documentFile(context, job.targetFolderRef);
-        if (folder == null || !folder.exists() || !folder.isDirectory()) {
-            throw new IOException("目标导出目录不存在");
-        }
-        for (ExportVolume volume : volumes) {
-            validateSafTarget(folder, volume.targetName, job.allowOverwrite,
-                volume.displayPath, job.format);
-        }
-    }
-
-    static void validateSafTarget(DocumentFile folder, String targetName, boolean allowOverwrite)
-        throws IOException {
-        validateSafTarget(folder, targetName, allowOverwrite, null);
-    }
-
-    private static void validateSafTarget(DocumentFile folder, String targetName,
-                                          boolean allowOverwrite, String displayPath)
-        throws IOException {
-        validateSafTarget(folder, targetName, allowOverwrite, displayPath, extension(targetName));
-    }
-
-    private static void validateSafTarget(DocumentFile folder, String targetName,
-                                          boolean allowOverwrite, String displayPath,
-                                          String format) throws IOException {
-        DocumentFile destination = findSafTarget(folder, targetName);
-        if (destination == null || !destination.exists()) {
-            return;
-        }
-        if (destination.isDirectory()) {
-            throw new IOException("目标路径指向文件夹");
-        }
-        if (!destination.isFile()) {
-            throw new IOException("目标文件类型无效");
-        }
-        if (!allowOverwrite) {
-            String suffix = displayPath == null || displayPath.isEmpty()
-                ? "" : ": " + displayPath;
-            throw new PdfOutputExistsException(formatCode(format, "OUTPUT_EXISTS")
-                + ": 目标文件已存在，请确认覆盖后重试" + suffix);
-        }
-    }
-
-    static DocumentFile findSafTarget(DocumentFile folder, String targetName) throws IOException {
-        if (folder == null || !folder.isDirectory()) {
-            throw new IOException("目标导出目录不存在");
-        }
-        List<String> segments = ExportTargetPath.segments(targetName);
+    private DocumentFile findSafTarget(DocumentFile folder, String targetName) throws IOException {
+        String[] segments = ExportTargetPath.validatedSegments(targetName);
         DocumentFile current = folder;
-        for (int index = 0; index < segments.size() - 1; index++) {
-            DocumentFile child = current.findFile(segments.get(index));
+        for (int index = 0; index < segments.length - 1; index++) {
+            DocumentFile child = LocalFileRefResolver.findChild(context, current, segments[index], true);
             if (child == null || !child.exists()) return null;
             if (!child.isDirectory()) {
                 throw new IOException("目标路径中有一段不是目录");
             }
             current = child;
         }
-        return current.findFile(segments.get(segments.size() - 1));
+        String fileName = segments[segments.length - 1];
+        return LocalFileRefResolver.findChild(context, current, fileName, true);
     }
 
     private void checkExportCancelled(String exportId) throws ExportCancelledException {
@@ -1454,27 +1403,6 @@ public class ExportService {
         }
     }
 
-    static void copySafDestination(DocumentFile destination, InputStream input,
-                                   OutputStream output,
-                                   ExportCancellationChecker cancellationChecker)
-        throws IOException {
-        try (InputStream source = input; OutputStream target = output) {
-            copySafData(source, target, cancellationChecker);
-        } catch (SecurityException error) {
-            cleanupCreatedSafDestination(destination, error);
-            throw new IOException("没有权限写入 SAF 导出文件", error);
-        } catch (ExportCancelledException error) {
-            cleanupCreatedSafDestination(destination, error);
-            throw error;
-        } catch (IOException error) {
-            cleanupCreatedSafDestination(destination, error);
-            throw error;
-        } catch (RuntimeException error) {
-            cleanupCreatedSafDestination(destination, error);
-            throw error;
-        }
-    }
-
     /**
      * 复制失败或取消时只删除本次创建且确认是普通文件的 SAF 文档。
      */
@@ -1509,102 +1437,6 @@ public class ExportService {
         }
     }
 
-    private void cleanupPublishedOutput(ExportJob job, ExportVolume volume,
-                                        String outputFileRef, long pathOutputLength,
-                                        long pathOutputLastModified, Throwable original) {
-        if (job == null || volume == null || outputFileRef == null) {
-            return;
-        }
-        try {
-            LocalFileRef.Parsed parsed = LocalFileRef.parse(outputFileRef);
-            if (parsed.kind != LocalFileRef.Kind.FILE) {
-                return;
-            }
-            if (parsed.provider == LocalFileRef.Provider.SAF) {
-                cleanupCreatedSafDestination(
-                    LocalFileRefResolver.documentFile(context, outputFileRef),
-                    original
-                );
-                return;
-            }
-            cleanupOwnedPathOutput(
-                localFileStore,
-                volume.file,
-                outputFileRef,
-                parsed.payload,
-                pathOutputLength,
-                pathOutputLastModified,
-                original
-            );
-        } catch (RuntimeException cleanupFailure) {
-            LOGGER.warn("清理取消的导出文件时发生异常", cleanupFailure);
-            if (original != null) {
-                original.addSuppressed(cleanupFailure);
-            }
-        }
-    }
-
-    /**
-     * path 输出只允许删除当前卷在本次写入后留下的普通文件，避免触及其他卷或目录。
-     */
-    static void cleanupOwnedPathOutput(LocalFileStore localFileStore, File volumeFile,
-                                       String outputFileRef, String outputPath,
-                                       long expectedLength, long expectedLastModified,
-                                       Throwable original) {
-        if (volumeFile == null || outputFileRef == null || outputFileRef.isEmpty()
-            || outputPath == null || outputPath.isEmpty()) {
-            return;
-        }
-        try {
-            if (localFileStore != null && localFileStore.getFileByRef(outputFileRef) != null) {
-                LOGGER.info("取消清理跳过已登记的 path 输出: " + outputFileRef);
-                return;
-            }
-            File referencedPath = new File(outputPath);
-            if (java.nio.file.Files.isSymbolicLink(volumeFile.toPath())
-                || java.nio.file.Files.isSymbolicLink(referencedPath.toPath())) {
-                LOGGER.warn("取消清理跳过符号链接 path 输出");
-                return;
-            }
-            File expectedPath = volumeFile.getCanonicalFile();
-            File actualPath = referencedPath.getCanonicalFile();
-            if (!expectedPath.equals(actualPath)) {
-                LOGGER.warn("取消清理跳过非当前卷 path 输出: " + outputPath);
-                return;
-            }
-            if (!actualPath.exists()) {
-                return;
-            }
-            if (!actualPath.isFile()) {
-                LOGGER.warn("取消清理跳过非普通文件 path 输出: " + outputPath);
-                return;
-            }
-            if (actualPath.length() != expectedLength
-                || actualPath.lastModified() != expectedLastModified) {
-                LOGGER.warn("取消清理跳过已变化的 path 输出: " + outputPath);
-                return;
-            }
-            if (!actualPath.delete()) {
-                IOException cleanupFailure = new IOException(
-                    "无法删除取消的 path PDF 输出: " + outputPath);
-                LOGGER.warn(cleanupFailure.getMessage());
-                if (original != null) {
-                    original.addSuppressed(cleanupFailure);
-                }
-            }
-        } catch (IOException cleanupFailure) {
-            LOGGER.warn("取消清理 path PDF 输出失败", cleanupFailure);
-            if (original != null) {
-                original.addSuppressed(cleanupFailure);
-            }
-        } catch (RuntimeException cleanupFailure) {
-            LOGGER.warn("取消清理 path PDF 输出时发生异常", cleanupFailure);
-            if (original != null) {
-                original.addSuppressed(cleanupFailure);
-            }
-        }
-    }
-
     private static boolean isSafTargetFolder(String targetFolderRef) {
         try {
             LocalFileRef.Parsed parsed = LocalFileRef.parse(targetFolderRef);
@@ -1620,68 +1452,59 @@ public class ExportService {
         void check() throws IOException;
     }
 
-    private static void ensureRetryLayoutUnchanged(JSONArray persistedChapters,
-                                                   JSONArray persistedVolumes,
-                                                   ExportPreflight preflight,
-                                                   String format) throws IOException {
-        List<Integer> persistedChapterPageCounts = new ArrayList<>(persistedChapters.length());
-        for (int index = 0; index < persistedChapters.length(); index++) {
+    private static List<ExportVolume> persistedVolumeLayouts(JSONArray persistedChapters,
+        JSONArray persistedVolumes, List<ChapterPreflight> chapters, int totalPages, int splitPages,
+        String format) throws IOException {
+        if (persistedChapters.length() != chapters.size()) {
+            throw retryLayoutChanged(format);
+        }
+        List<Integer> persistedPageCounts = new ArrayList<>(chapters.size());
+        List<Integer> currentPageCounts = new ArrayList<>(chapters.size());
+        for (int index = 0; index < chapters.size(); index++) {
+            ChapterPreflight current = chapters.get(index);
             JSONObject chapter = persistedChapters.optJSONObject(index);
-            if (chapter == null || chapter.optInt("expectedPageCount", -1) < 0) {
+            if (chapter == null || !current.chapter.albumId.equals(chapter.optString("albumId"))
+                || !current.chapter.chapterId.equals(chapter.optString("chapterId"))) {
                 throw retryLayoutChanged(format);
             }
-            persistedChapterPageCounts.add(chapter.optInt("expectedPageCount"));
+            persistedPageCounts.add(chapter.optInt("expectedPageCount", -1));
+            currentPageCounts.add(current.images.size());
         }
-        List<ExportVolume> persistedVolumeLayouts = new ArrayList<>(persistedVolumes.length());
+        List<ExportVolume> layouts = new ArrayList<>(persistedVolumes.length());
         for (int index = 0; index < persistedVolumes.length(); index++) {
             JSONObject volume = persistedVolumes.optJSONObject(index);
-            if (volume == null || volume.optInt("volumeIndex", -1) != index + 1
-                || volume.optString("targetName").isEmpty()) {
+            if (volume == null || volume.optInt("volumeIndex", -1) != index + 1) {
                 throw retryLayoutChanged(format);
             }
-            int startPage = volume.optInt("startPage", -1);
-            int endPage = volume.optInt("endPage", -1);
-            if (startPage < 0 || endPage < startPage
-                || volume.optInt("expectedPageCount", -1) != endPage - startPage) {
+            int start = volume.optInt("startPage", -1);
+            int end = volume.optInt("endPage", -1);
+            if (start < 0 || end <= start || volume.optInt("expectedPageCount", -1) != end - start) {
                 throw retryLayoutChanged(format);
             }
-            persistedVolumeLayouts.add(new ExportVolume(
-                startPage,
-                endPage,
-                new File(volume.optString("tempPath")),
-                volume.optString("targetName"),
+            layouts.add(new ExportVolume(start, end, null, volume.optString("targetName"),
                 volume.optString("displayPath")));
         }
-        List<Integer> chapterPageCounts = new ArrayList<>(preflight.chapters.size());
-        for (ChapterPreflight chapter : preflight.chapters) {
-            chapterPageCounts.add(chapter.images.size());
-        }
-        ensureRetryLayoutUnchanged(persistedChapterPageCounts, persistedVolumeLayouts,
-            chapterPageCounts, preflight.volumes, format);
-    }
-
-    static void ensureRetryLayoutUnchanged(List<Integer> persistedChapterPageCounts,
-                                           List<ExportVolume> persistedVolumes, List<Integer> currentChapterPageCounts,
-                                           List<ExportVolume> currentVolumes) throws IOException {
-        ensureRetryLayoutUnchanged(persistedChapterPageCounts, persistedVolumes,
-            currentChapterPageCounts, currentVolumes, "pdf");
+        ensureRetryLayoutUnchanged(persistedPageCounts, layouts, currentPageCounts,
+            totalPages, splitPages, format);
+        return layouts;
     }
 
     static void ensureRetryLayoutUnchanged(List<Integer> persistedChapterPageCounts,
                                            List<ExportVolume> persistedVolumes,
                                            List<Integer> currentChapterPageCounts,
-                                           List<ExportVolume> currentVolumes,
+                                           int totalPages, int splitPages,
                                            String format) throws IOException {
+        int pagesPerVolume = splitPages > 0 ? splitPages : totalPages;
+        int volumeCount = 1 + (totalPages - 1) / pagesPerVolume;
         if (!persistedChapterPageCounts.equals(currentChapterPageCounts)
-            || persistedVolumes.size() != currentVolumes.size()) {
+            || persistedVolumes.size() != volumeCount) {
             throw retryLayoutChanged(format);
         }
-        for (int index = 0; index < persistedVolumes.size(); index++) {
+        for (int index = 0; index < volumeCount; index++) {
             ExportVolume persisted = persistedVolumes.get(index);
-            ExportVolume current = currentVolumes.get(index);
-            if (persisted.start != current.start
-                || persisted.end != current.end
-                || !persisted.targetName.equals(current.targetName)) {
+            int start = index * pagesPerVolume;
+            int end = start + Math.min(totalPages - start, pagesPerVolume);
+            if (persisted.start != start || persisted.end != end) {
                 throw retryLayoutChanged(format);
             }
         }
@@ -1711,25 +1534,14 @@ public class ExportService {
         }
     }
 
-    private File resolveOutputWorkFile(ExportJob job, LocalFileRef.Parsed targetRef)
-        throws IOException {
-        if (targetRef.provider == LocalFileRef.Provider.PATH) {
-            File folder = new File(targetRef.payload).getCanonicalFile();
-            File output = new File(folder, ExportTargetPath.normalize(job.targetName)).getCanonicalFile();
-            String folderPath = folder.getPath();
-            if (!output.getPath().equals(folderPath)
-                && !output.getPath().startsWith(folderPath + File.separator)) {
-                throw new IOException("导出文件名越出目标目录");
-            }
-            return output;
+    private static File resolvePathOutput(File folder, String targetName) throws IOException {
+        File root = folder.getCanonicalFile();
+        String relative = String.join("/", ExportTargetPath.validatedSegments(targetName));
+        File output = new File(root, relative).getCanonicalFile();
+        if (output.equals(root) || !output.toPath().startsWith(root.toPath())) {
+            throw new IOException("导出文件名越出目标目录");
         }
-
-        File workDir = stagingDirectory(job.exportId);
-        if (!workDir.exists() && !workDir.mkdirs()) {
-            throw new IOException("无法创建导出临时目录");
-        }
-        String name = ExportTargetPath.basename(job.targetName);
-        return new File(workDir, name);
+        return output;
     }
 
     private File stagingDirectory(String exportId) throws IOException {
@@ -1958,7 +1770,8 @@ public class ExportService {
                 estimatePeakWorkingBytes(estimatedFinalBytes)
             );
             requiredBytes = Math.max(requiredBytes, Math.max(0L, candidate));
-            long existingFinalBytes = volume.file.isFile() ? volume.file.length() : 0L;
+            File output = volume.destination == null ? volume.file : volume.destination;
+            long existingFinalBytes = output.isFile() ? output.length() : 0L;
             retainedDeltaBefore = saturatingAddSigned(
                 retainedDeltaBefore,
                 saturatingSubtract(estimatedFinalBytes, existingFinalBytes)
@@ -2170,17 +1983,26 @@ public class ExportService {
         final File file;
         final String targetName;
         final String displayPath;
+        final File destination;
+        final String overwriteTarget;
 
         ExportVolume(int start, int end, File file) {
             this(start, end, file, file.getName(), file.getAbsolutePath());
         }
 
         ExportVolume(int start, int end, File file, String targetName, String displayPath) {
+            this(start, end, file, targetName, displayPath, null, null);
+        }
+
+        ExportVolume(int start, int end, File file, String targetName, String displayPath,
+                     File destination, String overwriteTarget) {
             this.start = start;
             this.end = end;
             this.file = file;
             this.targetName = targetName;
             this.displayPath = displayPath;
+            this.destination = destination;
+            this.overwriteTarget = overwriteTarget;
         }
     }
 
@@ -2207,8 +2029,15 @@ public class ExportService {
     }
 
     static final class PdfOutputExistsException extends IOException {
+        final JSONArray conflicts;
+
         PdfOutputExistsException(String message) {
+            this(message, null);
+        }
+
+        PdfOutputExistsException(String message, JSONArray conflicts) {
             super(message);
+            this.conflicts = conflicts;
         }
     }
 
@@ -2246,7 +2075,6 @@ public class ExportService {
     }
 
     private static final class ExportPreflight {
-        final File pdfFile;
         final List<ChapterPreflight> chapters;
         final List<ExportVolume> volumes;
         final int totalPages;
@@ -2254,10 +2082,9 @@ public class ExportService {
         final long requiredBytes;
         final long preflightDurationNanos;
 
-        ExportPreflight(File pdfFile, List<ChapterPreflight> chapters, List<ExportVolume> volumes,
+        ExportPreflight(List<ChapterPreflight> chapters, List<ExportVolume> volumes,
                         int totalPages, long totalImageBytes, long requiredBytes,
                         long preflightDurationNanos) {
-            this.pdfFile = pdfFile;
             this.chapters = chapters;
             this.volumes = volumes;
             this.totalPages = totalPages;

@@ -5,7 +5,11 @@
             android:name="io.github.jukomu.bridge.FixtureDocumentsProvider"
             android:authorities="io.github.jukomu.test.documents"
             android:exported="true"
-            android:grantUriPermissions="true" />
+            android:grantUriPermissions="true">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
         <provider
             android:name="io.github.jukomu.bridge.FixturePdfProvider"
             android:authorities="io.github.jukomu.test.pdf"

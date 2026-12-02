@@ -8,7 +8,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
@@ -139,19 +138,6 @@ public class ExportServiceTest {
     }
 
     @Test
-    public void rejectsExistingOutputWithoutOverwritePermission() throws Exception {
-        File output = temporaryFolder.newFile("existing.pdf");
-        List<ExportService.ExportVolume> volumes =
-            ExportService.buildVolumes(output, 10, 0);
-
-        IOException error = assertThrows(IOException.class,
-            () -> ExportService.ensureOverwriteAllowed(volumes, false));
-
-        assertTrue(error.getMessage().startsWith("PDF_OUTPUT_EXISTS:"));
-        ExportService.ensureOverwriteAllowed(volumes, true);
-    }
-
-    @Test
     public void copiesSafDataAndChecksCancellationAfterFixedByteAmount() throws Exception {
         byte[] source = new byte[128 * 1024];
         Arrays.fill(source, (byte) 7);
@@ -191,61 +177,21 @@ public class ExportServiceTest {
     }
 
     @Test
-    public void preservesCopyFailureAndClosesTheStreams() {
-        IOException failure = new IOException("copy failed");
-        TrackingInputStream input = new TrackingInputStream(new byte[1]);
-        OutputStream output = new OutputStream() {
-            @Override
-            public void write(int value) throws IOException {
-                throw failure;
-            }
-        };
-
-        IOException actual = assertThrows(IOException.class,
-            () -> ExportService.copySafDestination(null, input, output, () -> {
-            }));
-
-        assertSame(failure, actual);
-        assertTrue(input.closed);
-    }
-
-    @Test
-    public void cleansOnlyTheMatchingOwnedPathVolume() throws Exception {
-        File volume = temporaryFolder.newFile("volume.pdf");
-        File otherVolume = temporaryFolder.newFile("other-volume.pdf");
-        Files.write(volume.toPath(), new byte[]{1, 2, 3});
-        Files.write(otherVolume.toPath(), new byte[]{4, 5, 6});
-
-        ExportService.cleanupOwnedPathOutput(
-            null,
-            volume,
-            "file:path:" + volume.getCanonicalPath(),
-            volume.getCanonicalPath(),
-            volume.length(),
-            volume.lastModified(),
-            new IOException("PDF 导出已取消")
-        );
-
-        assertFalse(volume.exists());
-        assertTrue(otherVolume.exists());
-    }
-
-    @Test
     public void retryRequiresThePersistedChapterAndVolumeLayout() throws Exception {
         File output = new File(temporaryFolder.getRoot(), "retry.pdf");
         List<ExportService.ExportVolume> volumes =
             ExportService.buildVolumes(output, 205, 100);
         ExportService.ensureRetryLayoutUnchanged(
-            Arrays.asList(100, 105), volumes, Arrays.asList(100, 105), volumes);
+            Arrays.asList(100, 105), volumes, Arrays.asList(100, 105), 205, 100, "pdf");
 
         IOException pageError = assertThrows(IOException.class,
             () -> ExportService.ensureRetryLayoutUnchanged(
-                Arrays.asList(100, 104), volumes, Arrays.asList(100, 105), volumes));
+                Arrays.asList(100, 104), volumes, Arrays.asList(100, 105), 205, 100, "pdf"));
         assertTrue(pageError.getMessage().startsWith("PDF_RETRY_LAYOUT_CHANGED:"));
     }
 
     @Test
-    public void retryRejectsChangedVolumePath() throws Exception {
+    public void retryKeepsThePersistedVolumeNameAndRejectsChangedPageRanges() throws Exception {
         File output = new File(temporaryFolder.getRoot(), "retry.pdf");
         List<ExportService.ExportVolume> volumes =
             ExportService.buildVolumes(output, 205, 100);
@@ -254,12 +200,14 @@ public class ExportServiceTest {
             new ExportService.ExportVolume(
                 volumes.get(1).start,
                 volumes.get(1).end,
-                new File(temporaryFolder.getRoot(), "other.pdf")),
+                new File(temporaryFolder.getRoot(), "book__name.pdf")),
             volumes.get(2));
 
+        ExportService.ensureRetryLayoutUnchanged(
+            Arrays.asList(205), persistedVolumes, Arrays.asList(205), 205, 100, "pdf");
         IOException error = assertThrows(IOException.class,
             () -> ExportService.ensureRetryLayoutUnchanged(
-                Arrays.asList(205), persistedVolumes, Arrays.asList(205), volumes));
+                Arrays.asList(205), persistedVolumes, Arrays.asList(205), 205, 90, "pdf"));
 
         assertTrue(error.getMessage().startsWith("PDF_RETRY_LAYOUT_CHANGED:"));
     }
@@ -272,7 +220,7 @@ public class ExportServiceTest {
 
         IOException error = assertThrows(IOException.class,
             () -> ExportService.ensureRetryLayoutUnchanged(
-                Arrays.asList(1), volumes, Arrays.asList(2), volumes, "cbz"));
+                Arrays.asList(1), volumes, Arrays.asList(2), 2, 0, "cbz"));
 
         assertTrue(error.getMessage().startsWith("CBZ_RETRY_LAYOUT_CHANGED:"));
     }
@@ -293,19 +241,5 @@ public class ExportServiceTest {
             fileBytes,
             true
         );
-    }
-
-    private static final class TrackingInputStream extends ByteArrayInputStream {
-        boolean closed;
-
-        TrackingInputStream(byte[] source) {
-            super(source);
-        }
-
-        @Override
-        public void close() throws IOException {
-            closed = true;
-            super.close();
-        }
     }
 }

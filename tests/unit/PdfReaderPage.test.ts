@@ -1,6 +1,15 @@
 /* eslint-disable vue/one-component-per-file -- test-only reader fixtures */
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, nextTick, onMounted, ref, type PropType } from 'vue'
+import {
+  defineComponent,
+  h,
+  KeepAlive,
+  nextTick,
+  onMounted,
+  ref,
+  type Component,
+  type PropType,
+} from 'vue'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { RuntimeError } from '@/runtime/errors'
 
@@ -21,6 +30,8 @@ const deferred = <T>(): Deferred<T> => {
 }
 
 const mocks = vi.hoisted(() => ({
+  runtimePlatform: 'windows' as 'android' | 'windows',
+  readerWidthPercent: null as number | null,
   route: {
     query: {
       fileRef: '/books/test.pdf',
@@ -94,6 +105,7 @@ vi.mock('@/services/PdfReaderService', () => ({
 
 vi.mock('@/runtime/runtimeContext', () => ({
   getRuntime: () => ({
+    platform: mocks.runtimePlatform,
     services: {
       reader: {
         orientation: { available: true, api: {} },
@@ -132,9 +144,9 @@ vi.mock('@/services/JmcomicService', () => ({
 }))
 
 vi.mock('@/services/SettingsService', () => ({
+  initSettings: vi.fn().mockResolvedValue(undefined),
   SettingsStore: {
-    getReaderWidthPercent: vi.fn(() => null),
-    setReaderWidthPercent: vi.fn(),
+    getReaderWidthPercent: vi.fn(() => mocks.readerWidthPercent),
     getReaderDisplayMode: () => mocks.displayMode,
     getReaderPreloadPages: () => mocks.preloadPages,
     getReaderScreenOrientation: () => 'auto',
@@ -323,8 +335,8 @@ const EmptyStub = defineComponent({
 
 import PdfReaderPage from '@/views/PdfReaderPage.vue'
 
-const mountPage = () =>
-  mount(PdfReaderPage, {
+const mountPage = (component: Component = PdfReaderPage) =>
+  mount(component, {
     global: {
       stubs: {
         ReaderTopToolbar: EmptyStub,
@@ -356,6 +368,8 @@ function triggerResize() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.runtimePlatform = 'windows'
+  mocks.readerWidthPercent = null
   mocks.displayMode = 'vertical'
   mocks.preloadPages = 1
   mocks.setRouteQuery?.({
@@ -511,6 +525,31 @@ describe('PdfReaderPage PDF 专属渲染尺寸', () => {
       'PDF 页面文件不存在或已移动',
     )
     expect(mocks.showToast).toHaveBeenCalledWith('PDF 页面文件不存在或已移动', 'danger')
+    wrapper.unmount()
+  })
+
+  test('容器变宽后旧原生渲染失败，当前页仍按新宽度显示', async () => {
+    const loadFailure = deferred<never>()
+    mocks.getDocument.mockReturnValue({ promise: loadFailure.promise })
+    mocks.getPdfInfo.mockResolvedValue({ pageCount: 1 })
+    const previousRender = deferred<string>()
+    const newUrl = `https://jqviewer.local/pdf-page/${'b'.repeat(64)}.png`
+    mocks.renderPdfPage.mockReturnValueOnce(previousRender.promise).mockResolvedValueOnce(newUrl)
+    const wrapper = mountPage()
+    loadFailure.reject(new Error('unsupported'))
+    await settle()
+
+    setClientWidth(mountedViews.vertical!, 720)
+    triggerResize()
+    await settle()
+    expect(mocks.renderPdfPage).toHaveBeenCalledTimes(1)
+    previousRender.reject(new Error('旧尺寸渲染失败'))
+    await settle()
+
+    expect(mocks.renderPdfPage).toHaveBeenNthCalledWith(2, expect.objectContaining({ page: 1, targetWidth: 2160 }))
+    expect(currentView(wrapper).props('imageMap').get(1)).toBe(newUrl)
+    expect(currentView(wrapper).props('failedSortOrders').has(1)).toBe(false)
+    expect(mocks.showToast).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -748,5 +787,44 @@ test('PDF 调宽后按新宽度重新渲染，切换模式和重置保留独立�
   panel.vm.$emit('update:width-percent', null)
   await settle()
   expect(currentView(wrapper).attributes('width-percent')).toBeUndefined()
+  wrapper.unmount()
+})
+
+test('Android PDF 阅读页读取显示宽度', async () => {
+  mocks.runtimePlatform = 'android'
+  mocks.readerWidthPercent = 45
+
+  const wrapper = mountPage()
+  await settle()
+
+  expect(currentView(wrapper).attributes('width-percent')).toBe('45')
+  wrapper.unmount()
+})
+
+test('PDF 在缓存停用期间不因宽度变化重新渲染，返回时应用新宽度', async () => {
+  viewWidths.vertical = 1440
+  const pageVisible = ref(true)
+  const wrapper = mountPage(
+    defineComponent({
+      setup() {
+        return () => h(KeepAlive, null, () => (pageVisible.value ? h(PdfReaderPage) : null))
+      },
+    }),
+  )
+  await settle()
+  expect(renderCalls.some(({ canvas }) => canvas.width === 1440)).toBe(true)
+
+  pageVisible.value = false
+  await settle()
+  const renderCount = renderCalls.length
+  mocks.readerWidthPercent = 100
+  triggerResize()
+  await settle()
+  expect(renderCalls).toHaveLength(renderCount)
+
+  pageVisible.value = true
+  await settle()
+  expect(currentView(wrapper).attributes('width-percent')).toBe('100')
+  expect(renderCalls.slice(renderCount).some(({ canvas }) => canvas.width === 2880)).toBe(true)
   wrapper.unmount()
 })

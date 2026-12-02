@@ -623,6 +623,11 @@ public class JqViewerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setReaderWidthPercent(PluginCall call) {
+        readerHandler.setReaderWidthPercent(call);
+    }
+
+    @PluginMethod
     public void setReaderScreenOrientation(PluginCall call) {
         readerHandler.setReaderScreenOrientation(call);
     }

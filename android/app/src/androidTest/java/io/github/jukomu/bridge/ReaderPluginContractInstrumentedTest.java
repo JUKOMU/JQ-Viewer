@@ -9,6 +9,7 @@ import com.getcapacitor.JSObject;
 import io.github.jukomu.MainActivity;
 import io.github.jukomu.bridge.handler.ReaderPluginHandler;
 import io.github.jukomu.feature.settings.SettingsService;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -123,6 +124,31 @@ public class ReaderPluginContractInstrumentedTest {
 
         assertEquals("settings failed", call.rejectionMessage);
         assertSame(failure, call.rejectionException);
+    }
+
+    @Test
+    public void readerWidthAcceptsIntegerOrNull() {
+        RecordingPluginCall save = call("setReaderWidthPercent", "value", 0);
+        RecordingPluginCall missing = call("setReaderWidthPercent");
+        RecordingPluginCall wrongType = call("setReaderWidthPercent", "value", "45");
+        RecordingPluginCall reset = call("setReaderWidthPercent", "value", JSONObject.NULL);
+
+        plugin.setReaderWidthPercent(save);
+        assertSuccess(save);
+        assertEquals(Integer.valueOf(0), settingsService.readerWidthPercent);
+
+        plugin.setReaderWidthPercent(wrongType);
+        assertRejected(wrongType, "value must be an integer or null");
+        assertEquals(Integer.valueOf(0), settingsService.readerWidthPercent);
+
+        plugin.setReaderWidthPercent(reset);
+        assertSuccess(reset);
+        assertNull(settingsService.readerWidthPercent);
+
+        plugin.setReaderWidthPercent(call("setReaderWidthPercent", "value", 45));
+        plugin.setReaderWidthPercent(missing);
+        assertSuccess(missing);
+        assertNull(settingsService.readerWidthPercent);
     }
 
     @Test
@@ -320,6 +346,7 @@ public class ReaderPluginContractInstrumentedTest {
     private static final class FakeSettingsService extends SettingsService {
 
         private String displayMode;
+        private Integer readerWidthPercent;
         private String orientation;
         private float brightness;
         private boolean keepScreenOn;
@@ -336,6 +363,12 @@ public class ReaderPluginContractInstrumentedTest {
         public void setReaderDisplayMode(String mode) {
             failIfNeeded();
             displayMode = mode;
+        }
+
+        @Override
+        public void setReaderWidthPercent(Integer value) {
+            failIfNeeded();
+            readerWidthPercent = value;
         }
 
         @Override

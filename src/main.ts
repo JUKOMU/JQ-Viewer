@@ -49,7 +49,7 @@ const runtimePromise =
 runtimePromise
   .then(async (runtime) => {
     document.documentElement.dataset.runtimePlatform = runtime.platform
-    await ExportService.initialize(runtime.services.exportPreferences)
+    await ExportService.initialize(runtime.services.exportPreferences, runtime.platform)
     configureRuntime(runtime)
     return router.isReady()
   })

@@ -39,8 +39,12 @@ class FileReferencesTest {
         Path folder = Path.of("build", "exports").toAbsolutePath().normalize();
         String reference = FileReferences.folderRef(folder);
 
-        assertEquals(folder.resolve("book__name.pdf"),
-                ExportTargetResolver.resolvePersisted(reference, "book__name.pdf"));
+        assertEquals(folder.resolve("series/book__name.pdf"),
+                ExportTargetResolver.resolvePersisted(reference, "series//book__name.pdf"));
+        assertThrows(ApiException.class,
+                () -> ExportTargetResolver.resolvePersisted(reference, "series/./book.pdf"));
+        assertThrows(ApiException.class,
+                () -> ExportTargetResolver.resolvePersisted(reference, "series\\..\\book.pdf"));
     }
 
     @Test
@@ -74,5 +78,7 @@ class FileReferencesTest {
 
         assertThrows(ApiException.class, () -> ExportTargetResolver.resolve(
                 FileReferences.folderRef(folder), "outside-link/chapter.pdf"));
+        assertThrows(ApiException.class, () -> ExportTargetResolver.resolvePersisted(
+                FileReferences.folderRef(folder), "outside-link//chapter.pdf"));
     }
 }

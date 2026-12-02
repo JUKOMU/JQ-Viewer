@@ -37,6 +37,54 @@ public class OutputFilePublisherInstrumentedTest {
     }
 
     @Test
+    public void copiesAuthorizedOverwriteWhenSourceCannotBeMoved() throws Exception {
+        File directory = Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
+            .getTargetContext().getCacheDir().toPath(), "publisher-").toFile();
+        File staging = new File(directory, "work");
+        File temporary = new File(staging, "output.pdf");
+        File target = new File(directory, "book.pdf");
+        try {
+            assertTrue(staging.mkdir());
+            Files.write(temporary.toPath(), new byte[]{1});
+            Files.write(target.toPath(), new byte[]{9});
+            // 父目录只读时仍可读取候选文件并覆盖目标。
+            assertTrue(staging.setWritable(false, false));
+            OutputFilePublisher.publish(temporary, target, true);
+            assertArrayEquals(new byte[]{1}, Files.readAllBytes(target.toPath()));
+            assertArrayEquals(new byte[]{1}, Files.readAllBytes(temporary.toPath()));
+        } finally {
+            assertTrue(staging.setWritable(true));
+            Files.deleteIfExists(temporary.toPath());
+            Files.deleteIfExists(target.toPath());
+            Files.delete(staging.toPath());
+            Files.delete(directory.toPath());
+        }
+    }
+
+    @Test
+    public void successfulCopySurvivesTemporaryFileCleanupFailure() throws Exception {
+        File directory = Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
+            .getTargetContext().getCacheDir().toPath(), "publisher-").toFile();
+        File work = new File(directory, "work");
+        File temporary = new File(work, "output.pdf");
+        File target = new File(directory, "book.pdf");
+        try {
+            assertTrue(work.mkdir());
+            Files.write(temporary.toPath(), new byte[]{1, 2, 3});
+            assertTrue(work.setWritable(false, false));
+            OutputFilePublisher.publish(temporary, target, false);
+            assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(target.toPath()));
+            assertTrue(temporary.isFile());
+        } finally {
+            assertTrue(work.setWritable(true));
+            Files.deleteIfExists(temporary.toPath());
+            Files.deleteIfExists(target.toPath());
+            Files.delete(work.toPath());
+            Files.delete(directory.toPath());
+        }
+    }
+
+    @Test
     public void cleansOnlyCreatedPartialFileAndNeverReplacesDirectory() throws Exception {
         File directory = Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
             .getTargetContext().getCacheDir().toPath(), "publisher-").toFile();

@@ -622,8 +622,8 @@ export const JmcomicService = {
     return getRuntime().services.localFiles.cancelExport(exportId)
   },
 
-  retryExport(exportId: string, allowOverwrite = false) {
-    return getRuntime().services.localFiles.retryExport(exportId, allowOverwrite)
+  retryExport(exportId: string, overwriteTargets?: string[]) {
+    return getRuntime().services.localFiles.retryExport(exportId, overwriteTargets)
   },
 
   deleteExportTask(exportId: string) {

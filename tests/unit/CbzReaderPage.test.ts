@@ -4,6 +4,8 @@ import { defineComponent, h, nextTick, type PropType } from 'vue'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  runtimePlatform: 'windows' as 'android' | 'windows',
+  readerWidthPercent: null as number | null,
   route: {
     query: {
       fileRef: 'file:path:/books/test.cbz',
@@ -41,6 +43,7 @@ vi.mock('@ionic/vue', () => ({
 
 vi.mock('@/runtime/runtimeContext', () => ({
   getRuntime: () => ({
+    platform: mocks.runtimePlatform,
     services: {
       reader: {
         orientation: { available: false, reason: 'test' },
@@ -62,9 +65,9 @@ vi.mock('@/services/JmcomicService', () => ({
 }))
 
 vi.mock('@/services/SettingsService', () => ({
+  initSettings: vi.fn().mockResolvedValue(undefined),
   SettingsStore: {
-    getReaderWidthPercent: vi.fn(() => null),
-    setReaderWidthPercent: vi.fn(),
+    getReaderWidthPercent: vi.fn(() => mocks.readerWidthPercent),
     getReaderDisplayMode: () => 'vertical',
     getReaderPreloadPages: () => 1,
     getReaderScreenOrientation: () => 'auto',
@@ -104,7 +107,7 @@ const VerticalViewStub = defineComponent({
 
 const WidthSettingsStub = defineComponent({
   name: 'ReaderSettingsPanel',
-  emits: ['update:width-percent', 'update:display-mode'],
+  emits: ['update:display-mode', 'update:width-percent', 'save-width-percent'],
   setup() {
     return () => h('div')
   },
@@ -147,6 +150,8 @@ async function settle() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.runtimePlatform = 'windows'
+  mocks.readerWidthPercent = null
   mocks.route.query = {
     fileRef: 'file:path:/books/test.cbz',
     title: '测试 CBZ',
@@ -197,7 +202,7 @@ test('CBZ 宽度修改与重置接入共享阅读视图', async () => {
   const wrapper = mountPage()
   await settle()
   wrapper.findComponent(BottomToolbarStub).vm.$emit('open-settings')
-  await settle()
+  await nextTick()
   const panel = wrapper.findComponent(WidthSettingsStub)
   panel.vm.$emit('update:width-percent', 0)
   await settle()
@@ -205,5 +210,16 @@ test('CBZ 宽度修改与重置接入共享阅读视图', async () => {
   panel.vm.$emit('update:width-percent', null)
   await settle()
   expect(wrapper.findComponent(VerticalViewStub).attributes('width-percent')).toBeUndefined()
+  wrapper.unmount()
+})
+
+test('Android CBZ 阅读页读取显示宽度', async () => {
+  mocks.runtimePlatform = 'android'
+  mocks.readerWidthPercent = 45
+
+  const wrapper = mountPage()
+  await settle()
+
+  expect(wrapper.findComponent(VerticalViewStub).attributes('width-percent')).toBe('45')
   wrapper.unmount()
 })

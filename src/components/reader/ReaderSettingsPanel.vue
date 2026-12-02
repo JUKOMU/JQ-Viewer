@@ -25,29 +25,30 @@
           </div>
         </div>
 
-        <div v-if="showWidthControl" class="setting-row divider width-setting">
+        <div class="setting-row divider">
           <div class="setting-left">
-            <span class="setting-label">默认宽度</span>
+            <span class="setting-label">显示宽度</span>
             <span class="setting-sub">{{
               widthPercent === null ? '自动适配' : `${widthPercent}%`
             }}</span>
           </div>
-          <div class="setting-right width-control">
-            <input
-              aria-label="默认宽度"
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              :value="widthPercent ?? 100"
-              :style="{ '--width-progress': `${widthPercent ?? 100}%` }"
-              :aria-valuetext="widthPercent === null ? '自动适配' : `${widthPercent}%`"
-              @input="onWidthInput"
-            />
-            <button type="button" class="reset-mini-btn" @click="onWidthChange(null)">
-              重置为自动适配
-            </button>
-          </div>
+        </div>
+        <div class="setting-row width-control">
+          <input
+            aria-label="显示宽度"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            :value="widthPercent ?? 100"
+            :style="{ '--width-progress': `${widthPercent ?? 100}%` }"
+            :aria-valuetext="widthPercent === null ? '自动适配' : `${widthPercent}%`"
+            @input="onWidthInput"
+            @change="onWidthChange"
+          />
+          <button type="button" class="reset-mini-btn" @click="$emit('save-width-percent', null)">
+            重置为自动适配
+          </button>
         </div>
 
         <!-- 屏幕方向 -->
@@ -310,7 +311,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { RangeCustomEvent } from '@ionic/vue'
 import { IonIcon, IonRange, IonToggle } from '@ionic/vue'
 import { closeOutline, helpCircleOutline } from 'ionicons/icons'
@@ -331,19 +332,15 @@ import {
 
 defineOptions({ name: 'ReaderSettingsPanel' })
 
-withDefaults(
-  defineProps<{
-    isVertical: boolean
-    showWidthControl?: boolean
-    widthPercent?: number | null
-  }>(),
-  { showWidthControl: false, widthPercent: null },
-)
+withDefaults(defineProps<{ isVertical: boolean; widthPercent?: number | null }>(), {
+  widthPercent: null,
+})
 
 const emit = defineEmits<{
   close: []
   'update:display-mode': [vertical: boolean]
   'update:width-percent': [value: number | null]
+  'save-width-percent': [value: number | null]
   'update:auto-play-interval': [seconds: number]
 }>()
 
@@ -368,15 +365,16 @@ onMounted(() => {
   })
 })
 
+onBeforeUnmount(() => emit('update:width-percent', null))
+
 function onWidthInput(event: Event) {
-  onWidthChange(Number((event.target as HTMLInputElement).value))
+  const value = Number((event.target as HTMLInputElement).value)
+  emit('update:width-percent', value)
 }
 
-function onWidthChange(value: number | null) {
-  const normalized = value === null ? null : Math.max(0, Math.min(100, Math.round(value)))
-  SettingsStore.setReaderWidthPercent(normalized)
-  JmcomicService.setReaderWidthPercent(normalized).catch(() => {})
-  emit('update:width-percent', normalized)
+function onWidthChange(event: Event) {
+  const value = Number((event.target as HTMLInputElement).value)
+  emit('save-width-percent', value)
 }
 
 // ---- 显示模式 ----
@@ -597,17 +595,15 @@ function onPreloadConcurrencyChange(e: Event) {
 </script>
 
 <style scoped>
-.width-setting {
-  gap: 12px;
-}
-
-.width-control {
-  min-width: min(430px, 58%);
-  justify-content: flex-end;
+.setting-row.width-control {
+  gap: 8px;
+  min-height: 0;
+  padding-top: 0;
 }
 
 .width-control input[type='range'] {
-  width: 150px;
+  flex: 1;
+  min-width: 0;
   appearance: none;
   -webkit-appearance: none;
   border: 0;
@@ -665,10 +661,6 @@ function onPreloadConcurrencyChange(e: Event) {
 .width-control input[type='range']:focus-visible {
   outline: 2px solid #f0a060;
   outline-offset: 2px;
-}
-
-.width-control .reset-mini-btn {
-  white-space: nowrap;
 }
 
 .panel-overlay {

@@ -28,4 +28,11 @@ describe('ExportErrorService', () => {
       '导出任务状态已变化。请刷新后重试。',
     )
   })
+
+  it('preserves the safe replacement guidance for Android retry failures', () => {
+    const cause = { code: 'PDF_REPLACE_UNSUPPORTED' }
+    const wrapped = Object.assign(new Error('retry', { cause }), { code: 'internal' })
+    expect(getExportErrorMessageFrom(wrapped, 'retry')).toBe(getExportErrorMessage(cause.code))
+    expect(getExportErrorMessage(cause.code)).toContain('改名或更换导出目录')
+  })
 })

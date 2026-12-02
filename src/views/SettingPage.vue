@@ -121,37 +121,31 @@
             </div>
           </div>
 
-          <!-- 默认宽度 -->
-          <div v-if="!isAndroidRuntime" class="row divider reader-width-row">
+          <!-- 显示宽度 -->
+          <div class="row divider">
             <div class="row-left">
-              <span class="row-title">默认宽度</span>
+              <span class="row-title">显示宽度</span>
               <span class="row-subtitle">
                 {{ readerWidthPercent === null ? '自动适配' : `${readerWidthPercent}%` }}
               </span>
             </div>
-            <div class="row-right reader-width-right">
-              <input
-                aria-label="默认宽度"
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                :value="readerWidthPercent ?? 100"
-                :style="{ '--width-progress': `${readerWidthPercent ?? 100}%` }"
-                :aria-valuetext="
-                  readerWidthPercent === null ? '自动适配' : `${readerWidthPercent}%`
-                "
-                @input="onReaderWidthInput"
-              />
-              <button
-                type="button"
-                class="reset-mini-btn"
-                aria-label="重置为自动适配"
-                @click="onReaderWidthChange(null)"
-              >
-                重置为自动适配
-              </button>
-            </div>
+          </div>
+          <div class="row template-row reader-width-control">
+            <input
+              aria-label="显示宽度"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              :value="readerWidthPercent ?? 100"
+              :style="{ '--width-progress': `${readerWidthPercent ?? 100}%` }"
+              :aria-valuetext="readerWidthPercent === null ? '自动适配' : `${readerWidthPercent}%`"
+              @input="onReaderWidthInput"
+              @change="onReaderWidthChange"
+            />
+            <button type="button" class="reset-mini-btn" @click="saveReaderWidth(null)">
+              重置为自动适配
+            </button>
           </div>
 
           <!-- 屏幕方向 -->
@@ -649,6 +643,7 @@ import type { ListenerHandle } from '@/runtime/BackendEvents'
 import { RuntimeError } from '@/runtime/errors'
 import { getRuntime } from '@/runtime/runtimeContext'
 import MenuToggleButton from '@/components/common/MenuToggleButton.vue'
+import { useReaderWidth } from '@/composables/useReaderWidth'
 import { createAppAlert } from '@/services/AppAlertService'
 import { JmcomicService, sanitizeError, showToast } from '@/services/JmcomicService'
 import { persistReaderSettingValue } from '@/services/ReaderSettingPersistence'
@@ -746,7 +741,7 @@ const downloadLocationPath = ref('')
 const ocrEnabled = ref(SettingsStore.getOcrEnabled())
 const exportFormat = ref(ExportFormatService.getExportFormat())
 const displayMode = ref(SettingsStore.getReaderDisplayMode())
-const readerWidthPercent = ref(SettingsStore.getReaderWidthPercent())
+const { readerWidthPercent, widthPreview, saveReaderWidth } = useReaderWidth()
 const screenOrientation = ref(SettingsStore.getReaderScreenOrientation())
 const brightnessFollowSystem = ref(SettingsStore.getReaderBrightness() < 0)
 const brightnessValue = ref(
@@ -1191,26 +1186,13 @@ function onDisplayModeChange(mode: string) {
   JmcomicService.setReaderDisplayMode(mode).catch(() => {})
 }
 
-// ---- 默认宽度 ----
+// ---- 显示宽度 ----
 function onReaderWidthInput(event: Event) {
-  const value = Number((event.target as HTMLInputElement).value)
-  if (!Number.isFinite(value)) return
-  void onReaderWidthChange(value)
+  widthPreview.value = Number((event.target as HTMLInputElement).value)
 }
 
-async function onReaderWidthChange(value: number | null) {
-  const previous = readerWidthPercent.value
-  const normalized = value === null ? null : Math.max(0, Math.min(100, Math.round(value)))
-  readerWidthPercent.value = normalized
-  SettingsStore.setReaderWidthPercent(normalized)
-  try {
-    const result = await JmcomicService.setReaderWidthPercent(normalized)
-    if (!result.success) throw new Error('保存失败')
-  } catch {
-    readerWidthPercent.value = previous
-    SettingsStore.setReaderWidthPercent(previous)
-    await showToast('保存失败', 'danger')
-  }
+async function onReaderWidthChange(event: Event) {
+  await saveReaderWidth(Number((event.target as HTMLInputElement).value))
 }
 
 // ---- 屏幕方向 ----
@@ -1673,13 +1655,9 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   color: #b89a84;
 }
 
-.reader-width-right {
-  min-width: min(430px, 58%);
-  justify-content: flex-end;
-}
-
-.reader-width-right input[type='range'] {
-  width: 150px;
+.reader-width-control input[type='range'] {
+  flex: 1;
+  min-width: 0;
   appearance: none;
   -webkit-appearance: none;
   border: 0;
@@ -1689,7 +1667,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   accent-color: #f0a060;
 }
 
-.reader-width-right input[type='range']::-webkit-slider-runnable-track {
+.reader-width-control input[type='range']::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 3px;
   background: linear-gradient(
@@ -1701,19 +1679,19 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   );
 }
 
-.reader-width-right input[type='range']::-moz-range-track {
+.reader-width-control input[type='range']::-moz-range-track {
   height: 4px;
   border-radius: 3px;
   background: #f0e4db;
 }
 
-.reader-width-right input[type='range']::-moz-range-progress {
+.reader-width-control input[type='range']::-moz-range-progress {
   height: 4px;
   border-radius: 3px;
   background: #f0a060;
 }
 
-.reader-width-right input[type='range']::-webkit-slider-thumb {
+.reader-width-control input[type='range']::-webkit-slider-thumb {
   width: 18px;
   height: 18px;
   margin-top: -7px;
@@ -1725,7 +1703,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   box-shadow: none;
 }
 
-.reader-width-right input[type='range']::-moz-range-thumb {
+.reader-width-control input[type='range']::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border: 0;
@@ -1734,7 +1712,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   box-shadow: none;
 }
 
-.reader-width-right input[type='range']:focus-visible {
+.reader-width-control input[type='range']:focus-visible {
   outline: 2px solid #f0a060;
   outline-offset: 2px;
 }

@@ -70,26 +70,80 @@ class ExportServiceTest {
                     fixture.task("chapter-1", "original.pdf", 0, false))).tasks().get(0);
             fixture.awaitTerminal(completed.exportId());
 
-            String displayPath = fixture.output.resolve("book__name.pdf").toString();
+            String oldTarget = "series//book__name.pdf";
+            String displayPath = fixture.output.resolve(oldTarget).toString();
             try (var taskUpdate = fixture.database.connection().prepareStatement(
                     "UPDATE export_tasks SET status='failed',phase='failed',target_name=?,display_path=? "
                         + "WHERE export_id=?")) {
-                taskUpdate.setString(1, "book__name.pdf");
+                taskUpdate.setString(1, oldTarget);
                 taskUpdate.setString(2, displayPath);
                 taskUpdate.setString(3, completed.exportId());
                 assertEquals(1, taskUpdate.executeUpdate());
             }
             try (var volumeUpdate = fixture.database.connection().prepareStatement(
                     "UPDATE export_task_volumes SET target_name=?,display_path=? WHERE export_id=?")) {
-                volumeUpdate.setString(1, "book__name.pdf");
+                volumeUpdate.setString(1, oldTarget);
                 volumeUpdate.setString(2, displayPath);
                 volumeUpdate.setString(3, completed.exportId());
                 assertEquals(1, volumeUpdate.executeUpdate());
             }
 
-            assertEquals("queued", fixture.service.retry(completed.exportId(), true).status());
+            assertEquals("queued", fixture.service.retry(completed.exportId(), List.of()).status());
             assertEquals("completed", fixture.awaitTerminal(completed.exportId()).status());
-            assertTrue(Files.isRegularFile(fixture.output.resolve("book__name.pdf")));
+            assertTrue(Files.isRegularFile(fixture.output.resolve("series/book__name.pdf")));
+        }
+    }
+
+    @Test
+    void reportsEveryConflictAndNeverReplacesANewUnconfirmedVolume() throws Exception {
+        TrackingWriter writer = new TrackingWriter() {
+            private int volume;
+
+            @Override
+            public void write(List<Path> images, Path temporaryFile, boolean useOriginal,
+                              double compressionRatio, Progress progress) throws Exception {
+                if (++volume == 2) {
+                    Files.writeString(temporaryFile.resolveSibling("book_002-002.pdf"), "arrived during writing");
+                }
+                super.write(images, temporaryFile, useOriginal, compressionRatio, progress);
+            }
+        };
+        try (Fixture fixture = fixture(writer)) {
+            fixture.addDownload("album-1", "chapter-1", 3);
+            Path first = fixture.output.resolve("book_001-001.pdf");
+            Path second = fixture.output.resolve("book_002-002.pdf");
+            Path third = fixture.output.resolve("book_003-003.pdf");
+            Files.writeString(first, "old first");
+            Files.writeString(third, "old third");
+
+            ExportTaskResponse conflict = fixture.service.submit(List.of(
+                fixture.task("chapter-1", "book.pdf", 1, false))).tasks().get(0);
+            assertEquals(List.of(1, 3), conflict.conflicts().stream()
+                .map(ExportTaskResponse.OverwriteConflict::volumeIndex).toList());
+            List<String> approved = conflict.conflicts().stream()
+                .map(ExportTaskResponse.OverwriteConflict::target).toList();
+            var request = new ExportTaskRequest("pdf", "chapter", "album-1", "Album", "", "", false,
+                "chapter-1", "Chapter 1", null,
+                new ExportTargetRequest(FileReferences.folderRef(fixture.output), "book.pdf"),
+                fixture.output.resolve("book.pdf").toString(), true, 1D, 1, approved, true, false);
+
+            Files.writeString(second, "arrived before confirmation was submitted");
+            ExportTaskResponse newConflict = fixture.service.submit(List.of(request)).tasks().get(0);
+            assertFalse(newConflict.accepted());
+            assertEquals(List.of(2), newConflict.conflicts().stream()
+                .map(ExportTaskResponse.OverwriteConflict::volumeIndex).toList());
+            assertEquals("arrived before confirmation was submitted", Files.readString(second));
+            assertEquals("old first", Files.readString(first));
+            Files.delete(second);
+
+            ExportTaskResponse accepted = fixture.service.submit(List.of(request)).tasks().get(0);
+            ExportTaskResponse terminal = fixture.awaitTerminal(accepted.exportId());
+            assertEquals("partial", terminal.status());
+            assertEquals("PDF_OUTPUT_EXISTS", terminal.errorCode());
+            assertEquals(1, pageCount(first));
+            assertEquals("arrived during writing", Files.readString(second));
+            assertEquals("old third", Files.readString(third));
+            assertTrue(Files.isRegularFile(fixture.files.chapterDirectory("album-1/chapter-1").resolve("001.png")));
         }
     }
 
@@ -103,7 +157,7 @@ class ExportServiceTest {
                 ExportTaskRequest request = new ExportTaskRequest(format, "chapter", "album-1",
                     "Wrong album", "wrong-cover", "Wrong author", true, "chapter-1", "Wrong chapter", null,
                     new ExportTargetRequest(FileReferences.folderRef(fixture.output), "metadata." + format),
-                    fixture.output.resolve("metadata." + format).toString(), true, 1D, 0, false);
+                    fixture.output.resolve("metadata." + format).toString(), true, 1D, 0, List.of());
                 ExportTaskResponse accepted = fixture.service.submit(List.of(request)).tasks().get(0);
                 assertTrue(accepted.accepted());
                 assertEquals("Album", accepted.albumTitle());
@@ -238,21 +292,30 @@ class ExportServiceTest {
         FailSecondVolumeOnceWriter writer = new FailSecondVolumeOnceWriter();
         try (Fixture fixture = fixture(writer)) {
             fixture.addDownload("album-1", "chapter-1", 2);
+            String longName = "长标题🍀".repeat(73) + ".pdf";
             ExportTaskResponse queued = fixture.service.submit(List.of(
-                    fixture.task("chapter-1", "retry.pdf", 1, false, true, true))).tasks().get(0);
+                    fixture.task("chapter-1", longName, 1, false, true, true))).tasks().get(0);
             ExportTaskResponse partial = fixture.awaitTerminal(queued.exportId());
 
             assertEquals("partial", partial.status());
             assertEquals("TEST_WRITE_FAILED", partial.errorCode());
+            List<String> volumeNames = fixture.store.volumes(queued.exportId()).stream()
+                .map(ExportStore.Volume::targetName).toList();
+            assertTrue(volumeNames.get(0).endsWith("_001-001.pdf"));
+            assertTrue(volumeNames.get(1).endsWith("_002-002.pdf"));
             fixture.addDownload("album-1", "chapter-1", 2);
-            ExportTaskResponse retried = fixture.service.retry(queued.exportId(), true);
+            ExportTaskResponse conflict = fixture.service.retry(queued.exportId(), List.of());
+            assertEquals(List.of(1), conflict.conflicts().stream()
+                    .map(ExportTaskResponse.OverwriteConflict::volumeIndex).toList());
+            ExportTaskResponse retried = fixture.service.retry(queued.exportId(), conflict.conflicts().stream()
+                    .map(ExportTaskResponse.OverwriteConflict::target).toList());
             assertEquals("queued", retried.status());
             ExportTaskResponse completed = fixture.awaitTerminal(queued.exportId());
 
             assertEquals("completed", completed.status());
             assertEquals(2, completed.currentPage());
-            assertEquals(1, pageCount(fixture.output.resolve("retry_001-001.pdf")));
-            assertEquals(1, pageCount(fixture.output.resolve("retry_002-002.pdf")));
+            assertEquals(1, pageCount(fixture.output.resolve(volumeNames.get(0))));
+            assertEquals(1, pageCount(fixture.output.resolve(volumeNames.get(1))));
             assertFalse(Files.exists(fixture.files.chapterDirectory("album-1/chapter-1")));
         }
     }
@@ -423,7 +486,9 @@ class ExportServiceTest {
             assertFalse(conflict.accepted());
             assertEquals("CBZ_OUTPUT_EXISTS", conflict.errorCode());
 
-            assertEquals("queued", fixture.service.retry(cbzTask.exportId(), true).status());
+            ExportTaskResponse retryConflict = fixture.service.retry(cbzTask.exportId(), List.of());
+            assertEquals("queued", fixture.service.retry(cbzTask.exportId(), retryConflict.conflicts().stream()
+                    .map(ExportTaskResponse.OverwriteConflict::target).toList()).status());
             assertEquals("completed", fixture.awaitTerminal(cbzTask.exportId()).status());
             try (ZipFile retried = new ZipFile(
                     fixture.output.resolve("first_001-001.cbz").toFile())) {
@@ -490,7 +555,7 @@ class ExportServiceTest {
             var request = new ExportTaskRequest("pdf", "chapter", "album-1", "Album", "", "", false,
                 "chapter-1", "Chapter 1", null,
                 new ExportTargetRequest(FileReferences.folderRef(source), "nested/book.pdf"),
-                source.resolve("nested/book.pdf").toString(), true, 1D, 0, false, true, true);
+                source.resolve("nested/book.pdf").toString(), true, 1D, 0, List.of(), true, true);
 
             var result = fixture.service.submit(List.of(request)).tasks().get(0);
 
@@ -723,7 +788,7 @@ class ExportServiceTest {
                 var request = new ExportTaskRequest("pdf", "chapter", "album-1", "Album", "", "", false,
                     chapterId, "Chapter", null,
                     new ExportTargetRequest(FileReferences.folderRef(source), name),
-                    source.resolve(name).toString(), true, 1D, 0, false);
+                    source.resolve(name).toString(), true, 1D, 0, List.of());
                 var queued = fixture.service.submit(List.of(request)).tasks().get(0);
                 assertEquals("completed", fixture.awaitTerminal(queued.exportId()).status());
                 try (var downloads = fixture.downloadService()) {
@@ -953,7 +1018,7 @@ class ExportServiceTest {
                     format, "chapter", "album-1", "Album", "", "Alice", false,
                     chapterId, "Chapter", null,
                     new ExportTargetRequest(FileReferences.folderRef(output), targetName),
-                    output.resolve(targetName).toString(), true, 1D, splitPages, allowOverwrite,
+                    output.resolve(targetName).toString(), true, 1D, splitPages, List.of(),
                     deleteSourceAfterExport, retainDownloadEntry);
         }
 
@@ -980,7 +1045,7 @@ class ExportServiceTest {
                     new io.github.jukomu.desktop.feature.localfile.model.ExportTaskChapterRequest(
                             "album-1", "chapter-2", "Chapter 2", 2)),
                     new ExportTargetRequest(FileReferences.folderRef(output), targetName),
-                    output.resolve(targetName).toString(), true, 1D, splitPages, false,
+                    output.resolve(targetName).toString(), true, 1D, splitPages, List.of(),
                     deleteSourceAfterExport, retainDownloadEntry);
         }
 

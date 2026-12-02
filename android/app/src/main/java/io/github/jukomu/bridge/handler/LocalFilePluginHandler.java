@@ -842,7 +842,7 @@ public final class LocalFilePluginHandler {
                     double cr = t.optDouble("compressionRatio", 1.0);
                     job.compressionRatio = (float) Math.max(0.1, Math.min(1.0, cr));
                     job.splitPages = Math.max(0, t.optInt("splitPages", 0));
-                    job.allowOverwrite = t.optBoolean("allowOverwrite", false);
+                    job.overwriteTargets = exportOverwriteTargets(t.optJSONArray("overwriteTargets"));
                     // 清理和保留入口选项必须随原生任务一起持久化。
                     job.deleteSourceAfterExport = t.optBoolean("deleteSourceAfterExport", false);
                     job.retainDownloadEntry = t.optBoolean("retainDownloadEntry", false);
@@ -929,17 +929,26 @@ public final class LocalFilePluginHandler {
             call.reject("exportId is required");
             return;
         }
-        boolean allowOverwrite = call.getBoolean("allowOverwrite", false);
         dispatchPdfCommand(call, trackedCall -> {
             try {
                 trackedCall.resolve(JSObject.fromJSONObject(ExportService.getInstance(context)
-                    .retryExport(exportId, allowOverwrite)));
+                    .retryExport(exportId, exportOverwriteTargets(call.getArray("overwriteTargets")))));
             } catch (LocalFileOperationException error) {
                 rejectPdfOperation(trackedCall, error);
             } catch (Exception error) {
                 trackedCall.reject(error.getMessage(), error);
             }
         });
+    }
+
+    /** 只有预检返回的具体目标可匹配本次覆盖授权。 */
+    private static Set<String> exportOverwriteTargets(JSONArray request) throws JSONException {
+        if (request == null) return Collections.emptySet();
+        Set<String> targets = new HashSet<>();
+        for (int index = 0; index < request.length(); index++) {
+            targets.add(request.getString(index));
+        }
+        return targets;
     }
 
     public void deleteExportTask(PluginCall call) {

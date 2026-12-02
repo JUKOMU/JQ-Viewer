@@ -403,6 +403,17 @@ describe('useReaderAutoPlay', () => {
     reader.wrapper.unmount()
   })
 
+  test('空格键仅在播放中停止自动播放', () => {
+    const reader = mountHorizontalReader()
+    expect(reader.autoPlay.handleSpaceKey()).toBe(false)
+    expect(reader.autoPlay.isPlaying.value).toBe(false)
+
+    reader.autoPlay.toggle()
+    expect(reader.autoPlay.handleSpaceKey()).toBe(true)
+    expect(reader.autoPlay.isPlaying.value).toBe(false)
+    reader.wrapper.unmount()
+  })
+
   test('方向键按音量键方向调速并保留两位小数', () => {
     const reader = mountHorizontalReader()
     const { autoPlay } = reader

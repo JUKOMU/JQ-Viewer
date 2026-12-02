@@ -92,6 +92,7 @@ public class SettingsService {
             ret.put("cacheDiskReserveMb", cacheStats.diskReserveMb);
             ret.put("ocrEnabled", settingsDb.getBoolean("ocr_enabled", true));
             ret.put("readerDisplayMode", getReaderDisplayMode());
+            ret.put("readerWidthPercent", getReaderWidthPercent());
             ret.put("readerScreenOrientation", getReaderScreenOrientation());
             ret.put("readerBrightness", getReaderBrightness());
             ret.put("readerKeepScreenOn", getReaderKeepScreenOn());
@@ -188,6 +189,21 @@ public class SettingsService {
             throw new IllegalArgumentException("mode must be vertical or horizontal");
         }
         settingsDb.putString("reader_display_mode", mode);
+    }
+
+    private Integer getReaderWidthPercent() {
+        String raw = settingsDb.getString("reader_width_percent");
+        return raw == null || raw.isEmpty() ? null : Integer.valueOf(raw);
+    }
+
+    /** 空字符串表示自动适配，0 表示隐藏图片。 */
+    public void setReaderWidthPercent(Integer value) {
+        if (value != null && (value < 0 || value > 100)) {
+            throw new IllegalArgumentException("value must be between 0 and 100");
+        }
+        if (!settingsDb.putString("reader_width_percent", value == null ? "" : value.toString())) {
+            throw new IllegalStateException("保存显示宽度失败");
+        }
     }
 
     public String getReaderScreenOrientation() {

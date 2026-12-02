@@ -14,6 +14,7 @@ import type {
   ExportFormat,
 } from './JmcomicTypes'
 import type { ExportTarget, FolderRef } from '@/runtime/FileReferences'
+import type { RuntimePlatform } from '@/runtime/FrontendRuntime'
 import {
   DEFAULT_EXPORT_DIRECTORY_TEMPLATE,
   DEFAULT_EXPORT_PATH,
@@ -61,6 +62,7 @@ export interface ExportPlan {
 
 let preferences: ExportPreferences = defaultExportPreferences()
 let preferencesStore: ExportPreferencesStore | null = null
+let exportPlatform: RuntimePlatform = 'windows'
 
 function requirePreferencesStore(): ExportPreferencesStore {
   if (!preferencesStore) throw new Error('导出设置尚未初始化')
@@ -133,15 +135,25 @@ function formatNumericRange(start: number, end: number): string {
 }
 
 function sanitizeSegmentValue(segment: string, maxLength = 255): string {
-  return segment
+  const sanitized = segment
     .replace(/[\\/:*?"<>|]/g, '_') // 非法字符 → _
     .replace(/_+/g, '_') // 合并连续 _
     .replace(/^[_.\s]+|[_.\s]+$/g, '') // 去头尾 _ . 空格
-    .substring(0, maxLength) // 截断超长
-    .replace(/[_.\s]+$/g, '') // 截断后再次清理尾部字符
+  let end = 0
+  for (const character of sanitized) {
+    const units = character.length
+    const point = character.codePointAt(0)!
+    const length = exportPlatform === 'windows'
+      ? units
+      : point <= 0x7f ? 1 : point <= 0x7ff ? 2 : units + 2
+    if (maxLength < length) break
+    maxLength -= length
+    end += units
+  }
+  return sanitized.slice(0, end).replace(/[_.\s]+$/g, '')
 }
 
-function sanitizeFileNameValue(fileName: string, format?: ExportFormat): string {
+function sanitizeFileNameValue(fileName: string, format?: ExportFormat, suffix = ''): string {
   const extension = format ? `.${format}` : ''
   const hasExpectedExtension = Boolean(
     extension && fileName.toLowerCase().endsWith(extension.toLowerCase()),
@@ -149,9 +161,9 @@ function sanitizeFileNameValue(fileName: string, format?: ExportFormat): string 
   const base = hasExpectedExtension ? fileName.slice(0, -extension.length) : fileName
   const cleanBase = sanitizeSegmentValue(
     base,
-    Math.max(0, 255 - (hasExpectedExtension ? extension.length : 0)),
+    255 - suffix.length - (hasExpectedExtension ? extension.length : 0),
   )
-  return `${cleanBase}${hasExpectedExtension ? extension : ''}`
+  return `${cleanBase}${suffix}${hasExpectedExtension ? extension : ''}`
 }
 
 function sanitizeChapterLabel(chapter: ExportTaskChapter): string {
@@ -282,7 +294,7 @@ function renderTemplateValue(
     const value = v.render(data)
     result = result.replace(
       new RegExp(escapeRegex(v.key), 'g'),
-      sanitizeValues ? sanitizeSegmentValue(value) : value,
+      () => (sanitizeValues ? sanitizeSegmentValue(value) : value),
     )
   }
   return renderTagConditions(result, data.tags, sanitizeValues ? sanitizeSegmentValue : undefined)
@@ -295,15 +307,18 @@ export function buildExportOutputPaths(
   splitPages: number,
   format: ExportFormat = 'pdf',
 ): string[] {
-  const normalizedPath = withExportExtension(savePath, format)
+  const slash = Math.max(savePath.lastIndexOf('/'), savePath.lastIndexOf('\\')) + 1
+  const directory = savePath.slice(0, slash)
+  const fileName = withExportExtension(savePath.slice(slash), format)
+  const normalizedPath = directory + sanitizeFileNameValue(fileName, format)
   if (splitPages <= 0 || totalPages <= splitPages) return [normalizedPath]
 
-  const baseWithoutExt = normalizedPath.slice(0, -(format.length + 1))
   const volumeCount = Math.ceil(totalPages / splitPages)
   return Array.from({ length: volumeCount }, (_, index) => {
     const start = index * splitPages + 1
     const end = Math.min(start + splitPages - 1, totalPages)
-    return `${baseWithoutExt}_${String(start).padStart(3, '0')}-${String(end).padStart(3, '0')}.${format}`
+    const suffix = `_${String(start).padStart(3, '0')}-${String(end).padStart(3, '0')}`
+    return directory + sanitizeFileNameValue(fileName, format, suffix)
   })
 }
 
@@ -436,9 +451,10 @@ export const ExportService = {
 
   // ---- 设置读写 ----
 
-  async initialize(store: ExportPreferencesStore): Promise<void> {
+  async initialize(store: ExportPreferencesStore, platform: RuntimePlatform = 'windows'): Promise<void> {
     preferences = await store.get()
     preferencesStore = store
+    exportPlatform = platform
   },
 
   getExportPath(): string {

@@ -1,6 +1,7 @@
 package io.github.jukomu.desktop.feature.localfile.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
 
 /**
  * 前端可观察的持久化导出任务快照。
@@ -42,8 +43,11 @@ public record ExportTaskResponse(
     long createdAt,
     Long startedAt,
     long updatedAt,
-    Long completedAt
+    Long completedAt,
+    List<OverwriteConflict> conflicts
 ) {
+    public record OverwriteConflict(int volumeIndex, String target, String displayPath) {}
+
     public ExportTaskResponse withAccepted(boolean value) {
         return new ExportTaskResponse(
             value, exportId, batchId, format, mode, albumId, albumTitle, coverUrl, authors,
@@ -51,7 +55,7 @@ public record ExportTaskResponse(
             outputFileRef, displayPath, allowOverwrite, useOriginal, compressionRatio,
             splitPages, deleteSourceAfterExport, retainDownloadEntry, status, phase, currentPage, totalPages, currentVolume,
             totalVolumes, snapshotRevision, cancelRequested, errorCode, errorMessage,
-            createdAt, startedAt, updatedAt, completedAt
+            createdAt, startedAt, updatedAt, completedAt, conflicts
         );
     }
 
@@ -61,10 +65,17 @@ public record ExportTaskResponse(
         String message,
         String displayPath
     ) {
+        return rejected(null, format, code, message, displayPath, null);
+    }
+
+    public static ExportTaskResponse rejected(
+        String exportId, String format, String code, String message, String displayPath,
+        List<OverwriteConflict> conflicts
+    ) {
         return new ExportTaskResponse(
-            false, null, null, format, null, null, null, null, null, null, null, null,
+            false, exportId, null, format, null, null, null, null, null, null, null, null,
             null, null, null, displayPath, false, true, 1D, 0, false, false,
-            null, null, 0, 0, 0, 0, 0, false, code, message, 0, null, 0, null
+            null, null, 0, 0, 0, 0, 0, false, code, message, 0, null, 0, null, conflicts
         );
     }
 }

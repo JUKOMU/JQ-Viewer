@@ -765,35 +765,23 @@ function loadMoreParse(allowDuringDelete = false): Promise<void> {
   return task
 }
 
+function updateBrowseStickyHeaders(scrollElement: HTMLElement) {
+  const content = contentRef.value?.$el as HTMLElement | undefined
+  const edge = scrollElement.getBoundingClientRect().top
+  // 标题接触滚动区上沿时遮挡列表，直到被下一组完全推出。
+  content?.querySelectorAll('.date-group-heading').forEach((header) => {
+    const { top, bottom } = header.getBoundingClientRect()
+    header.classList.toggle('is-stuck', top <= edge + 0.5 && bottom > edge)
+  })
+}
+
 const onScroll = (event: CustomEvent<{ scrollTop?: number }>) => {
   const tab = activeTab.value
   if (isTabTransitioning.value) return
 
-  if (tab === 'browse') {
-    const scrollElement = scrollEl.value
-    const contentElement = contentRef.value?.$el as HTMLElement | undefined
-    if (scrollElement && contentElement) {
-      const scrollTopEdge = scrollElement.getBoundingClientRect().top
-      const sections = contentElement.querySelectorAll('.date-group')
-      sections.forEach((section) => {
-        const header = section.querySelector('.date-group-heading') as HTMLElement | null
-        const sectionRect = section.getBoundingClientRect()
-        const isStuck =
-          header !== null &&
-          sectionRect.top <= scrollTopEdge &&
-          sectionRect.bottom > scrollTopEdge + header.offsetHeight
-        header?.classList.toggle('is-stuck', isStuck)
-      })
-    }
-  } else {
-    const contentElement = contentRef.value?.$el as HTMLElement | undefined
-    contentElement?.querySelectorAll('.date-group-heading.is-stuck').forEach((header) => {
-      header.classList.remove('is-stuck')
-    })
-  }
-
   const eventScrollTop = event.detail?.scrollTop
   if (typeof eventScrollTop === 'number') tabScrollPositions[tab] = Math.max(0, eventScrollTop)
+  if (tab === 'browse' && scrollEl.value) updateBrowseStickyHeaders(scrollEl.value)
 
   if (!isTabReadyForPagination(tab)) return
 
@@ -825,6 +813,7 @@ async function restoreTabScrollPosition(tab: HistoryTab) {
   const el = await resolveScrollElement()
   if (!el || activeTab.value !== tab) return
   el.scrollTop = Math.max(0, tabScrollPositions[tab])
+  if (tab === 'browse') updateBrowseStickyHeaders(el)
 }
 
 function beginTabTransition(): number {
@@ -1634,7 +1623,7 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 .date-group + .date-group {
-  margin-top: 4px;
+  padding-top: 4px;
 }
 
 .date-group-heading {
@@ -1650,13 +1639,15 @@ function formatRelativeTime(timestamp: number): string {
 .date-group-heading.is-stuck::before {
   position: absolute;
   z-index: -1;
-  top: 0;
+  /* 背景覆盖标题上沿的像素接缝，不改变吸顶位置。 */
+  top: -1px;
   right: auto;
   bottom: 0;
   left: 50%;
   width: 100vw;
   transform: translateX(-50%);
   background: var(--ion-background-color);
+  pointer-events: none;
   content: '';
 }
 

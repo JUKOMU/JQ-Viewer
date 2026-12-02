@@ -329,6 +329,7 @@ const templateValueMap = computed(() => {
 
 // ---- 设置（双向绑定到 ExportService） ----
 const showSettings = ref(false)
+const exportFolder = ref(ExportService.getExportFolder())
 const exportPath = ref(ExportService.getExportPath())
 const dirTemplate = ref(ExportService.getDirTemplate())
 const nameTemplate = ref(ExportService.getNameTemplate())
@@ -342,6 +343,7 @@ const canMerge = computed(() => selectedIds.value.size >= 2)
 const useOriginal = ref(true)
 const compressionRatio = ref(0.5)
 const editedPath = ref('')
+const pathEdited = ref(false)
 const splitEnabled = ref(false)
 const splitPages = ref(100)
 const deleteSourceAfterExport = ref(false)
@@ -361,11 +363,9 @@ const templatePath = computed(() => {
   return ExportService.buildTemplatePath(base, dirTpl, nameTpl, data, selectedFormat.value)
 })
 
-// ---- 同步路径预览 ----
-watch([templatePath, () => props.modelValue], ([tp, open]) => {
-  if (open) {
-    editedPath.value = tp
-  }
+// 用户手动编辑保存路径后，模板更新只在下次打开面板时回填。
+watch(templatePath, (path) => {
+  if (props.modelValue && !pathEdited.value) editedPath.value = path
 })
 
 // ---- 系统返回键关闭面板（优先级 10 > 默认 0，拦截路由返回） ----
@@ -392,9 +392,12 @@ watch(
       deleteSourceAfterExport.value = false
       retainDownloadEntry.value = false
       showSettings.value = false
+      exportFolder.value = ExportService.getExportFolder()
       exportPath.value = ExportService.getExportPath()
       dirTemplate.value = ExportService.getDirTemplate()
       nameTemplate.value = ExportService.getNameTemplate()
+      pathEdited.value = false
+      editedPath.value = templatePath.value
     }
   },
 )
@@ -454,12 +457,23 @@ async function onBrowseFolder() {
   try {
     const result = await JmcomicService.pickFolder('export')
     if (result) {
-      const path = result.displayPath.endsWith('/') ? result.displayPath : result.displayPath + '/'
-      await ExportService.setExportFolder({
-        folderRef: result.ref,
-        displayPath: path,
-      })
+      const path = result.displayPath.replace(/[\\/]+$/, '') + '/'
+      const selection = { folderRef: result.ref, displayPath: path }
+      await ExportService.setExportFolder(selection)
+      if (pathEdited.value) {
+        const previousRoot = (exportFolder.value?.displayPath ?? exportPath.value)
+          .replace(/\\/g, '/').replace(/\/+$/, '') + '/'
+        const edited = editedPath.value.replace(/\\/g, '/')
+        if (edited.startsWith(previousRoot)) {
+          editedPath.value = path + edited.slice(previousRoot.length)
+        } else {
+          // 旧目录之外的输入没有可迁移的相对路径，重新按所选目录生成。
+          pathEdited.value = false
+        }
+      }
+      exportFolder.value = selection
       exportPath.value = path
+      if (!pathEdited.value) editedPath.value = templatePath.value
     }
   } catch {
     await showToast('选择导出文件夹失败', 'danger')
@@ -468,6 +482,7 @@ async function onBrowseFolder() {
 
 // ---- 路径编辑 ----
 function onPathInput(e: Event) {
+  pathEdited.value = true
   editedPath.value = (e.target as HTMLTextAreaElement).value
 }
 
@@ -538,6 +553,11 @@ async function onConfirm() {
   const selected = selectedChapters.value
   if (selected.length === 0) return
   if (mode.value === 'merged' && selected.length < 2) return
+  if (!exportFolder.value) {
+    showSettings.value = true
+    await showToast('尚未选择导出目录，请点击「浏览」选择文件夹。')
+    return
+  }
 
   emit('confirm', {
     selectedChapters: selected,

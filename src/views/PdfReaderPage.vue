@@ -85,9 +85,9 @@
       <ReaderSettingsPanel
         v-if="settingsPanelVisible"
         :is-vertical="isVertical"
-        :show-width-control="isDesktopRuntime"
         :width-percent="readerWidthPercent"
-        @update:width-percent="readerWidthPercent = $event"
+        @update:width-percent="widthPreview = $event"
+        @save-width-percent="saveReaderWidth"
         @update:auto-play-interval="autoPlay.updateInterval"
         @close="settingsPanelVisible = false"
         @update:display-mode="onDisplayModeChange"
@@ -132,6 +132,7 @@ import ReaderSettingsPanel from '@/components/reader/ReaderSettingsPanel.vue'
 import ReaderAutoPlayButton from '@/components/reader/ReaderAutoPlayButton.vue'
 import { useDesktopReaderControls } from '@/composables/useDesktopReaderControls'
 import { useReaderAutoPlay } from '@/composables/useReaderAutoPlay'
+import { useReaderWidth } from '@/composables/useReaderWidth'
 
 defineOptions({ name: 'PdfReaderPage' })
 
@@ -179,7 +180,7 @@ const fileId = computed(() => Number(route.query.fileId) || 0)
 
 // ---- 核心状态 ----
 const isVertical = ref(SettingsStore.getReaderDisplayMode() === 'vertical')
-const readerWidthPercent = ref(isDesktopRuntime ? SettingsStore.getReaderWidthPercent() : null)
+const { readerWidthPercent, widthPreview, saveReaderWidth } = useReaderWidth()
 const currentIndex = ref(0)
 const totalCount = ref(0)
 const imageMap = ref<Map<number, string>>(new Map())
@@ -729,13 +730,6 @@ const scheduleRenderQueue = () => {
       .then((url) => {
         if (generation !== pageRenderGenerations.get(pageNum)) {
           if (url) releaseRenderedUrl(url)
-          setRetryingSortOrder(pageNum, false)
-          if (renderedPages.get(pageNum) === '' && pageRenderGenerations.has(pageNum)) {
-            pendingRenderQueue.add(pageNum)
-            if (!pendingRenderPriorities.has(pageNum)) {
-              pendingRenderPriorities.set(pageNum, Number.POSITIVE_INFINITY)
-            }
-          }
           return
         }
 
@@ -762,6 +756,11 @@ const scheduleRenderQueue = () => {
       .finally(() => {
         activeRenderingPages.delete(pageNum)
         activeRenderCount = Math.max(0, activeRenderCount - 1)
+        // 旧请求占用该页时，新尺寸只能先登记；旧请求结束后再按已登记的优先级入队。
+        const latestGeneration = pageRenderGenerations.get(pageNum)
+        if (latestGeneration !== undefined && latestGeneration !== generation && renderedPages.get(pageNum) === '') {
+          pendingRenderQueue.add(pageNum)
+        }
         scheduleRenderQueue()
       })
   }
@@ -831,12 +830,15 @@ const invalidateActiveRenderWindow = () => {
   applyImageMap()
 }
 
-watch(readerWidthPercent, () => {
+const refreshRenderTargetWidth = () => {
+  if (!readerRuntimeActive) return
   const { increased } = updateRenderTargetWidth()
   if (!increased || (!pdfDoc && !nativePdfMode)) return
   invalidateActiveRenderWindow()
   updateWindow(currentIndex.value)
-})
+}
+
+watch(readerWidthPercent, refreshRenderTargetWidth)
 
 const bindRenderResizeObserver = () => {
   renderResizeObserver?.disconnect()
@@ -846,12 +848,7 @@ const bindRenderResizeObserver = () => {
   if (renderTargetWidth <= 0) renderTargetWidth = getRenderTargetWidth()
   if (!element || typeof ResizeObserver === 'undefined') return
 
-  renderResizeObserver = new ResizeObserver(() => {
-    const { increased } = updateRenderTargetWidth()
-    if (!increased || (!pdfDoc && !nativePdfMode)) return
-    invalidateActiveRenderWindow()
-    updateWindow(currentIndex.value)
-  })
+  renderResizeObserver = new ResizeObserver(refreshRenderTargetWidth)
   renderResizeObserver.observe(element)
 }
 
@@ -1048,6 +1045,7 @@ const { isFullscreen, toggleFullscreen } = useDesktopReaderControls({
   onNextPage: () => goToIndex(currentIndex.value + 1, 'volume'),
   onVolumeDirection: handleVolumeDirection,
   onDirectionKey: autoPlay.handleDirectionKey,
+  onSpaceKey: autoPlay.handleSpaceKey,
   setFullscreen: (enabled) => JmcomicService.setReaderFullscreen(enabled),
   onFullscreenError: (error) => {
     void showToast(sanitizeError(error, '切换全屏失败'), 'danger')
@@ -1233,6 +1231,7 @@ onActivated(() => {
   activateReaderRuntime()
   clearNativeImageFailures()
   nextTick(() => {
+    refreshRenderTargetWidth()
     goToIndex(currentIndex.value, 'route')
   })
 })

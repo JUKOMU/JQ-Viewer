@@ -27,6 +27,7 @@ export const COMMON_BACKEND_METHODS = [
   'getAllSettings',
   'setReaderPreloadPages',
   'setReaderDisplayMode',
+  'setReaderWidthPercent',
   'setReaderAutoShowToolbarAtEnd',
   'setReaderAutoPlayInterval',
   'downloadChapter',

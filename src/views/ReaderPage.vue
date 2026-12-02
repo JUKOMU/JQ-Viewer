@@ -97,9 +97,9 @@
       <ReaderSettingsPanel
         v-if="settingsPanelVisible"
         :is-vertical="isVertical"
-        :show-width-control="isDesktopRuntime"
         :width-percent="readerWidthPercent"
-        @update:width-percent="readerWidthPercent = $event"
+        @update:width-percent="widthPreview = $event"
+        @save-width-percent="saveReaderWidth"
         @update:auto-play-interval="autoPlay.updateInterval"
         @close="settingsPanelVisible = false"
         @update:display-mode="onDisplayModeChange"
@@ -138,6 +138,7 @@ import ReaderSettingsPanel from '@/components/reader/ReaderSettingsPanel.vue'
 import ReaderAutoPlayButton from '@/components/reader/ReaderAutoPlayButton.vue'
 import { useDesktopReaderControls } from '@/composables/useDesktopReaderControls'
 import { useReaderAutoPlay } from '@/composables/useReaderAutoPlay'
+import { useReaderWidth } from '@/composables/useReaderWidth'
 
 defineOptions({ name: 'ReaderPage' })
 
@@ -167,7 +168,7 @@ const isOffline = ref(route.query.source === 'download')
 
 // ---- 核心状态 ----
 const isVertical = ref(SettingsStore.getReaderDisplayMode() === 'vertical')
-const readerWidthPercent = ref(isDesktopRuntime ? SettingsStore.getReaderWidthPercent() : null)
+const { readerWidthPercent, widthPreview, saveReaderWidth } = useReaderWidth()
 const currentIndex = ref(0)
 const totalCount = ref(0)
 const imageMap = shallowRef<Map<number, string>>(new Map())
@@ -1015,6 +1016,7 @@ const { isFullscreen, toggleFullscreen } = useDesktopReaderControls({
   onNextPage: () => goToIndex(currentIndex.value + 1, 'volume'),
   onVolumeDirection: handleVolumeDirection,
   onDirectionKey: autoPlay.handleDirectionKey,
+  onSpaceKey: autoPlay.handleSpaceKey,
   setFullscreen: (enabled) => JmcomicService.setReaderFullscreen(enabled),
   onFullscreenError: (error) => {
     void showToast(sanitizeError(error, '切换全屏失败'), 'danger')

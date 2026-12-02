@@ -12,6 +12,7 @@ type ReaderFixture = {
   next: ReturnType<typeof vi.fn>
   volume: ReturnType<typeof vi.fn>
   direction: ReturnType<typeof vi.fn>
+  space: ReturnType<typeof vi.fn>
   setFullscreen: ReturnType<typeof vi.fn>
 }
 
@@ -25,6 +26,7 @@ function mountControls(enabled = true) {
     next: vi.fn(),
     volume: vi.fn(() => true),
     direction: vi.fn(() => false),
+    space: vi.fn(() => false),
     setFullscreen: vi.fn(() => Promise.resolve({ success: true })),
   }
 
@@ -41,6 +43,7 @@ function mountControls(enabled = true) {
         onNextPage: fixture.next,
         onVolumeDirection: fixture.volume,
         onDirectionKey: fixture.direction,
+        onSpaceKey: fixture.space,
         setFullscreen: fixture.setFullscreen,
         onFullscreenError: vi.fn(),
       })
@@ -97,7 +100,31 @@ describe('useDesktopReaderControls', () => {
     wrapper.unmount()
   })
 
-  test('输入控件获得焦点时不劫持方向键', () => {
+  test('自动播放时空格键停止并阻止默认行为，未播放时保留默认行为', () => {
+    const { fixture, wrapper } = mountControls()
+
+    const idleEvent = new KeyboardEvent('keydown', {
+      code: 'Space',
+      key: ' ',
+      cancelable: true,
+    })
+    window.dispatchEvent(idleEvent)
+    expect(fixture.space).toHaveBeenCalledOnce()
+    expect(idleEvent.defaultPrevented).toBe(false)
+
+    fixture.space.mockReturnValue(true)
+    const playingEvent = new KeyboardEvent('keydown', {
+      code: 'Space',
+      key: ' ',
+      cancelable: true,
+    })
+    window.dispatchEvent(playingEvent)
+    expect(fixture.space).toHaveBeenCalledTimes(2)
+    expect(playingEvent.defaultPrevented).toBe(true)
+    wrapper.unmount()
+  })
+
+  test('输入控件获得焦点时不劫持方向键或空格键', () => {
     const { fixture, wrapper } = mountControls()
     fixture.direction.mockReturnValue(true)
     const input = wrapper.get('input').element
@@ -112,6 +139,16 @@ describe('useDesktopReaderControls', () => {
     expect(fixture.next).not.toHaveBeenCalled()
     expect(fixture.direction).not.toHaveBeenCalled()
     expect(event.defaultPrevented).toBe(false)
+
+    const spaceEvent = new KeyboardEvent('keydown', {
+      code: 'Space',
+      key: ' ',
+      bubbles: true,
+      cancelable: true,
+    })
+    input.dispatchEvent(spaceEvent)
+    expect(fixture.space).not.toHaveBeenCalled()
+    expect(spaceEvent.defaultPrevented).toBe(false)
     wrapper.unmount()
   })
 

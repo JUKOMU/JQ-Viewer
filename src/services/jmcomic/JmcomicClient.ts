@@ -32,6 +32,7 @@ import type {
   ExportTask,
   ExportFormat,
   ExportProgressEvent,
+  ExportRetryConflict,
   ExportStatus,
   ExportTaskRecord,
   ExportSubmissionTaskResult,
@@ -76,7 +77,7 @@ export type AndroidExportTaskRecord = Omit<ExportTaskRecord, 'outputFile' | 'dis
   displayPath?: string
 }
 export type AndroidExportSubmissionTaskResult = Partial<AndroidExportTaskRecord> &
-  Pick<ExportSubmissionTaskResult, 'accepted' | 'errorCode' | 'errorMessage'>
+  Pick<ExportSubmissionTaskResult, 'accepted' | 'errorCode' | 'errorMessage' | 'conflicts'>
 export type AndroidLocalFileScanItem = Omit<LocalFileScanItem, 'ref'> & { fileRef: string }
 export type AndroidLocalFileRecord = Omit<LocalFileRecord, 'fileRef' | 'displayPath'> & {
   fileRef: string
@@ -551,8 +552,8 @@ export interface JmcomicClient {
 
   retryExport(options: {
     exportId: string
-    allowOverwrite?: boolean
-  }): Promise<AndroidExportTaskRecord>
+    overwriteTargets?: string[]
+  }): Promise<AndroidExportTaskRecord | ExportRetryConflict>
 
   deleteExportTask(options: { exportId: string }): Promise<{ success: boolean }>
 

@@ -81,9 +81,9 @@
       <ReaderSettingsPanel
         v-if="settingsPanelVisible"
         :is-vertical="isVertical"
-        :show-width-control="isDesktopRuntime"
         :width-percent="readerWidthPercent"
-        @update:width-percent="readerWidthPercent = $event"
+        @update:width-percent="widthPreview = $event"
+        @save-width-percent="saveReaderWidth"
         @update:auto-play-interval="autoPlay.updateInterval"
         @close="settingsPanelVisible = false"
         @update:display-mode="onDisplayModeChange"
@@ -120,6 +120,7 @@ import VerticalScrollView from '@/components/reader/VerticalScrollView.vue'
 import HorizontalPageView from '@/components/reader/HorizontalPageView.vue'
 import ReaderAutoPlayButton from '@/components/reader/ReaderAutoPlayButton.vue'
 import { useReaderAutoPlay } from '@/composables/useReaderAutoPlay'
+import { useReaderWidth } from '@/composables/useReaderWidth'
 import { useDesktopReaderControls } from '@/composables/useDesktopReaderControls'
 
 defineOptions({ name: 'CbzReaderPage' })
@@ -142,7 +143,7 @@ const coverUrl = computed(() => (route.query.coverUrl as string) || '')
 const fileId = computed(() => Number(route.query.fileId) || 0)
 
 const isVertical = ref(SettingsStore.getReaderDisplayMode() === 'vertical')
-const readerWidthPercent = ref(isDesktopRuntime ? SettingsStore.getReaderWidthPercent() : null)
+const { readerWidthPercent, widthPreview, saveReaderWidth } = useReaderWidth()
 const toolbarVisible = ref(true)
 const settingsPanelVisible = ref(false)
 const readerRoot = ref<HTMLElement | null>(null)
@@ -262,6 +263,7 @@ const { isFullscreen, toggleFullscreen } = useDesktopReaderControls({
   onNextPage: () => moveToIndex(currentIndex.value + 1),
   onVolumeDirection: handleVolumeDirection,
   onDirectionKey: autoPlay.handleDirectionKey,
+  onSpaceKey: autoPlay.handleSpaceKey,
   setFullscreen: (enabled) => JmcomicService.setReaderFullscreen(enabled),
   onFullscreenError: () => {
     void showToast('切换全屏失败', 'danger')

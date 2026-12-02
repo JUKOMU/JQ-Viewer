@@ -263,6 +263,7 @@ const { isFullscreen, toggleFullscreen } = useDesktopReaderControls({
   onNextPage: () => moveToIndex(currentIndex.value + 1),
   onVolumeDirection: handleVolumeDirection,
   onDirectionKey: autoPlay.handleDirectionKey,
+  onSpaceKey: autoPlay.handleSpaceKey,
   setFullscreen: (enabled) => JmcomicService.setReaderFullscreen(enabled),
   onFullscreenError: () => {
     void showToast('切换全屏失败', 'danger')

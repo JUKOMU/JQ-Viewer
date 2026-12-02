@@ -730,13 +730,6 @@ const scheduleRenderQueue = () => {
       .then((url) => {
         if (generation !== pageRenderGenerations.get(pageNum)) {
           if (url) releaseRenderedUrl(url)
-          setRetryingSortOrder(pageNum, false)
-          if (renderedPages.get(pageNum) === '' && pageRenderGenerations.has(pageNum)) {
-            pendingRenderQueue.add(pageNum)
-            if (!pendingRenderPriorities.has(pageNum)) {
-              pendingRenderPriorities.set(pageNum, Number.POSITIVE_INFINITY)
-            }
-          }
           return
         }
 
@@ -763,6 +756,11 @@ const scheduleRenderQueue = () => {
       .finally(() => {
         activeRenderingPages.delete(pageNum)
         activeRenderCount = Math.max(0, activeRenderCount - 1)
+        // 旧请求占用该页时，新尺寸只能先登记；旧请求结束后再按已登记的优先级入队。
+        const latestGeneration = pageRenderGenerations.get(pageNum)
+        if (latestGeneration !== undefined && latestGeneration !== generation && renderedPages.get(pageNum) === '') {
+          pendingRenderQueue.add(pageNum)
+        }
         scheduleRenderQueue()
       })
   }

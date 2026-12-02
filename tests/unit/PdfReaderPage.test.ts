@@ -528,6 +528,31 @@ describe('PdfReaderPage PDF 专属渲染尺寸', () => {
     wrapper.unmount()
   })
 
+  test('容器变宽后旧原生渲染失败，当前页仍按新宽度显示', async () => {
+    const loadFailure = deferred<never>()
+    mocks.getDocument.mockReturnValue({ promise: loadFailure.promise })
+    mocks.getPdfInfo.mockResolvedValue({ pageCount: 1 })
+    const previousRender = deferred<string>()
+    const newUrl = `https://jqviewer.local/pdf-page/${'b'.repeat(64)}.png`
+    mocks.renderPdfPage.mockReturnValueOnce(previousRender.promise).mockResolvedValueOnce(newUrl)
+    const wrapper = mountPage()
+    loadFailure.reject(new Error('unsupported'))
+    await settle()
+
+    setClientWidth(mountedViews.vertical!, 720)
+    triggerResize()
+    await settle()
+    expect(mocks.renderPdfPage).toHaveBeenCalledTimes(1)
+    previousRender.reject(new Error('旧尺寸渲染失败'))
+    await settle()
+
+    expect(mocks.renderPdfPage).toHaveBeenNthCalledWith(2, expect.objectContaining({ page: 1, targetWidth: 2160 }))
+    expect(currentView(wrapper).props('imageMap').get(1)).toBe(newUrl)
+    expect(currentView(wrapper).props('failedSortOrders').has(1)).toBe(false)
+    expect(mocks.showToast).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   test('native renderer rejection preserves permission message', async () => {
     mocks.displayMode = 'horizontal'
     mocks.getPdfInfo.mockResolvedValue({ pageCount: 1 })

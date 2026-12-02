@@ -1,5 +1,7 @@
 package io.github.jukomu.feature.export;
 
+import android.system.ErrnoException;
+import android.system.Os;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -7,7 +9,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 
 /**
@@ -28,7 +29,12 @@ public final class OutputFilePublisher {
             throw new IOException("导出目标是目录: " + target.getAbsolutePath());
         }
         if (allowOverwrite) {
-            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            // 同一文件系统内用一次 rename 发布完整成品；失败时旧目标仍可用。
+            try {
+                Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+            } catch (ErrnoException error) {
+                throw new IOException("无法原子替换导出文件: " + target.getAbsolutePath(), error);
+            }
             return;
         }
         // 独占创建把同名检查和占用目标合为一次操作。

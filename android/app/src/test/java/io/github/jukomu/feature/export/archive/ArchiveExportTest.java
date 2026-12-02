@@ -57,7 +57,7 @@ public class ArchiveExportTest {
         AtomicInteger progress = new AtomicInteger();
 
         ArchiveVolumeWriter.Report report = new ArchiveVolumeWriter()
-            .write(plan, output, progress::set);
+            .write(plan, output, progress::set, false);
 
         assertEquals(2, progress.get());
         assertEquals(2, report.pageCount);

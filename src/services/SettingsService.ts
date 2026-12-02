@@ -229,7 +229,10 @@ export async function persistReaderAutoPlayInterval(seconds: number): Promise<vo
 
 /** 串行保存显示宽度，并在最新一次保存失败时恢复已确认的值。 */
 export async function persistReaderWidthPercent(value: number | null): Promise<void> {
-  if (!settingsLoaded) await initSettings()
+  if (!settingsLoaded) {
+    await initSettings()
+    if (!settingsLoaded) throw new Error('读取显示宽度失败')
+  }
   const operation = persistReaderSettingValue(
     'widthPercent',
     value,

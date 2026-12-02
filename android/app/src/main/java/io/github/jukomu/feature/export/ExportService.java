@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
+import android.system.ErrnoException;
+import android.system.Os;
 import androidx.documentfile.provider.DocumentFile;
 import io.github.jukomu.feature.download.data.DownloadStore;
 import io.github.jukomu.feature.download.storage.FileStore;
@@ -28,7 +30,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.*;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -1086,9 +1087,9 @@ public class ExportService {
         File output = safReplacementPath(folder, volume.targetName, document, format);
         if (!output.equals(volume.destination)) throw new IOException("导出目标位置已变化");
         try {
-            Files.move(volume.file.toPath(), output.toPath(), StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException error) {
+            // 同一文件系统内的 rename 原子替换目标，失败时保留旧文件并返回 errno。
+            Os.rename(volume.file.getAbsolutePath(), output.getAbsolutePath());
+        } catch (ErrnoException error) {
             throw new LocalFileOperationException(formatCode(format, "REPLACE_UNSUPPORTED"),
                 "无法安全替换已有文件，请改名或更换导出目录", error);
         }

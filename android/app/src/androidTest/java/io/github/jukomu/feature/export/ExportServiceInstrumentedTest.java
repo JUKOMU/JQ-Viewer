@@ -6,6 +6,8 @@ import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.system.Os;
+import android.system.OsConstants;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -14,6 +16,7 @@ import io.github.jukomu.feature.download.data.DownloadStore;
 import io.github.jukomu.feature.download.storage.FileStore;
 import io.github.jukomu.feature.localfile.data.LocalFileStore;
 import io.github.jukomu.feature.localfile.data.LocalFileRef;
+import io.github.jukomu.feature.localfile.data.LocalFileRefResolver;
 import io.github.jukomu.jmcomic.api.model.JmImage;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,6 +28,7 @@ import org.junit.runner.RunWith;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -338,7 +342,9 @@ public class ExportServiceInstrumentedTest {
         var volume = new ExportService.ExportVolume(0, 1, candidate, "book.pdf", target.getPath(), target, uri.toString());
         try {
             Files.write(target.toPath(), new byte[]{1});
-            assertThrows(IOException.class, () -> ExportService.publishSafReplacement(tree, volume, uri, "pdf"));
+            var failure = assertThrows(io.github.jukomu.feature.localfile.LocalFileOperationException.class,
+                () -> ExportService.publishSafReplacement(tree, volume, uri, "pdf"));
+            assertEquals("PDF_REPLACE_UNSUPPORTED", failure.code);
             assertArrayEquals(new byte[]{1}, Files.readAllBytes(target.toPath()));
             Files.write(candidate.toPath(), new byte[]{2});
             assertEquals(LocalFileRef.createSafFileRef(uri.toString()),
@@ -363,7 +369,7 @@ public class ExportServiceInstrumentedTest {
         File first = new File(outputDirectory, chapterId + "_001-001.pdf");
         File second = new File(outputDirectory, chapterId + "_002-002.pdf");
         Files.write(first.toPath(), new byte[]{7});
-        Files.createSymbolicLink(second.toPath(), first.toPath());
+        Os.symlink(first.getAbsolutePath(), second.getAbsolutePath());
         JSONObject result = ExportService.getInstance(context).submitExport(Collections.singletonList(job))
             .getJSONArray("tasks").getJSONObject(0);
         assertFalse(result.getBoolean("accepted"));
@@ -877,16 +883,22 @@ public class ExportServiceInstrumentedTest {
     }
 
     private static void deleteRecursively(File target) throws IOException {
-        if (target == null || !target.exists()) {
+        if (target == null) return;
+        boolean directory;
+        try {
+            // 按目录项自身的类型清理，悬空链接也直接删除。
+            directory = OsConstants.S_ISDIR(LocalFileRefResolver.lstat(target).st_mode);
+        } catch (FileNotFoundException missing) {
             return;
         }
-        File[] children = target.listFiles();
-        if (children != null) {
+        if (directory) {
+            File[] children = target.listFiles();
+            if (children == null) throw new IOException("Unable to list test directory: " + target);
             for (File child : children) {
                 deleteRecursively(child);
             }
         }
-        if (!target.delete() && target.exists()) {
+        if (!target.delete()) {
             throw new IOException("Unable to delete test file: " + target);
         }
     }

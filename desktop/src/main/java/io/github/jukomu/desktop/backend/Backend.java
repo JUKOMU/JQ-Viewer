@@ -41,6 +41,7 @@ import io.github.jukomu.desktop.feature.ocr.OcrService;
 import io.github.jukomu.desktop.feature.pdf.render.PdfDocumentService;
 import io.github.jukomu.desktop.feature.pdf.render.PdfPageCache;
 import io.github.jukomu.desktop.feature.pdf.render.PdfResourceService;
+import io.github.jukomu.desktop.feature.reader.ReaderSnapshotCoverService;
 import io.github.jukomu.desktop.feature.settings.SettingsService;
 import io.github.jukomu.desktop.feature.update.DesktopUpdateConfiguration;
 import io.github.jukomu.desktop.feature.update.DesktopUpdateService;
@@ -103,6 +104,7 @@ public final class Backend implements AutoCloseable {
     private final CredentialStore providedCredentialStore;
     private final NetworkService.Operations providedNetworkOperations;
     private final JmcomicSessionManager.Factory providedClientFactory;
+    private final ReaderSnapshotCoverService readerSnapshotCovers = new ReaderSnapshotCoverService();
 
     private Javalin app;
     private JmcomicSessionManager clientSession;
@@ -469,6 +471,7 @@ public final class Backend implements AutoCloseable {
             EventHub failedEventHub = startedEventHub;
             JmcomicSessionManager failedClientSession = startedClientSession;
             CloseSequence.run(LOGGER,
+                step("阅读快照封面", readerSnapshotCovers::close),
                 step("图片服务", () -> {
                     if (failedImageService != null) failedImageService.close();
                 }),
@@ -623,6 +626,42 @@ public final class Backend implements AutoCloseable {
             "image", "/image/{photoId}/{sortOrder}");
         registerImageRoute(config, imageService, downloadService,
             "thumb", "/thumb/{photoId}/{sortOrder}");
+        // 封面字节由本地后端读取，前端不依赖远端服务器的 CORS 配置。
+        config.routes.get("/remote-image", context -> {
+            String url = context.queryParam("url");
+            String requestId = context.queryParam("requestId");
+            int timeoutMs;
+            try {
+                timeoutMs = Integer.parseInt(context.queryParam("timeoutMs"));
+            } catch (NumberFormatException error) {
+                sendImageError(context, ApiException.invalidRequest("封面请求需要有效超时"));
+                return;
+            }
+            try {
+                CompletableFuture<?> response = readerSnapshotCovers.read(requestId, url, timeoutMs)
+                    .handle((entry, failure) -> {
+                        if (failure == null) {
+                            context.header("Cache-Control", "no-store");
+                            context.contentType(entry.mimeType()).result(entry.bytes());
+                        } else {
+                            sendImageError(context, unwrap(failure));
+                        }
+                        return null;
+                    });
+                context.future(() -> response);
+            } catch (ApiException | RejectedExecutionException exception) {
+                sendImageError(context, exception);
+            }
+        });
+        config.routes.post("/remote-image/cancel", context -> {
+            String requestId = context.queryParam("requestId");
+            if (requestId == null || requestId.isEmpty()) {
+                sendImageError(context, ApiException.invalidRequest("缺少封面请求标识"));
+                return;
+            }
+            readerSnapshotCovers.cancel(requestId);
+            context.status(204);
+        });
         registerPdfRoutes(config, pdfResources, pdfPageCache);
         registerCbzRoutes(config, cbzDocuments);
     }
@@ -876,6 +915,7 @@ public final class Backend implements AutoCloseable {
         clientSession = null;
 
         CloseSequence.run(LOGGER,
+            step("阅读快照封面", readerSnapshotCovers::close),
             step("图片服务", () -> {
                 if (closingImageService != null) closingImageService.close();
             }),

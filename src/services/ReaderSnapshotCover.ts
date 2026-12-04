@@ -1,10 +1,38 @@
 import { JmcomicService } from './JmcomicService'
+import { getRuntime } from '@/runtime/runtimeContext'
+
+const COVER_REQUEST_TIMEOUT_MS = 5_000
 
 async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted()
-  const response = await fetch(url, { signal })
-  if (!response.ok) throw new Error(`读取封面失败：${response.status}`)
-  const blob = await response.blob()
+  // 单条线路的时限覆盖响应体下载；任务取消则中止当前线路和后续重试。
+  const request = new AbortController()
+  const cancel = () => request.abort(signal.reason)
+  signal.addEventListener('abort', cancel, { once: true })
+  const timeout = setTimeout(() => {
+    request.abort(new DOMException('读取封面超时', 'TimeoutError'))
+  }, COVER_REQUEST_TIMEOUT_MS)
+  let blob: Blob
+  try {
+    const source = new URL(url, window.location.href)
+    const remoteImage = getRuntime().resources.readRemoteImage
+    const isRemote = /^https?:$/.test(source.protocol) &&
+      source.origin !== window.location.origin && source.hostname !== 'jqviewer.local'
+    if (isRemote && remoteImage.available) {
+      // 远程图片可能允许 img 展示却禁止跨域 fetch，交给原生 HTTP 取得字节。
+      blob = await remoteImage.api.getBlob(url, {
+        signal: request.signal,
+        timeoutMs: COVER_REQUEST_TIMEOUT_MS,
+      })
+    } else {
+      const response = await fetch(url, { signal: request.signal })
+      if (!response.ok) throw new Error(`读取封面失败：${response.status}`)
+      blob = await response.blob()
+    }
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', cancel)
+  }
   signal.throwIfAborted()
   if (isThumbnail) {
     // 漫画首图和 PDF 页面在阅读器中已生成缩略图，直接保留原编码。

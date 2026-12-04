@@ -9,10 +9,17 @@ const mocks = vi.hoisted(() => ({ consumeLaunchRoute: vi.fn(), loadCover: vi.fn(
 vi.mock('@/services/ReaderSnapshotCover', () => ({ loadReaderSnapshotCover: mocks.loadCover }))
 vi.mock('@ionic/vue', () => ({
   IonApp: defineComponent({ setup: (_, { slots }) => () => h('main', slots.default?.()) }),
+  IonPage: defineComponent({ setup: (_, { slots }) => () => h('section', slots.default?.()) }),
+  IonContent: defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) }),
+  IonHeader: defineComponent({ setup: (_, { slots }) => () => h('header', slots.default?.()) }),
+  IonToolbar: defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) }),
+  IonIcon: defineComponent({ props: ['icon'], setup: () => () => h('i') }),
 }))
 vi.mock('@/components/menu/MainMenu.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/common/DesktopRouteTrail.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/common/RouteSwitchButton.vue', () => ({ default: { render: () => null } }))
+vi.mock('@/components/common/MenuToggleButton.vue', () => ({ default: { render: () => null } }))
+vi.mock('@/components/search/KeywordSearchBar.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/composables/useDesktopBackButton', () => ({ useDesktopBackButton: () => {} }))
 vi.mock('@/composables/useSideMenuState', () => ({
   useSideMenuState: () => ({ isMenuNavigation: ref(false), isWideMenu: ref(false) }),
@@ -37,6 +44,7 @@ vi.mock('@/services/UpdateService', () => ({ UpdateService: {} }))
 vi.mock('@/services/UpdatePromptService', () => ({ presentUpdatePrompt: vi.fn() }))
 
 import App from '@/App.vue'
+import HomePage from '@/views/HomePage.vue'
 
 const storageKey = 'jq_reader_route_restore'
 const chapterPath = '/album/album-1/read/chapter-1'
@@ -64,7 +72,9 @@ async function openApp(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/home', component: { render: () => null } },
+      { path: '/', redirect: '/home' },
+      { path: '/home', component: HomePage },
+      { path: '/search', component: { render: () => null } },
       { path: '/album/:albumId/read/:chapterId', component: Reader },
       { path: '/pdf-reader', component: Reader },
       { path: '/cbz-reader', component: Reader },
@@ -73,6 +83,7 @@ async function openApp(path: string) {
   await router.push(path)
   wrapper = mount(App, { global: { plugins: [router] } })
   await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
   return router
 }
 
@@ -81,6 +92,7 @@ function snapshot() {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers()
   localStorage.clear()
   mountedFiles = []
   mocks.consumeLaunchRoute.mockReset().mockResolvedValue({})
@@ -106,6 +118,8 @@ test.each(['/pdf-reader', '/cbz-reader'])('%s 同格式通知切换文件会重�
 
 afterEach(() => {
   wrapper?.unmount()
+  vi.clearAllTimers()
+  vi.useRealTimers()
 })
 
 test('入口信息写入快照，翻页写入保留标题和封面', async () => {
@@ -201,15 +215,178 @@ test('同一合订本的不同章节各自保存展示信息', async () => {
   expect(snapshot().coverUrl).toBeUndefined()
 })
 
-test('旧快照可以恢复并补写新字段', async () => {
+test('旧快照点击继续后恢复并补写新字段', async () => {
   localStorage.setItem(storageKey, JSON.stringify({
     fullPath: chapterPath, fromPath: '/home', currentPage: 6, savedAt: Date.now(),
   }))
   const router = await openApp('/home')
+  expect(router.currentRoute.value.path).toBe('/home')
+  expect(wrapper.text()).toContain('第 6 页')
+  expect(wrapper.find('img').exists()).toBe(false)
+  await wrapper.get('button[aria-label="继续阅读 未命名作品"]').trigger('click')
+  await flushPromises()
   expect(router.currentRoute.value.path).toBe(chapterPath)
   expect(router.currentRoute.value.query.page).toBe('6')
   createUpdater()({ title: '章节一', coverUrl: '/thumb/chapter-1/1' })
   expect(snapshot()).toMatchObject({
     title: '章节一', coverUrl: '/thumb/chapter-1/1', currentPage: 6, fromPath: '/home',
   })
+})
+
+test('有效中断留在首页展示快照，等待期间不续期也不撤下提示', async () => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 18, savedAt: Date.now(),
+    title: '章节一', coverUrl: 'https://example.com/cover.jpg', coverDataUrl: 'data:image/png;base64,YQ==',
+  }))
+  const router = await openApp('/')
+  expect(router.currentRoute.value.path).toBe('/home')
+  expect(wrapper.text()).toContain('章节一')
+  expect(wrapper.text()).toContain('第 18 页')
+  expect(wrapper.get('img').attributes('src')).toBe('data:image/png;base64,YQ==')
+  expect(snapshot()).toBeNull()
+  expect(mocks.loadCover).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(180_000)
+  expect(snapshot()).toBeNull()
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(true)
+})
+
+test.each([false, true])('没有有效中断时不展示卡片，快照过期：%s', async (expired) => {
+  if (expired) localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 18, savedAt: Date.now() - 120_001,
+  }))
+  await openApp('/home')
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+  expect(snapshot()).toBeNull()
+})
+
+test.each(['/home', '/pdf-reader?fileRef=notification'])('外部启动 %s 优先，不展示上次中断', async (target) => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 18, savedAt: Date.now(),
+  }))
+  mocks.consumeLaunchRoute.mockResolvedValueOnce({ route: target })
+  const router = await openApp('/home')
+  expect(router.currentRoute.value.fullPath).toBe(target)
+  await router.push('/home')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+})
+
+test('从其他页面启动或正常退出阅读器后回到首页不提示', async () => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 18, savedAt: Date.now(),
+  }))
+  const router = await openApp('/search')
+  await router.push('/home')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+  await router.push(chapterPath)
+  await flushPromises()
+  updatePage(5)
+  await router.push('/home')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+  expect(snapshot()).toBeNull()
+})
+
+test.each([
+  [chapterPath, '/search'],
+  ['/pdf-reader?fileRef=book&readingContext=file', '/home'],
+  ['/cbz-reader?fileRef=book&readingContext=file', ''],
+])('继续 %s 保留原路由、页码和返回来源，回首页不再显示卡片', async (fullPath, fromPath) => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath, fromPath, currentPage: 18, savedAt: Date.now(),
+    title: '阅读内容', coverDataUrl: 'data:image/png;base64,YQ==',
+  }))
+  const router = await openApp('/home')
+  await wrapper.get('button[aria-label="继续阅读 阅读内容"]').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe(fullPath.split('?')[0])
+  expect(router.currentRoute.value.query.page).toBe('18')
+  expect(snapshot()).toMatchObject({ title: '阅读内容', currentPage: 18, coverDataUrl: 'data:image/png;base64,YQ==' })
+  if (fromPath) {
+    router.back()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe(fromPath)
+  }
+  await router.push('/home')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+})
+
+test('关闭消费提示并在动画结束后撤下卡片，不导航', async () => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 18, savedAt: Date.now(), title: '章节一',
+  }))
+  const router = await openApp('/home')
+  await wrapper.get('button[aria-label="关闭继续阅读"]').trigger('click')
+  expect(router.currentRoute.value.path).toBe('/home')
+  expect(wrapper.text()).toContain('章节一')
+  expect(wrapper.get('button[aria-label="继续阅读 章节一"]').attributes('disabled')).toBeDefined()
+  await wrapper.get('.home-title-track').trigger('animationend')
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+  await router.push('/search')
+  await router.push('/home')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+})
+
+test('关闭动画尚未结束就离开首页，返回后也不再提示', async () => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 18, savedAt: Date.now(),
+  }))
+  const router = await openApp('/home')
+  await wrapper.get('button[aria-label="关闭继续阅读"]').trigger('click')
+  await router.push('/search')
+  await router.push('/home')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+})
+
+test('进入其他作品后消费旧提示', async () => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 18, savedAt: Date.now(), title: '旧章节',
+  }))
+  const router = await openApp('/home')
+  await router.push('/album/album-2/read/chapter-2')
+  await flushPromises()
+  expect(snapshot().title).toBeUndefined()
+  await router.push('/home')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+})
+
+test('内嵌封面加载失败后尝试原始 URL，两者都失败才收起封面', async () => {
+  const coverUrl = 'https://example.com/cover.jpg'
+  const coverDataUrl = 'data:image/png;base64,YQ=='
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 3, savedAt: Date.now(),
+    title: '章节一', coverDataUrl, coverUrl,
+  }))
+  await openApp('/home')
+  expect(wrapper.get('img').attributes('src')).toBe(coverDataUrl)
+  await wrapper.get('img').trigger('error')
+  expect(wrapper.get('img').attributes('src')).toBe(coverUrl)
+  await wrapper.get('img').trigger('error')
+  expect(wrapper.find('img').exists()).toBe(false)
+  expect(wrapper.get('button[aria-label="继续阅读 章节一"]').exists()).toBe(true)
+})
+
+test('旧快照使用路由标题和封面，图片失败收起封面，未上报页码不显示第零页', async () => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: `${chapterPath}?title=旧章节&coverUrl=https://example.com/cover.jpg`,
+    fromPath: '/home', currentPage: 0, savedAt: Date.now(),
+  }))
+  await openApp('/home')
+  expect(wrapper.get('button[aria-label="继续阅读 旧章节"]').exists()).toBe(true)
+  expect(wrapper.text()).not.toContain('第 0 页')
+  await wrapper.get('img').trigger('error')
+  expect(wrapper.find('img').exists()).toBe(false)
+  expect(wrapper.get('button[aria-label="继续阅读 旧章节"]').exists()).toBe(true)
 })

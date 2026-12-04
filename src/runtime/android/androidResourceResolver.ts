@@ -24,6 +24,29 @@ export function createAndroidResourceResolver(native: JmcomicClient): ResourceRe
       `${VIRTUAL_BASE}/${type}/${photoId}/${sortOrder}`,
     pdfDocumentUrl: (file) => `${VIRTUAL_BASE}/pdf/${encodeFileRef(file)}`,
     cbzPageUrl: ({ file, page }) => `${VIRTUAL_BASE}/cbz-page/${encodeFileRef(file)}/${page}`,
+    readRemoteImage: {
+      available: true,
+      api: {
+        async getBlob(url, { signal, timeoutMs }) {
+          signal.throwIfAborted()
+          const requestId = crypto.randomUUID()
+          const response = await new Promise<{ data: string; mimeType: string }>((resolve, reject) => {
+            const abort = () => {
+              void native.cancelReaderSnapshotCover({ requestId }).catch((error) => {
+                console.warn('取消阅读快照封面请求失败', error)
+              })
+              reject(signal.reason)
+            }
+            signal.addEventListener('abort', abort, { once: true })
+            native.readReaderSnapshotCover({ requestId, url, timeoutMs })
+              .then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+          })
+          signal.throwIfAborted()
+          const bytes = Uint8Array.from(atob(response.data), (char) => char.charCodeAt(0))
+          return new Blob([bytes], { type: response.mimeType })
+        },
+      },
+    },
     renderPdfPage: {
       available: true,
       api: {

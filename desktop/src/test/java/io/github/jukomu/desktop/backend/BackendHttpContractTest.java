@@ -3,6 +3,7 @@ package io.github.jukomu.desktop.backend;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
 import io.github.jukomu.desktop.bridge.Plugin;
 import io.github.jukomu.desktop.bridge.PluginMethod;
 import io.github.jukomu.desktop.data.Database;
@@ -49,6 +50,8 @@ import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.net.URI;
+import java.net.InetSocketAddress;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -70,6 +73,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -87,6 +92,99 @@ class BackendHttpContractTest {
             "today", "yesterday", "thisWeek", "thisMonth",
             "lastThreeMonths", "lastSixMonths", "thisYear", "earlier"
     };
+
+    @Test
+    void readsRemoteCoverBytesWithoutCorsAndRejectsNonImageResponses() throws Exception {
+        byte[] image = webpBytes();
+        HttpServer source = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        ExecutorService sourceExecutor = Executors.newFixedThreadPool(2);
+        source.setExecutor(sourceExecutor);
+        source.createContext("/cover", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "image/webp");
+            exchange.sendResponseHeaders(200, image.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(image);
+            }
+        });
+        source.createContext("/redirect", exchange -> {
+            exchange.getResponseHeaders().set("Location", "/cover");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        source.createContext("/json", exchange -> {
+            byte[] error = "{\"errorMsg\":\"Not legal:media\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, error.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(error);
+            }
+        });
+        CountDownLatch releaseBody = new CountDownLatch(1);
+        CountDownLatch cancelStarted = new CountDownLatch(1);
+        source.createContext("/cancel", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "image/webp");
+            exchange.sendResponseHeaders(200, 2);
+            try (var output = exchange.getResponseBody()) {
+                output.write(1);
+                output.flush();
+                cancelStarted.countDown();
+                releaseBody.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        source.createContext("/slow", exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "image/webp");
+            exchange.sendResponseHeaders(200, 2);
+            try (var output = exchange.getResponseBody()) {
+                output.write(1);
+                output.flush();
+                releaseBody.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        source.start();
+        try (Backend backend = backend(new FakeClient(image)); HttpClient http = HttpClient.newHttpClient()) {
+            backend.start();
+            String base = "http://127.0.0.1:" + backend.port();
+            String route = base + "/remote-image?requestId=cover&timeoutMs=5000&url=";
+            String remote = "http://127.0.0.1:" + source.getAddress().getPort();
+            for (String path : List.of("/cover?size=3x4", "/redirect")) {
+                HttpResponse<byte[]> response = http.send(HttpRequest.newBuilder(
+                    URI.create(route + URLEncoder.encode(remote + path, StandardCharsets.UTF_8)))
+                    .GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+                assertEquals(200, response.statusCode());
+                assertArrayEquals(image, response.body());
+                assertEquals("image/webp", response.headers().firstValue("Content-Type").orElseThrow());
+                assertTrue(response.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+            }
+            CompletableFuture<HttpResponse<String>> cancelled = http.sendAsync(HttpRequest.newBuilder(
+                URI.create(route + URLEncoder.encode(remote + "/cancel", StandardCharsets.UTF_8)))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertTrue(cancelStarted.await(2, TimeUnit.SECONDS));
+            HttpResponse<String> cancellation = http.send(HttpRequest.newBuilder(
+                URI.create(base + "/remote-image/cancel?requestId=cover"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(204, cancellation.statusCode());
+            assertEquals(409, cancelled.get(2, TimeUnit.SECONDS).statusCode());
+            for (String path : List.of("/json", "/missing", "/slow")) {
+                HttpResponse<String> response = http.send(HttpRequest.newBuilder(
+                    URI.create(route + URLEncoder.encode(remote + path, StandardCharsets.UTF_8)))
+                    .timeout(Duration.ofSeconds(8)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(503, response.statusCode());
+                assertEquals("network", json(response).path("code").asText());
+            }
+            HttpResponse<String> invalid = http.send(HttpRequest.newBuilder(
+                URI.create(route + URLEncoder.encode("file:///private.jpg", StandardCharsets.UTF_8)))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, invalid.statusCode());
+        } finally {
+            releaseBody.countDown();
+            source.stop(0);
+            sourceExecutor.shutdownNow();
+        }
+    }
 
     @Test
     void servesEveryRegisteredMethodAndResourceContract() throws Exception {

@@ -3,9 +3,10 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, inject, onMounted, ref } from 'vue'
 import { createMemoryHistory, createRouter, useRoute } from 'vue-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { createReaderMetadataUpdaterKey, type ReaderSnapshotMetadata } from '@/composables/useReaderSnapshotMetadata'
+import { createReaderMetadataUpdaterKey, type ReaderMetadataPatch } from '@/composables/useReaderSnapshotMetadata'
 
-const mocks = vi.hoisted(() => ({ consumeLaunchRoute: vi.fn() }))
+const mocks = vi.hoisted(() => ({ consumeLaunchRoute: vi.fn(), loadCover: vi.fn() }))
+vi.mock('@/services/ReaderSnapshotCover', () => ({ loadReaderSnapshotCover: mocks.loadCover }))
 vi.mock('@ionic/vue', () => ({
   IonApp: defineComponent({ setup: (_, { slots }) => () => h('main', slots.default?.()) }),
 }))
@@ -40,7 +41,7 @@ import App from '@/App.vue'
 const storageKey = 'jq_reader_route_restore'
 const chapterPath = '/album/album-1/read/chapter-1'
 let wrapper: VueWrapper
-let createUpdater: () => (metadata: ReaderSnapshotMetadata) => boolean
+let createUpdater: () => (metadata: ReaderMetadataPatch) => boolean
 let updatePage: (page: number) => void
 let mountedFiles: string[] = []
 
@@ -83,6 +84,7 @@ beforeEach(() => {
   localStorage.clear()
   mountedFiles = []
   mocks.consumeLaunchRoute.mockReset().mockResolvedValue({})
+  mocks.loadCover.mockReset().mockResolvedValue('data:image/png;base64,Yg==')
 })
 
 test.each(['/pdf-reader', '/cbz-reader'])('%s 同格式通知切换文件会重新初始化阅读器', async (path) => {
@@ -92,8 +94,11 @@ test.each(['/pdf-reader', '/cbz-reader'])('%s 同格式通知切换文件会重�
   await flushPromises()
   expect(mountedFiles).toEqual(['A', 'B'])
   expect(oldUpdate({ title: '文件 A' })).toBe(false)
-  createUpdater()({ title: '文件 B', coverUrl: 'data:image/png;base64,Yg==' })
-  expect(snapshot()).toMatchObject({ title: '文件 B', coverUrl: 'data:image/png;base64,Yg==' })
+  createUpdater()({ title: '文件 B', thumbnailUrl: '/thumb/B' })
+  await flushPromises()
+  expect(snapshot()).toMatchObject({ title: '文件 B', coverDataUrl: 'data:image/png;base64,Yg==' })
+  expect(snapshot().coverUrl).toBeUndefined()
+  expect(snapshot().thumbnailUrl).toBeUndefined()
   await router.replace(`${path}?fileRef=B&readingContext=file&albumId=album-2&page=3`)
   await flushPromises()
   expect(mountedFiles).toEqual(['A', 'B'])
@@ -107,8 +112,44 @@ test('入口信息写入快照，翻页写入保留标题和封面', async () =>
   await openApp(`${chapterPath}?title=章节一&coverUrl=https://example.com/cover.jpg`)
   updatePage(8)
   expect(snapshot()).toMatchObject({
-    title: '章节一', coverUrl: 'https://example.com/cover.jpg', currentPage: 8,
+    title: '章节一', coverUrl: 'https://example.com/cover.jpg', coverDataUrl: 'data:image/png;base64,Yg==', currentPage: 8,
   })
+  expect(mocks.loadCover).toHaveBeenCalledTimes(1)
+})
+
+test('切换作品和更换封面立即取消旧任务，晚到的结果不能覆盖当前快照', async () => {
+  const complete: Array<(value: string) => void> = []
+  mocks.loadCover.mockImplementation(() => new Promise<string>((resolve) => complete.push(resolve)))
+  const router = await openApp(chapterPath + '?coverUrl=/a.jpg')
+  await router.push('/album/album-2/read/chapter-2?coverUrl=/b.jpg')
+  expect(mocks.loadCover.mock.calls[0][2].aborted).toBe(true)
+  const update = createUpdater()
+  update({ coverUrl: '/new-b.jpg' })
+  update({ coverUrl: '/new-b.jpg' })
+  expect(mocks.loadCover.mock.calls[1][2].aborted).toBe(true)
+  expect(mocks.loadCover).toHaveBeenCalledTimes(3)
+  updatePage(9)
+  complete[2]('data:image/png;base64,Yg==')
+  complete[1]('stale')
+  complete[0]('stale')
+  await flushPromises()
+  expect(snapshot()).toMatchObject({ coverUrl: '/new-b.jpg', coverDataUrl: 'data:image/png;base64,Yg==', currentPage: 9 })
+  update({ coverUrl: '/next.jpg' })
+  expect(snapshot().coverDataUrl).toBeUndefined()
+  await router.push('/home')
+  expect(mocks.loadCover.mock.calls[3][2].aborted).toBe(true)
+  complete[3]('stale')
+  await flushPromises()
+  expect(snapshot()).toBeNull()
+})
+
+test('取图失败仍保留原始 URL，相同快照重复同步不会重试', async () => {
+  mocks.loadCover.mockRejectedValue(new Error('没有可用图片线路'))
+  await openApp(chapterPath + '?coverUrl=/cover.jpg')
+  createUpdater()({ coverUrl: '/cover.jpg' })
+  expect(snapshot().coverUrl).toBe('/cover.jpg')
+  expect(snapshot().coverDataUrl).toBeUndefined()
+  expect(mocks.loadCover).toHaveBeenCalledTimes(1)
 })
 
 test('冷启动先取得的元数据随快照创建写入', async () => {

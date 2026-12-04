@@ -118,7 +118,7 @@ import { JmcomicService, sanitizeError, showToast } from '@/services/JmcomicServ
 import { SettingsStore } from '@/services/SettingsService'
 import { HistoryService } from '@/services/HistoryService'
 import { createLocalReaderSession, type LocalReaderSession } from '@/services/LocalReaderSession'
-import { readSnapshotCoverDataUrl, readerMetadataObjectKey, useReaderSnapshotMetadata, type ReaderMetadataUpdater } from '@/composables/useReaderSnapshotMetadata'
+import { readerMetadataObjectKey, useReaderSnapshotMetadata, type ReaderMetadataUpdater } from '@/composables/useReaderSnapshotMetadata'
 import * as pdfjsLib from 'pdfjs-dist'
 import {
   buildPdfDocumentParams,
@@ -1108,8 +1108,8 @@ const recordBrowseHistory = (updateMetadata: ReaderMetadataUpdater) => {
       file: asFileRef(session.fileRefForPage(1)),
       page: session.physicalPage(1),
       targetWidth: 360,
-    }).then(readSnapshotCoverDataUrl).then((dataUrl) => {
-      if (dataUrl) updateMetadata({ coverUrl: dataUrl })
+    }).then((thumbnailUrl) => {
+      updateMetadata({ thumbnailUrl })
     }).catch((error) => {
       console.warn('[PdfReaderPage] 读取快照封面失败', error)
     })

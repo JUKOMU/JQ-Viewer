@@ -5,36 +5,24 @@ import { useRoute, type RouteLocationNormalizedLoaded } from 'vue-router'
 export interface ReaderSnapshotMetadata {
   title?: string
   coverUrl?: string
+  coverDataUrl?: string
 }
+
+/** 阅读器已生成的临时缩略图仅供取数，不随快照保存。 */
+export type ReaderMetadataPatch = Pick<ReaderSnapshotMetadata, 'title' | 'coverUrl'> & { thumbnailUrl?: string }
 
 /** 每次读取前创建回写函数，将异步结果绑定到当次阅读路由。 */
 export const createReaderMetadataUpdaterKey: InjectionKey<
-  () => (metadata: ReaderSnapshotMetadata) => boolean
+  () => (metadata: ReaderMetadataPatch) => boolean
 > = Symbol('createReaderMetadataUpdater')
 
-export type ReaderMetadataUpdater = (metadata: ReaderSnapshotMetadata) => void
-
-const MAX_SNAPSHOT_COVER_BYTES = 256 * 1024
-
-/** 快照随翻页同步写入 localStorage，只内嵌大小合适的缩略图。 */
-export async function readSnapshotCoverDataUrl(url: string): Promise<string | null> {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`读取快照封面失败：${response.status}`)
-  const blob = await response.blob()
-  if (blob.size > MAX_SNAPSHOT_COVER_BYTES) return null
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
-}
+export type ReaderMetadataUpdater = (metadata: ReaderMetadataPatch) => void
 
 /** 保存阅读器已取得的展示信息，缓存页面重新激活时回填新建的快照。 */
 export function useReaderSnapshotMetadata(): () => ReaderMetadataUpdater {
   const route = useRoute()
   const createUpdater = inject(createReaderMetadataUpdaterKey)!
-  let metadata: ReaderSnapshotMetadata = {}
+  let metadata: ReaderMetadataPatch = {}
   let objectKey = readerMetadataObjectKey(route)
 
   onActivated(() => {

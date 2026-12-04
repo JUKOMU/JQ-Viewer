@@ -130,7 +130,7 @@ import type { ImageInfo, PhotoDetail, PhotoMeta, PreloadResult } from '@/service
 import { SettingsStore } from '@/services/SettingsService'
 import { HistoryService } from '@/services/HistoryService'
 import { ReadingProgressService } from '@/services/ReadingProgressService'
-import { readSnapshotCoverDataUrl, useReaderSnapshotMetadata, type ReaderMetadataUpdater } from '@/composables/useReaderSnapshotMetadata'
+import { useReaderSnapshotMetadata, type ReaderMetadataUpdater } from '@/composables/useReaderSnapshotMetadata'
 import ReaderTopToolbar from '@/components/reader/ReaderTopToolbar.vue'
 import ReaderBottomToolbar from '@/components/reader/ReaderBottomToolbar.vue'
 import VerticalScrollView from '@/components/reader/VerticalScrollView.vue'
@@ -1191,26 +1191,16 @@ const recordBrowseHistory = () => {
     if (cover) {
       updateMetadata({ coverUrl: cover })
     } else if (firstImage) {
-      // cached 和 imageReady 才表示图片可读；同一章只转换一次首图缩略图。
+      // cached 和 imageReady 才表示首图缩略图可以交给快照读取。
       const sessionId = `reader-cover-${crypto.randomUUID()}`
-      let capturing = false
-      const captureCover = async () => {
-        if (capturing || !readerRuntimeActive || !isCurrentChapterLoad(version, aId, cId)) return
-        capturing = true
-        try {
-          const dataUrl = await readSnapshotCoverDataUrl(getImageUrl(cId, firstImage.sortOrder, 'thumb'))
-          if (dataUrl && readerRuntimeActive && isCurrentChapterLoad(version, aId, cId)) {
-            updateMetadata({ coverUrl: dataUrl })
-          }
-        } catch (error) {
-          console.warn('[ReaderPage] 读取快照封面失败', error)
-        } finally {
-          if (coverPreloadSessionId === sessionId) clearCoverPreload()
-        }
+      const publishThumbnail = () => {
+        if (coverPreloadSessionId !== sessionId || !isCurrentChapterLoad(version, aId, cId)) return
+        updateMetadata({ thumbnailUrl: getImageUrl(cId, firstImage.sortOrder, 'thumb') })
+        clearCoverPreload()
       }
       try {
         const handle = await JmcomicService.addImageReadyListener(cId, (sortOrder, readySessionId) => {
-          if (sortOrder === firstImage.sortOrder && readySessionId === sessionId) void captureCover()
+          if (sortOrder === firstImage.sortOrder && readySessionId === sessionId) publishThumbnail()
         }, { type: 'thumb' })
         if (!readerRuntimeActive || !isCurrentChapterLoad(version, aId, cId)) {
           removeListenerSafely(handle)
@@ -1219,7 +1209,7 @@ const recordBrowseHistory = () => {
         coverReadyListenerHandle = handle
         coverPreloadSessionId = sessionId
         const result = await JmcomicService.preloadImages(cId, [firstImage], 'thumb', { sessionId })
-        if (result.cached.includes(firstImage.sortOrder)) await captureCover()
+        if (result.cached.includes(firstImage.sortOrder)) publishThumbnail()
       } catch (error) {
         if (coverPreloadSessionId === sessionId) clearCoverPreload()
         console.warn('[ReaderPage] 读取快照封面失败', error)

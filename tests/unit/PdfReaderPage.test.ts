@@ -62,15 +62,9 @@ const mocks = vi.hoisted(() => ({
   addVolumeKeyListener: vi.fn(),
   getAlbum: vi.fn(),
   updateMetadata: vi.fn(() => true),
-  readSnapshotCoverDataUrl: vi.fn(),
   getInitialPage: vi.fn(),
   recordProgress: vi.fn(),
   recordBrowse: vi.fn(),
-}))
-
-vi.mock('@/composables/useReaderSnapshotMetadata', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/composables/useReaderSnapshotMetadata')>(),
-  readSnapshotCoverDataUrl: mocks.readSnapshotCoverDataUrl,
 }))
 
 const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
@@ -384,8 +378,7 @@ test('缺封面时缓存章节起始页缩略图，后续翻页复用地址', as
   const wrapper = mountPage()
   await settle()
   expect(mocks.renderPdfPage).toHaveBeenCalledWith({ file: '/books/test.pdf', page: 2, targetWidth: 360 })
-  expect(mocks.readSnapshotCoverDataUrl).toHaveBeenCalledWith('native:2:360')
-  expect(mocks.updateMetadata).toHaveBeenCalledWith({ coverUrl: 'data:image/png;base64,Y292ZXI=' })
+  expect(mocks.updateMetadata).toHaveBeenCalledWith({ thumbnailUrl: 'native:2:360' })
   mocks.renderPdfPage.mockClear()
   wrapper.findComponent(ReaderBottomToolbarStub).vm.$emit('update:current', 1)
   await settle()
@@ -421,7 +414,6 @@ test('文件切换后不再把旧文件加载结果写入目标文件', async ()
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.readSnapshotCoverDataUrl.mockResolvedValue('data:image/png;base64,Y292ZXI=')
   mocks.runtimePlatform = 'windows'
   mocks.readerWidthPercent = null
   mocks.displayMode = 'vertical'

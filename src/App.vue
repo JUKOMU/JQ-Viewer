@@ -46,9 +46,11 @@ import RouteSwitchButton from '@/components/common/RouteSwitchButton.vue'
 import { useApiRoute } from '@/composables/useApiRoute'
 import { truncateDesktopRouteStack, updateDesktopRouteStack } from '@/utils/desktopRouteTrail'
 import { normalizeRuntimeError } from '@/runtime/errors'
+import { useReaderSnapshotCover } from '@/composables/useReaderSnapshotCover'
 import {
   createReaderMetadataUpdaterKey,
   readerMetadataObjectKey,
+  type ReaderMetadataPatch,
   type ReaderSnapshotMetadata,
 } from '@/composables/useReaderSnapshotMetadata'
 
@@ -87,7 +89,7 @@ type ReaderRouteSnapshot = ReaderSnapshotMetadata & {
 let pendingReaderFromPath = ''
 let pendingReaderMetadata: {
   route: typeof router.currentRoute.value
-  metadata: ReaderSnapshotMetadata
+  metadata: ReaderMetadataPatch
 } | null = null
 
 const isReaderRoutePath = (path: string) =>
@@ -116,6 +118,7 @@ const navigateFromDesktopRouteTrail = (payload: { path: string; trailIndex: numb
 }
 
 const clearReaderRoute = () => {
+  snapshotCover.cancel()
   localStorage.removeItem(READER_ROUTE_RESTORE_KEY)
   pendingReaderMetadata = null
 }
@@ -143,24 +146,40 @@ const readReaderSnapshot = (): ReaderRouteSnapshot | null => {
   return snapshot as ReaderRouteSnapshot
 }
 
-const saveReaderRoute = (fullPath: string, fromPath?: string, currentPage?: number) => {
+const snapshotCover = useReaderSnapshotCover((objectKey, coverUrl, coverDataUrl) => {
+  const active = router.currentRoute.value
+  if (readerMetadataObjectKey(active) !== objectKey) return
+  const snapshot = readReaderSnapshotRaw()
+  if (snapshot?.fullPath !== active.fullPath || snapshot.coverUrl !== coverUrl) return
+  localStorage.setItem(READER_ROUTE_RESTORE_KEY, JSON.stringify({ ...snapshot, coverDataUrl }))
+})
+
+const saveReaderRoute = (fullPath: string, fromPath?: string) => {
   const existing = readReaderSnapshotRaw()
   const target = router.resolve(fullPath)
-  const sameReader =
-    existing?.fullPath &&
-    readerMetadataObjectKey(router.resolve(existing.fullPath)) === readerMetadataObjectKey(target)
+  const objectKey = readerMetadataObjectKey(target)
+  const previous = existing?.fullPath ? router.resolve(existing.fullPath) : null
+  const sameReader = previous && readerMetadataObjectKey(previous) === objectKey
+  const metadata = pendingReaderMetadata?.route === router.currentRoute.value
+    ? pendingReaderMetadata.metadata
+    : undefined
+  const sameRouteCover = sameReader && previous.query.coverUrl === target.query.coverUrl
+  const coverUrl = metadata?.coverUrl || (sameRouteCover && existing?.coverUrl) ||
+    (target.query.coverUrl as string) || undefined
   const snapshot: ReaderRouteSnapshot = {
     fullPath,
     fromPath: fromPath ?? existing?.fromPath ?? '',
-    currentPage: currentPage ?? existing?.currentPage ?? 0,
+    currentPage: existing?.currentPage ?? 0,
     savedAt: Date.now(),
-    title: (sameReader && existing.title) || (target.query.title as string) || undefined,
-    coverUrl: (sameReader && existing.coverUrl) || (target.query.coverUrl as string) || undefined,
-    ...(pendingReaderMetadata?.route === router.currentRoute.value
-      ? pendingReaderMetadata.metadata
-      : {}),
+    title: metadata?.title || (sameReader && existing?.title) || (target.query.title as string) || undefined,
+    coverUrl,
+    coverDataUrl: sameReader && existing?.coverUrl === coverUrl ? existing?.coverDataUrl : undefined,
   }
   localStorage.setItem(READER_ROUTE_RESTORE_KEY, JSON.stringify(snapshot))
+  const thumbnailUrl = pendingReaderMetadata && readerMetadataObjectKey(pendingReaderMetadata.route) === objectKey
+    ? pendingReaderMetadata.metadata.thumbnailUrl
+    : undefined
+  snapshotCover.sync(objectKey, coverUrl, thumbnailUrl, snapshot.coverDataUrl)
 }
 
 const refreshReaderSavedAt = () => {
@@ -217,9 +236,7 @@ provide(createReaderMetadataUpdaterKey, () => {
     }
     // 冷启动先暂存，待对应快照创建时一并写入。
     if (initialReaderRestorePending) return true
-    const snapshot = readReaderSnapshotRaw()
-    if (snapshot?.fullPath !== readerRoute.fullPath) return true
-    localStorage.setItem(READER_ROUTE_RESTORE_KEY, JSON.stringify({ ...snapshot, ...metadata }))
+    saveReaderRoute(readerRoute.fullPath)
     return true
   }
 })
@@ -278,8 +295,8 @@ router.beforeEach((to, from) => {
   }
 })
 
-router.afterEach((to) => {
-  if (initialReaderRestorePending) return
+router.afterEach((to, _from, failure) => {
+  if (initialReaderRestorePending || failure) return
   syncReaderRouteSnapshot(to.path, to.fullPath)
 })
 
@@ -616,6 +633,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  snapshotCover.cancel()
   removeHistoryListener()
   clientStateObservationGeneration++
   if (clientStatePollTimer) clearTimeout(clientStatePollTimer)

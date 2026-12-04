@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   setRouteChapterId: undefined as undefined | ((chapterId: string) => void),
   setRouteCover: undefined as undefined | ((cover: string) => void),
   updateMetadata: vi.fn(() => true),
-  readSnapshotCoverDataUrl: vi.fn(),
   router: {
     back: vi.fn(),
     push: vi.fn(),
@@ -42,11 +41,6 @@ const mocks = vi.hoisted(() => ({
     (photoId: string, sortOrder: number, type: string) =>
       `jqviewer.local/${photoId}/${type}/${sortOrder}`,
   ),
-}))
-
-vi.mock('@/composables/useReaderSnapshotMetadata', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/composables/useReaderSnapshotMetadata')>(),
-  readSnapshotCoverDataUrl: mocks.readSnapshotCoverDataUrl,
 }))
 
 vi.mock('vue-router', async () => {
@@ -305,7 +299,6 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     mocks.imageReadyHandler = null
     mocks.imageFailedHandler = null
     mocks.coverReadyHandler = null
-    mocks.readSnapshotCoverDataUrl.mockReset().mockResolvedValue('data:image/jpeg;base64,Y292ZXI=')
     mocks.getDownloadedPhoto.mockResolvedValue(makePhoto())
     mocks.getPhoto.mockResolvedValue(makePhoto())
     mocks.getAlbum.mockRejectedValue(new Error('skip history metadata'))
@@ -377,14 +370,13 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     await settle()
     expect(mocks.updateMetadata).toHaveBeenCalledWith({ title: '章节 1' })
     expect(mocks.updateMetadata).toHaveBeenCalledWith({
-      coverUrl: 'data:image/jpeg;base64,Y292ZXI=',
+      thumbnailUrl: 'jqviewer.local/chapter-1/thumb/1',
     })
     const coverCalls = () => mocks.preloadImages.mock.calls.filter((call) => call[2] === 'thumb')
     expect(coverCalls()).toHaveLength(1)
     wrapper.findComponent(VerticalScrollViewStub).vm.$emit('update:current-index', 3)
     await settle()
     expect(coverCalls()).toHaveLength(1)
-    expect(mocks.readSnapshotCoverDataUrl).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -394,34 +386,32 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     const wrapper = mountReader()
     await settle()
     const session = mocks.preloadImages.mock.calls.find((call) => call[2] === 'thumb')![3].sessionId
-    expect(mocks.readSnapshotCoverDataUrl).not.toHaveBeenCalled()
+    const thumbnail = { thumbnailUrl: 'jqviewer.local/chapter-1/thumb/1' }
+    expect(mocks.updateMetadata).not.toHaveBeenCalledWith(thumbnail)
     mocks.coverReadyHandler!(1, 'other-session')
     mocks.coverReadyHandler!(2, session)
-    expect(mocks.readSnapshotCoverDataUrl).not.toHaveBeenCalled()
+    expect(mocks.updateMetadata).not.toHaveBeenCalledWith(thumbnail)
     mocks.coverReadyHandler!(1, session)
     mocks.coverReadyHandler!(1, session)
     await settle()
-    expect(mocks.readSnapshotCoverDataUrl).toHaveBeenCalledTimes(1)
-    expect(mocks.readSnapshotCoverDataUrl).toHaveBeenCalledWith('jqviewer.local/chapter-1/thumb/1')
-    expect(mocks.updateMetadata).toHaveBeenCalledWith({ coverUrl: 'data:image/jpeg;base64,Y292ZXI=' })
+    expect(mocks.updateMetadata.mock.calls.filter(([patch]) => patch.thumbnailUrl)).toHaveLength(1)
+    expect(mocks.updateMetadata).toHaveBeenCalledWith(thumbnail)
     wrapper.unmount()
   })
 
-  test('切章后丢弃上一章尚未完成的封面转换', async () => {
+  test('切章后丢弃上一章的缩略图就绪事件', async () => {
     mocks.setRouteCover?.('')
     mocks.preloadImages.mockResolvedValue({ cached: [], pending: [1] })
-    let resolveCover!: (value: string) => void
-    mocks.readSnapshotCoverDataUrl.mockImplementationOnce(() => new Promise((resolve) => { resolveCover = resolve }))
     const wrapper = mountReader()
     await settle()
     const session = mocks.preloadImages.mock.calls.find((call) => call[2] === 'thumb')![3].sessionId
-    mocks.coverReadyHandler!(1, session)
+    const oldReady = mocks.coverReadyHandler!
     mocks.setRouteChapterId?.('chapter-2')
     await settle()
     mocks.updateMetadata.mockClear()
-    resolveCover('data:image/jpeg;base64,b2xk')
+    oldReady(1, session)
     await settle()
-    expect(mocks.updateMetadata).not.toHaveBeenCalledWith({ coverUrl: 'data:image/jpeg;base64,b2xk' })
+    expect(mocks.updateMetadata).not.toHaveBeenCalledWith({ thumbnailUrl: 'jqviewer.local/chapter-1/thumb/1' })
     wrapper.unmount()
   })
 

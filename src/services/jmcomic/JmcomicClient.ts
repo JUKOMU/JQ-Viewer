@@ -568,7 +568,7 @@ export interface JmcomicClient {
 
   openLocalFileFolder(options: { fileRef: string }): Promise<{ success: boolean }>
 
-  getPdfInfo(options: { fileRef: string }): Promise<{ pageCount: number }>
+  getPdfInfo(options: { fileRef: string }): Promise<{ pageCount: number; fileName?: string }>
 
   getCbzInfo(options: { fileRef: string }): Promise<CbzDocumentInfo>
 

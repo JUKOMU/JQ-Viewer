@@ -55,7 +55,8 @@ public class MainActivity extends BridgeActivity {
                 }
                 if (ImageCache.isVirtualImageUrl(url)) {
                     WebResourceResponse resp = ImageCache.handleRequest(url);
-                    if (resp != null) return resp;
+                    // 快照通过 fetch 读取缩略图，与 PDF 资源共用跨域读取响应头。
+                    if (resp != null) return PdfServer.withCorsHeaders(resp);
                     return null;
                 }
                 return super.shouldInterceptRequest(view, request);

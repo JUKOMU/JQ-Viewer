@@ -631,6 +631,19 @@ public final class LocalFilePluginHandler {
             renderer = new PdfRenderer(pfd);
             JSObject ret = new JSObject();
             ret.put("pageCount", renderer.getPageCount());
+            // 旧通知只携带 fileRef，文件名由持有引用的平台提供。
+            File file = LocalFileRefResolver.pathFile(fileRef);
+            if (file != null) {
+                ret.put("fileName", file.getName());
+            } else {
+                try (Cursor cursor = LocalFileRefResolver.queryDocument(context,
+                    LocalFileRefResolver.uri(fileRef), DocumentsContract.Document.COLUMN_DISPLAY_NAME)) {
+                    if (cursor.moveToFirst()) ret.put("fileName", cursor.getString(0));
+                } catch (java.io.IOException | RuntimeException error) {
+                    // 页数已由渲染器读出，文档提供方的可选显示名可以缺省。
+                    LOGGER.warn("SAF 文件名查询失败，仅返回 PDF 页数", error);
+                }
+            }
             call.resolve(ret);
         } catch (FileNotFoundException error) {
             call.reject("PDF 信息读取失败: " + error.getMessage(),

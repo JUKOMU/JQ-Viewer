@@ -17,6 +17,17 @@ describe('LocalReaderSession', () => {
     expect(session.physicalPage(4)).toBe(4)
   })
 
+  test('导出通知携带作品 ID 仍按整份文件读取', () => {
+    ReadingProgressService.recordChapter('album-a', 'album-a', 4, 12)
+    const session = createLocalReaderSession({
+      fileRef: 'file:path:/books/export.pdf', albumId: 'album-a', readingContext: 'file',
+    }, 12)
+    expect(session.scope).toBe('file')
+    expect(session.chapter).toBeUndefined()
+    expect(session.initialPage(undefined)).toBe(1)
+    expect(session.physicalPage(1)).toBe(1)
+  })
+
   test('maps logical chapter pages into a merged file', () => {
     const session = createLocalReaderSession(
       {

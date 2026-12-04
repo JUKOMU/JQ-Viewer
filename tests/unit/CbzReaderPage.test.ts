@@ -2,11 +2,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, type PropType } from 'vue'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { createReaderMetadataUpdaterKey } from '@/composables/useReaderSnapshotMetadata'
 
 const mocks = vi.hoisted(() => ({
   runtimePlatform: 'windows' as 'android' | 'windows',
   readerWidthPercent: null as number | null,
   route: {
+    path: '/cbz-reader',
     query: {
       fileRef: 'file:path:/books/test.cbz',
       title: '测试 CBZ',
@@ -17,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   },
   router: { back: vi.fn(), push: vi.fn() },
   getCbzInfo: vi.fn(),
+  getAlbum: vi.fn(),
+  updateMetadata: vi.fn(() => true),
   cbzPageUrl: vi.fn(),
   sanitizeError: vi.fn((error: unknown, fallback: string) =>
     error instanceof Error ? `${fallback}：${error.message}` : fallback,
@@ -61,7 +65,7 @@ vi.mock('@/runtime/runtimeContext', () => ({
 vi.mock('@/services/JmcomicService', () => ({
   sanitizeError: mocks.sanitizeError,
   showToast: mocks.showToast,
-  JmcomicService: { getCbzInfo: mocks.getCbzInfo },
+  JmcomicService: { getCbzInfo: mocks.getCbzInfo, getAlbum: mocks.getAlbum },
 }))
 
 vi.mock('@/services/SettingsService', () => ({
@@ -83,7 +87,7 @@ vi.mock('@/services/ReadingProgressService', () => ({
     recordChapter: mocks.recordProgress,
     getInitialFilePage: mocks.getInitialPage,
     recordFile: mocks.recordProgress,
-    chapterToFilePage: (_chapter: unknown, page: number) => page,
+    chapterToFilePage: (chapter: { startPage: number }, page: number) => chapter.startPage + page - 1,
   },
 }))
 
@@ -131,6 +135,7 @@ import CbzReaderPage from '@/views/CbzReaderPage.vue'
 const mountPage = () =>
   mount(CbzReaderPage, {
     global: {
+      provide: { [createReaderMetadataUpdaterKey as symbol]: () => mocks.updateMetadata },
       stubs: {
         ReaderTopToolbar: EmptyStub,
         ReaderBottomToolbar: BottomToolbarStub,
@@ -155,17 +160,75 @@ beforeEach(() => {
   mocks.route.query = {
     fileRef: 'file:path:/books/test.cbz',
     title: '测试 CBZ',
+    coverUrl: 'https://example.com/cover.jpg',
     albumId: 'album-1',
     chapterId: 'chapter-1',
     page: '2',
   }
   mocks.getCbzInfo.mockResolvedValue({ pageCount: 4, coverPage: 1 })
+  mocks.getAlbum.mockResolvedValue({ image: '' })
   mocks.cbzPageUrl.mockImplementation(({ page }: { page: number }) => `cbz:${page}`)
   mocks.getInitialPage.mockReturnValue(2)
   mocks.showToast.mockResolvedValue(undefined)
 })
 
 describe('CbzReaderPage', () => {
+  test('文件切换后丢弃旧文件返回的标题和封面', async () => {
+    let finishInfo!: (info: object) => void
+    mocks.getCbzInfo.mockImplementationOnce(() => new Promise((resolve) => { finishInfo = resolve }))
+    const wrapper = mountPage()
+    await settle()
+    mocks.route.query = { fileRef: 'file:path:/books/other.cbz', title: '另一份文件' }
+    mocks.updateMetadata.mockClear()
+    finishInfo({ pageCount: 4, title: '旧文件', coverPage: 1 })
+    await settle()
+    expect(mocks.updateMetadata).not.toHaveBeenCalled()
+    expect(mocks.recordProgress).not.toHaveBeenCalled()
+    expect(mocks.router.back).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  test('整份文件入口携带作品 ID 时查询作品封面，保持文件进度语义', async () => {
+    mocks.route.query = {
+      fileRef: 'file:path:/books/test.cbz', readingContext: 'file', albumId: 'album-1',
+    }
+    mocks.getAlbum.mockResolvedValue({ image: 'https://example.com/album.jpg' })
+    const wrapper = mountPage()
+    await settle()
+    expect(mocks.getAlbum).toHaveBeenCalledWith('album-1')
+    expect(mocks.updateMetadata).toHaveBeenCalledWith({ coverUrl: 'https://example.com/album.jpg' })
+    expect(mocks.getInitialPage).toHaveBeenCalledWith(expect.objectContaining({ fileId: 0, totalPages: 4 }))
+    wrapper.unmount()
+  })
+
+  test('整本封面使用声明页，当前阅读页不参与选图', async () => {
+    mocks.route.query = {
+      fileRef: 'file:path:/books/test.cbz', readingContext: 'file', page: '2',
+    }
+    mocks.getCbzInfo.mockResolvedValue({ pageCount: 4, coverPage: 3, title: '文件内标题' })
+    const wrapper = mountPage()
+    await settle()
+    expect(mocks.updateMetadata).toHaveBeenCalledWith({ title: '文件内标题' })
+    expect(mocks.updateMetadata).toHaveBeenCalledWith({ coverUrl: 'cbz:3' })
+    mocks.updateMetadata.mockClear()
+    wrapper.findComponent(VerticalViewStub).vm.$emit('update:current-index', 3)
+    await settle()
+    expect(mocks.updateMetadata).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  test('合订本章节缺封面时使用章节起始页', async () => {
+    mocks.route.query = {
+      fileRef: 'file:path:/books/test.cbz', readingContext: 'chapter',
+      albumId: 'album-1', chapterId: 'chapter-2', chapterStartPage: '6', chapterPageCount: '4',
+    }
+    mocks.getCbzInfo.mockResolvedValue({ pageCount: 10, coverPage: 1 })
+    const wrapper = mountPage()
+    await settle()
+    expect(mocks.updateMetadata).toHaveBeenCalledWith({ coverUrl: 'cbz:6' })
+    wrapper.unmount()
+  })
+
   test('恢复阅读进度并通过 ResourceResolver 建立页面窗口', async () => {
     const wrapper = mountPage()
     await settle()

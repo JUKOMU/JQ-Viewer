@@ -322,11 +322,27 @@ public class PdfPluginContractInstrumentedTest {
     }
 
     @Test
+    public void safPdfInfoReturnsPageCountWhenDisplayNameIsUnavailable() throws Exception {
+        String fileRef = LocalFileRef.createSafFileRef("content://io.github.jukomu.test.pdf/document/fixture");
+        RecordingPluginCall info = call("getPdfInfo", "fileRef", fileRef);
+
+        handler.getPdfInfo(info);
+
+        assertNull(info.rejectionMessage);
+        assertEquals(2, info.resolvedData.getInt("pageCount"));
+        assertFalse(info.resolvedData.has("fileName"));
+    }
+
+    @Test
     public void renderPdfPageReturnsStableResourceUrlAndPdfServerStreamsPng() throws Exception {
         File pdf = new File(context.getCacheDir(), "a4-render-" + System.nanoTime() + ".pdf");
         createPdf(pdf);
         try {
             String fileRef = LocalFileRef.createPathFileRef(pdf.getCanonicalPath());
+            RecordingPluginCall info = call("getPdfInfo", "fileRef", fileRef);
+            handler.getPdfInfo(info);
+            assertNull(info.rejectionMessage);
+            assertEquals(pdf.getName(), info.resolvedData.getString("fileName"));
             RecordingPluginCall first = call("renderPdfPage",
                 "fileRef", fileRef, "page", 1, "targetWidth", 900);
             handler.renderPdfPage(first);

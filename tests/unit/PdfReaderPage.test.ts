@@ -12,6 +12,7 @@ import {
 } from 'vue'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { RuntimeError } from '@/runtime/errors'
+import { createReaderMetadataUpdaterKey } from '@/composables/useReaderSnapshotMetadata'
 
 type Deferred<T> = {
   promise: Promise<T>
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   runtimePlatform: 'windows' as 'android' | 'windows',
   readerWidthPercent: null as number | null,
   route: {
+    path: '/pdf-reader',
     query: {
       fileRef: '/books/test.pdf',
       title: '测试 PDF',
@@ -59,9 +61,16 @@ const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   addVolumeKeyListener: vi.fn(),
   getAlbum: vi.fn(),
+  updateMetadata: vi.fn(() => true),
+  readSnapshotCoverDataUrl: vi.fn(),
   getInitialPage: vi.fn(),
   recordProgress: vi.fn(),
   recordBrowse: vi.fn(),
+}))
+
+vi.mock('@/composables/useReaderSnapshotMetadata', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/composables/useReaderSnapshotMetadata')>(),
+  readSnapshotCoverDataUrl: mocks.readSnapshotCoverDataUrl,
 }))
 
 const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
@@ -166,7 +175,7 @@ vi.mock('@/services/ReadingProgressService', () => ({
     recordChapter: mocks.recordProgress,
     getInitialFilePage: mocks.getInitialPage,
     recordFile: mocks.recordProgress,
-    chapterToFilePage: (_chapter: unknown, page: number) => page,
+    chapterToFilePage: (chapter: { startPage: number }, page: number) => chapter.startPage + page - 1,
   },
 }))
 
@@ -338,6 +347,7 @@ import PdfReaderPage from '@/views/PdfReaderPage.vue'
 const mountPage = (component: Component = PdfReaderPage) =>
   mount(component, {
     global: {
+      provide: { [createReaderMetadataUpdaterKey as symbol]: () => mocks.updateMetadata },
       stubs: {
         ReaderTopToolbar: EmptyStub,
         ReaderBottomToolbar: ReaderBottomToolbarStub,
@@ -366,8 +376,52 @@ function triggerResize() {
   ResizeObserverMock.active?.trigger()
 }
 
+test('缺封面时缓存章节起始页缩略图，后续翻页复用地址', async () => {
+  mocks.setRouteQuery?.({
+    fileRef: '/books/test.pdf', title: '第二章', albumId: 'album-1', chapterId: 'chapter-2',
+    readingContext: 'chapter', chapterStartPage: '2', chapterPageCount: '2', page: '2',
+  })
+  const wrapper = mountPage()
+  await settle()
+  expect(mocks.renderPdfPage).toHaveBeenCalledWith({ file: '/books/test.pdf', page: 2, targetWidth: 360 })
+  expect(mocks.readSnapshotCoverDataUrl).toHaveBeenCalledWith('native:2:360')
+  expect(mocks.updateMetadata).toHaveBeenCalledWith({ coverUrl: 'data:image/png;base64,Y292ZXI=' })
+  mocks.renderPdfPage.mockClear()
+  wrapper.findComponent(ReaderBottomToolbarStub).vm.$emit('update:current', 1)
+  await settle()
+  expect(mocks.renderPdfPage).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+test.each([false, true])('仅有 fileRef 的旧通知用文件名补标题（原生回退：%s）', async (nativeFallback) => {
+  mocks.setRouteQuery?.({ fileRef: '/books/旧文件.pdf' })
+  mocks.getPdfInfo.mockResolvedValue({ pageCount: 3, fileName: '旧文件.pdf' })
+  if (nativeFallback) mocks.getDocument.mockReturnValue({ promise: Promise.reject(new Error('pdf.js failed')) })
+  const wrapper = mountPage()
+  await settle()
+  expect(mocks.getPdfInfo).toHaveBeenCalledTimes(1)
+  expect(mocks.updateMetadata).toHaveBeenCalledWith({ title: '旧文件.pdf' })
+  expect(mocks.updateMetadata).not.toHaveBeenCalledWith({ title: 'PDF' })
+  wrapper.unmount()
+})
+
+test('文件切换后不再把旧文件加载结果写入目标文件', async () => {
+  const pending = deferred<ReturnType<typeof createPdfDocument>>()
+  mocks.getDocument.mockReturnValueOnce({ promise: pending.promise })
+  const wrapper = mountPage()
+  await flushPromises()
+  mocks.setRouteQuery?.({ fileRef: '/books/other.pdf', title: '另一份文件' })
+  pending.resolve(pdfDocument)
+  await settle()
+  expect(pdfDocument.destroy).toHaveBeenCalled()
+  expect(mocks.recordProgress).not.toHaveBeenCalled()
+  expect(mocks.router.back).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.readSnapshotCoverDataUrl.mockResolvedValue('data:image/png;base64,Y292ZXI=')
   mocks.runtimePlatform = 'windows'
   mocks.readerWidthPercent = null
   mocks.displayMode = 'vertical'
@@ -375,6 +429,7 @@ beforeEach(() => {
   mocks.setRouteQuery?.({
     fileRef: '/books/test.pdf',
     title: '测试 PDF',
+    coverUrl: 'https://example.com/cover.jpg',
     albumId: 'album-1',
     chapterId: 'chapter-1',
     page: '1',

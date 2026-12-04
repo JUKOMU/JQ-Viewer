@@ -891,6 +891,8 @@ public class ExportService {
             firstOutputFileName == null
                 ? ExportTargetPath.basename(firstVolume.targetName) : firstOutputFileName,
             firstOutputFileRef,
+            job.albumId,
+            job.coverUrl,
             detail
         );
         LOGGER.info(job.format.toUpperCase(Locale.ROOT) + " export baseline: title=" + job.chapterTitle

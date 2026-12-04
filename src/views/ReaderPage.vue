@@ -130,6 +130,7 @@ import type { ImageInfo, PhotoDetail, PhotoMeta, PreloadResult } from '@/service
 import { SettingsStore } from '@/services/SettingsService'
 import { HistoryService } from '@/services/HistoryService'
 import { ReadingProgressService } from '@/services/ReadingProgressService'
+import { readSnapshotCoverDataUrl, useReaderSnapshotMetadata, type ReaderMetadataUpdater } from '@/composables/useReaderSnapshotMetadata'
 import ReaderTopToolbar from '@/components/reader/ReaderTopToolbar.vue'
 import ReaderBottomToolbar from '@/components/reader/ReaderBottomToolbar.vue'
 import VerticalScrollView from '@/components/reader/VerticalScrollView.vue'
@@ -159,6 +160,9 @@ const readerCapabilities = runtime.services.reader
 const isDesktopRuntime = runtime.platform !== 'android'
 
 const updateReaderCurrentPage = inject<(page: number) => void>('updateReaderCurrentPage', () => {})
+const resetReaderMetadata = useReaderSnapshotMetadata()
+let updateReaderMetadata: ReaderMetadataUpdater
+let albumCoverUrl = ''
 
 // ---- 路由参数 ----
 const albumId = computed(() => route.params.albumId as string)
@@ -195,6 +199,8 @@ let chapterStateKey = ''
 let chapterStateAlbumId = ''
 let imageReadyListenerHandle: ListenerHandle | null = null
 let imageFailedListenerHandle: ListenerHandle | null = null
+let coverReadyListenerHandle: ListenerHandle | null = null
+let coverPreloadSessionId = ''
 let imageReadyListenerSetupPromise: Promise<void> | null = null
 let imageReadyListenerSetupId = 0
 let volumeKeyListenerHandle: ListenerHandle | null = null
@@ -252,6 +258,8 @@ const switchChapter = (targetChapterId: string) => {
 
   settingsPanelVisible.value = false
   const query = { ...route.query }
+  query.title = chapters.value.find((chapter) => chapter.id === targetChapterId)!.title
+  query.coverUrl = albumCoverUrl
   delete query.page
   delete query.source
   delete query.total
@@ -1062,6 +1070,17 @@ const removeListenerSafely = (handle: ListenerHandle | null) => {
   void handle.remove().catch(() => {})
 }
 
+const clearCoverPreload = () => {
+  removeListenerSafely(coverReadyListenerHandle)
+  coverReadyListenerHandle = null
+  if (coverPreloadSessionId) {
+    void JmcomicService.cancelPreload(coverPreloadSessionId).catch((error) => {
+      console.warn('[ReaderPage] 取消封面预加载失败', error)
+    })
+    coverPreloadSessionId = ''
+  }
+}
+
 const setupImageReadyListener = async () => {
   if (imageReadyListenerHandle && imageFailedListenerHandle) return
   if (imageReadyListenerSetupPromise) return imageReadyListenerSetupPromise
@@ -1136,6 +1155,7 @@ const activateReaderRuntime = (): Promise<void> => {
 const deactivateReaderRuntime = () => {
   if (!readerRuntimeActive) return
   readerRuntimeActive = false
+  clearCoverPreload()
   cancelPreloadSessions(new Set(activePreloadSessionIds))
   readerRuntimeSessionId++
   retryBatchSequence++
@@ -1161,6 +1181,51 @@ const recordBrowseHistory = () => {
   const cId = chapterId.value
   if (!aId) return
   const cTitle = currentChapterMeta.value?.title || photoDetail?.title || chapterTitle.value
+  const updateMetadata = updateReaderMetadata
+  const firstImage = photoDetail?.images[0]
+  const existingCover = albumCoverUrl
+  const version = chapterLoadVersion
+
+  const saveCover = async (cover: string) => {
+    if (!readerRuntimeActive || !isCurrentChapterLoad(version, aId, cId)) return
+    if (cover) {
+      updateMetadata({ coverUrl: cover })
+    } else if (firstImage) {
+      // cached 和 imageReady 才表示图片可读；同一章只转换一次首图缩略图。
+      const sessionId = `reader-cover-${crypto.randomUUID()}`
+      let capturing = false
+      const captureCover = async () => {
+        if (capturing || !readerRuntimeActive || !isCurrentChapterLoad(version, aId, cId)) return
+        capturing = true
+        try {
+          const dataUrl = await readSnapshotCoverDataUrl(getImageUrl(cId, firstImage.sortOrder, 'thumb'))
+          if (dataUrl && readerRuntimeActive && isCurrentChapterLoad(version, aId, cId)) {
+            updateMetadata({ coverUrl: dataUrl })
+          }
+        } catch (error) {
+          console.warn('[ReaderPage] 读取快照封面失败', error)
+        } finally {
+          if (coverPreloadSessionId === sessionId) clearCoverPreload()
+        }
+      }
+      try {
+        const handle = await JmcomicService.addImageReadyListener(cId, (sortOrder, readySessionId) => {
+          if (sortOrder === firstImage.sortOrder && readySessionId === sessionId) void captureCover()
+        }, { type: 'thumb' })
+        if (!readerRuntimeActive || !isCurrentChapterLoad(version, aId, cId)) {
+          removeListenerSafely(handle)
+          return
+        }
+        coverReadyListenerHandle = handle
+        coverPreloadSessionId = sessionId
+        const result = await JmcomicService.preloadImages(cId, [firstImage], 'thumb', { sessionId })
+        if (result.cached.includes(firstImage.sortOrder)) await captureCover()
+      } catch (error) {
+        if (coverPreloadSessionId === sessionId) clearCoverPreload()
+        console.warn('[ReaderPage] 读取快照封面失败', error)
+      }
+    }
+  }
 
   JmcomicService.getAlbum(aId)
     .then((album) => {
@@ -1168,6 +1233,8 @@ const recordBrowseHistory = () => {
         chapters.value = sortChapters(album.photoMetas)
         if (photoDetail) ensureCurrentChapterMeta(photoDetail)
       }
+      if (isCurrentChapterLoad(version, aId, cId)) albumCoverUrl = existingCover || album.image
+      void saveCover(existingCover || album.image)
       HistoryService.recordBrowse({
         albumId: aId,
         albumTitle: album.title,
@@ -1178,6 +1245,7 @@ const recordBrowseHistory = () => {
       })
     })
     .catch(() => {
+      void saveCover(existingCover)
       HistoryService.recordBrowse({
         albumId: aId,
         albumTitle: (route.query.title as string) || cTitle || aId,
@@ -1192,6 +1260,7 @@ const recordBrowseHistory = () => {
 const applyPhotoBaseState = (pd: PhotoDetail) => {
   photoDetail = pd
   ensureCurrentChapterMeta(pd)
+  updateReaderMetadata({ title: pd.title || (route.query.title as string) })
 
   const total = pd.images.length
   const initialPage = ReadingProgressService.getInitialChapterPage(
@@ -1306,6 +1375,11 @@ const loadChapter = async () => {
 }
 
 const resetChapterState = () => {
+  clearCoverPreload()
+  updateReaderMetadata = resetReaderMetadata()
+  albumCoverUrl = (route.query.coverUrl as string) || ''
+  if (route.query.title) updateReaderMetadata({ title: route.query.title as string })
+  if (albumCoverUrl) updateReaderMetadata({ coverUrl: albumCoverUrl })
   autoPlay.stop()
   chapterLoadVersion++
   cancelPreloadSessions(new Set(activePreloadSessionIds))

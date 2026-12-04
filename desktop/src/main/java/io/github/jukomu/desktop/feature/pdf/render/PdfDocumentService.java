@@ -52,7 +52,7 @@ public final class PdfDocumentService {
             if (pages <= 0) throw ApiException.invalidRequest("PDF 没有可读取页面");
             LOGGER.info("pdf.open event=completed pdfKey={} pages={} elapsedMs={}",
                 pdfKey, pages, elapsed(startedNanos));
-            return new PdfInfoResponse(pages);
+            return new PdfInfoResponse(pages, file.getFileName().toString());
         } catch (IOException exception) {
             LOGGER.error("pdf.open event=failed pdfKey={} elapsedMs={} errorClass={}",
                 pdfKey, elapsed(startedNanos), exception.getClass().getSimpleName());

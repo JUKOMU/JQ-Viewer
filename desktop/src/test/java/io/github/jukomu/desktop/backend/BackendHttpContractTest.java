@@ -148,7 +148,7 @@ class BackendHttpContractTest {
         try (Backend backend = backend(new FakeClient(image)); HttpClient http = HttpClient.newHttpClient()) {
             backend.start();
             String base = "http://127.0.0.1:" + backend.port();
-            String route = base + "/remote-image?requestId=cover&timeoutMs=5000&url=";
+            String route = base + "/remote-image?requestId=cover&timeoutMs=3000&url=";
             String remote = "http://127.0.0.1:" + source.getAddress().getPort();
             for (String path : List.of("/cover?size=3x4", "/redirect")) {
                 HttpResponse<byte[]> response = http.send(HttpRequest.newBuilder(
@@ -175,10 +175,50 @@ class BackendHttpContractTest {
                 assertEquals(503, response.statusCode());
                 assertEquals("network", json(response).path("code").asText());
             }
-            HttpResponse<String> invalid = http.send(HttpRequest.newBuilder(
-                URI.create(route + URLEncoder.encode("file:///private.jpg", StandardCharsets.UTF_8)))
-                .GET().build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(400, invalid.statusCode());
+            for (String url : List.of("file:///private.jpg", "http://user:password@localhost/cover", "https://")) {
+                HttpResponse<String> invalid = http.send(HttpRequest.newBuilder(
+                    URI.create(route + URLEncoder.encode(url, StandardCharsets.UTF_8)))
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(400, invalid.statusCode());
+            }
+        } finally {
+            releaseBody.countDown();
+            source.stop(0);
+            sourceExecutor.shutdownNow();
+        }
+    }
+
+    @Test
+    void rejectsInvalidRemoteCoverHeadersWithoutWaitingForTheBody() throws Exception {
+        HttpServer source = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        ExecutorService sourceExecutor = Executors.newFixedThreadPool(2);
+        source.setExecutor(sourceExecutor);
+        CountDownLatch releaseBody = new CountDownLatch(1);
+        source.createContext("/cover", exchange -> {
+            boolean missing = "missing".equals(exchange.getRequestURI().getQuery());
+            exchange.getResponseHeaders().set("Content-Type", missing ? "image/jpeg" : "application/json");
+            exchange.sendResponseHeaders(missing ? 404 : 200, 100);
+            try (var output = exchange.getResponseBody()) {
+                output.write(1);
+                output.flush();
+                releaseBody.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        source.start();
+        try (Backend backend = backend(new FakeClient(webpBytes())); HttpClient http = HttpClient.newHttpClient()) {
+            backend.start();
+            String route = "http://127.0.0.1:" + backend.port()
+                + "/remote-image?requestId=invalid-body&timeoutMs=3000&url=";
+            for (String query : List.of("json", "missing")) {
+                String remote = "http://127.0.0.1:" + source.getAddress().getPort() + "/cover?" + query;
+                HttpResponse<String> response = http.send(HttpRequest.newBuilder(
+                    URI.create(route + URLEncoder.encode(remote, StandardCharsets.UTF_8)))
+                    .timeout(Duration.ofSeconds(2)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(503, response.statusCode());
+                assertEquals("network", json(response).path("code").asText());
+            }
         } finally {
             releaseBody.countDown();
             source.stop(0);

@@ -66,6 +66,7 @@ test('桌面远程封面通过同源接口读取，失败后按线路顺序重�
   expect(fetchCover.mock.calls.map(([url]) => new URL(url, 'http://localhost').searchParams.get('url')))
     .toEqual(['a', 'b', 'c'].map((host) => source.replace('img-a', 'img-' + host)))
   expect(fetchCover.mock.calls.every(([url]) => String(url).startsWith('/remote-image?'))).toBe(true)
+  expect(fetchCover.mock.calls.every(([url]) => new URL(url, 'http://localhost').searchParams.get('timeoutMs') === '3000')).toBe(true)
   expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 270, 360)
   expect(bitmap.close).toHaveBeenCalled()
 })
@@ -93,7 +94,7 @@ test('取消备用线路的请求后停止换线', async () => {
   expect(cancelBackendCover).toHaveBeenCalledWith(`/remote-image/cancel?requestId=${requestId}`, { method: 'POST' })
 })
 
-test('每条线路独立计时五秒，响应体挂起也会中止并换线', async () => {
+test('每条线路独立计时三秒，响应体挂起也会中止并换线', async () => {
   vi.useFakeTimers()
   candidates.mockResolvedValue({ hosts: ['img-b.test'] })
   fetchCover.mockImplementation(async (_url, { signal }) => ({
@@ -106,12 +107,12 @@ test('每条线路独立计时五秒，响应体挂起也会中止并换线', as
   const task = new AbortController()
   const result = expect(loadReaderSnapshotCover(source, false, task.signal))
     .rejects.toMatchObject({ name: 'TimeoutError' })
-  await vi.advanceTimersByTimeAsync(4_999)
+  await vi.advanceTimersByTimeAsync(2_999)
   expect(fetchCover).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(1)
   expect(fetchCover).toHaveBeenCalledTimes(2)
   expect(fetchCover.mock.calls[0][1].signal.aborted).toBe(true)
-  await vi.advanceTimersByTimeAsync(4_999)
+  await vi.advanceTimersByTimeAsync(2_999)
   expect(fetchCover.mock.calls[1][1].signal.aborted).toBe(false)
   await vi.advanceTimersByTimeAsync(1)
   await result
@@ -139,7 +140,7 @@ test('Android 后端拒绝非图片后换线，保存独立封面服务返回的
   expect(readNativeCover.mock.calls.map(([options]) => options)).toEqual(['a', 'b'].map((host) => ({
     requestId: expect.any(String),
     url: source.replace('img-a', 'img-' + host),
-    timeoutMs: 5_000,
+    timeoutMs: 3_000,
   })))
   expect(readNativeCover.mock.calls[0][0].requestId).not.toBe(readNativeCover.mock.calls[1][0].requestId)
   expect(fetchCover).not.toHaveBeenCalled()
@@ -180,16 +181,16 @@ test('Android 原生请求取消后立即结束，晚到的响应不再处理或
   expect(readNativeCover).toHaveBeenCalledOnce()
 })
 
-test('Android 原生请求超过单线路五秒时结束等待并换线', async () => {
+test('Android 原生请求超过单线路三秒时结束等待并换线', async () => {
   vi.useFakeTimers()
   resources = createAndroidResourceResolver(nativeClient)
   candidates.mockResolvedValue({ hosts: ['img-b.test'] })
   readNativeCover.mockImplementation(() => new Promise(() => {}))
   const result = expect(loadReaderSnapshotCover(source, false, new AbortController().signal))
     .rejects.toMatchObject({ name: 'TimeoutError' })
-  await vi.advanceTimersByTimeAsync(5_000)
+  await vi.advanceTimersByTimeAsync(3_000)
   expect(readNativeCover).toHaveBeenCalledTimes(2)
-  await vi.advanceTimersByTimeAsync(5_000)
+  await vi.advanceTimersByTimeAsync(3_000)
   await result
   expect(createImageBitmap).not.toHaveBeenCalled()
   expect(cancelNativeCover.mock.calls).toEqual(readNativeCover.mock.calls.map(([options]) => [{ requestId: options.requestId }]))

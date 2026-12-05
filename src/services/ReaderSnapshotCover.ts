@@ -1,7 +1,7 @@
 import { JmcomicService } from './JmcomicService'
 import { getRuntime } from '@/runtime/runtimeContext'
 
-const COVER_REQUEST_TIMEOUT_MS = 5_000
+const COVER_REQUEST_TIMEOUT_MS = 3_000
 
 async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted()

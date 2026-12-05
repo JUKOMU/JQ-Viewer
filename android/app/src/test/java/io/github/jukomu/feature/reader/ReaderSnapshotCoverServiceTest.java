@@ -9,6 +9,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -59,8 +60,39 @@ public class ReaderSnapshotCoverServiceTest {
     }
 
     @Test
+    public void rejectsInvalidUrlsBeforeStartingNetworkRequests() {
+        try (ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
+            for (String url : new String[] { "file:///cover.jpg", "http://user:password@localhost/cover", "https://" }) {
+                assertThrows(IllegalArgumentException.class, () -> service.read("invalid", url, 3000));
+            }
+        }
+    }
+
+    @Test
+    public void rejectsInvalidHeadersWithoutWaitingForTheResponseBody() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
+            for (String headers : new String[] {
+                "200 OK\r\nContent-Type: application/json", "404 Not Found\r\nContent-Type: image/jpeg"
+            }) {
+                CompletableFuture<ReaderSnapshotCoverService.Cover> result = service.read(
+                    "invalid-body", "http://localhost:" + server.getLocalPort() + "/cover", 3000);
+                try (Socket socket = server.accept()) {
+                    readHeaders(socket);
+                    socket.getOutputStream().write(("HTTP/1.1 " + headers
+                        + "\r\nContent-Length: 100\r\n\r\nx").getBytes(StandardCharsets.US_ASCII));
+                    socket.getOutputStream().flush();
+                    ExecutionException error = assertThrows(ExecutionException.class, () -> result.get(1, TimeUnit.SECONDS));
+                    assertEquals(headers.startsWith("200") ? "封面地址未返回图片" : "读取封面失败：HTTP 404",
+                        error.getCause().getMessage());
+                }
+            }
+        }
+    }
+
+    @Test
     public void cancellationClosesTheActiveConnection() throws Exception {
-        assertDisconnects(5000, service -> service.cancel("pending"));
+        assertDisconnects(3000, service -> service.cancel("pending"), true);
     }
 
     @Test
@@ -68,17 +100,17 @@ public class ReaderSnapshotCoverServiceTest {
         try (ServerSocket server = new ServerSocket(0, 2, InetAddress.getLoopbackAddress());
              ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
             String url = "http://localhost:" + server.getLocalPort() + "/cover";
-            CompletableFuture<ReaderSnapshotCoverService.Cover> previous = service.read("previous", url, 5000);
+            CompletableFuture<ReaderSnapshotCoverService.Cover> previous = service.read("previous", url, 3000);
             try (Socket oldSocket = server.accept()) {
                 readHeaders(oldSocket);
-                CompletableFuture<ReaderSnapshotCoverService.Cover> next = service.read("next", url, 5000);
+                CompletableFuture<ReaderSnapshotCoverService.Cover> next = service.read("next", url, 3000);
                 try (Socket newSocket = server.accept()) {
                     readHeaders(newSocket);
                     service.cancel("previous");
                     newSocket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
                         + "Content-Length: 5\r\nConnection: close\r\n\r\ncover").getBytes(StandardCharsets.US_ASCII));
                 }
-                assertThrows(ExecutionException.class, () -> previous.get(2, TimeUnit.SECONDS));
+                assertThrows(CancellationException.class, () -> previous.get(2, TimeUnit.SECONDS));
                 assertArrayEquals("cover".getBytes(StandardCharsets.US_ASCII), next.get(2, TimeUnit.SECONDS).bytes());
             }
         }
@@ -86,15 +118,15 @@ public class ReaderSnapshotCoverServiceTest {
 
     @Test
     public void timeoutClosesAResponseWithAnUnfinishedBody() throws Exception {
-        assertDisconnects(1000, service -> {});
+        assertDisconnects(1000, service -> {}, false);
     }
 
     @Test
     public void closeCancelsOutstandingNetworkTransfers() throws Exception {
-        assertDisconnects(5000, ReaderSnapshotCoverService::close);
+        assertDisconnects(3000, ReaderSnapshotCoverService::close, true);
     }
 
-    private void assertDisconnects(int timeoutMs, Consumer<ReaderSnapshotCoverService> stop) throws Exception {
+    private void assertDisconnects(int timeoutMs, Consumer<ReaderSnapshotCoverService> stop, boolean cancelled) throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
              ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
@@ -114,7 +146,11 @@ public class ReaderSnapshotCoverServiceTest {
                 "pending", "http://localhost:" + server.getLocalPort() + "/cover", timeoutMs);
             assertTrue(headersSent.await(2, TimeUnit.SECONDS));
             stop.accept(service);
-            assertThrows(ExecutionException.class, () -> result.get(2, TimeUnit.SECONDS));
+            if (cancelled) {
+                assertThrows(CancellationException.class, () -> result.get(2, TimeUnit.SECONDS));
+            } else {
+                assertThrows(ExecutionException.class, () -> result.get(2, TimeUnit.SECONDS));
+            }
             assertEquals(-1, disconnected.get(2, TimeUnit.SECONDS).intValue());
         } finally {
             executor.shutdownNow();

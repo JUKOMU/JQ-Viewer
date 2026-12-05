@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit;
 /** 为阅读快照取得远程封面字节；缩略图生成和持久化由前端负责。 */
 public final class ReaderSnapshotCoverService implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReaderSnapshotCoverService.class);
-    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
 
     public record Cover(byte[] bytes, String mimeType) {
     }
@@ -44,16 +44,14 @@ public final class ReaderSnapshotCoverService implements AutoCloseable {
         }
         if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
             || uri.getHost() == null || uri.getUserInfo() != null) {
-            throw ApiException.invalidRequest("图片地址必须是 HTTP 或 HTTPS URL");
+            throw ApiException.invalidRequest("图片地址必须是 HTTP 或 HTTPS URL，且不能包含用户名或密码");
         }
         HttpRequest request = HttpRequest.newBuilder(uri)
             .timeout(Duration.ofMillis(timeoutMs))
             .header("user-agent", JmConstants.DEFAULT_API_HEADERS.get("user-agent"))
             .GET().build();
-        CompletableFuture<HttpResponse<byte[]>> pendingResponse = http.sendAsync(
-            request, HttpResponse.BodyHandlers.ofByteArray());
-        requests.put(requestId, pendingResponse);
-        CompletableFuture<Cover> result = pendingResponse.thenApply(response -> {
+        // 响应头不符合图片要求时立即终止，不等待或下载无效响应体。
+        CompletableFuture<HttpResponse<byte[]>> pendingResponse = http.sendAsync(request, response -> {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw ApiException.network("读取封面失败：HTTP " + response.statusCode());
             }
@@ -61,8 +59,11 @@ public final class ReaderSnapshotCoverService implements AutoCloseable {
             if (!contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
                 throw ApiException.network("封面地址未返回图片");
             }
-            return new Cover(response.body(), contentType);
+            return HttpResponse.BodySubscribers.ofByteArray();
         });
+        requests.put(requestId, pendingResponse);
+        CompletableFuture<Cover> result = pendingResponse.thenApply(response -> new Cover(
+            response.body(), response.headers().firstValue("content-type").orElseThrow()));
         // 时限覆盖响应体，单独的结果 future 超时时仍能取消底层 HTTP future。
         return result.orTimeout(timeoutMs, TimeUnit.MILLISECONDS).handle((cover, error) -> {
             requests.remove(requestId, pendingResponse);

@@ -44,6 +44,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -323,6 +324,10 @@ public class JqViewerPlugin extends Plugin {
         try {
             readerSnapshotCovers.read(call.getString("requestId"), call.getString("url"),
                 call.getInt("timeoutMs", 0)).whenComplete((cover, error) -> {
+                    if (error instanceof CancellationException) {
+                        call.reject("读取封面已取消", "cancelled");
+                        return;
+                    }
                     if (error != null) {
                         call.reject("读取快照封面失败：" + error.getMessage(), "network");
                         return;

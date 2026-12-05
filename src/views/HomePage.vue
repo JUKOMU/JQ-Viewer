@@ -207,6 +207,15 @@ const reDisplay = async () => {
   to { transform: translateX(0); }
 }
 
+@media (min-width: 768px) {
+  .home-title-stage {
+    /* 为宽屏卡片的滑入和阴影留出空间。 */
+    max-width: 640px;
+    padding: 80px 0;
+    margin: -80px auto -40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .home-title-track.resume-visible,
   .home-title-track.resume-closing {

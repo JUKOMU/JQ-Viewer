@@ -1,5 +1,5 @@
 <template>
-  <div class="resume-card">
+  <div class="resume-card" :class="{ 'has-cover': coverSrc }">
     <button
       type="button"
       class="resume-main"
@@ -73,12 +73,19 @@ const onCoverError = () => {
   align-items: center;
   gap: 4px;
   width: 100%;
+  height: 88px;
   max-width: 480px;
   box-sizing: border-box;
   padding: 10px;
   border-radius: 18px;
-  background: var(--ion-background-color, #fff);
+  background: #fffaf6;
   box-shadow: 5px 12px 28px rgb(76 42 24 / 0.2);
+}
+
+/* 有封面时贴齐卡片的左、上、下边缘，右侧保留关闭按钮的留白。 */
+.resume-card.has-cover {
+  padding-block: 0;
+  padding-left: 0;
 }
 
 .resume-main,
@@ -95,17 +102,19 @@ const onCoverError = () => {
 .resume-main {
   flex: 1;
   min-width: 0;
-  min-height: 56px;
+  height: 100%;
   gap: 12px;
+  border-radius: inherit;
   text-align: left;
 }
 
 .resume-cover {
-  width: 40px;
-  height: 56px;
+  height: 100%;
+  width: auto;
+  aspect-ratio: 3 / 4;
   flex-shrink: 0;
   object-fit: cover;
-  border-radius: 7px;
+  border-radius: inherit;
 }
 
 .resume-details {
@@ -117,11 +126,14 @@ const onCoverError = () => {
 }
 
 .resume-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
   color: var(--ion-text-color, #3a261d);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.3;
 }
@@ -179,13 +191,14 @@ const onCoverError = () => {
 
 @media (min-width: 768px) {
   .resume-card {
+    max-width: 560px;
+    height: 116px;
     padding: 12px;
     border-radius: 20px;
   }
 
-  .resume-cover {
-    width: 44px;
-    height: 60px;
+  .resume-main {
+    gap: 16px;
   }
 
   .resume-title {
@@ -207,6 +220,15 @@ const onCoverError = () => {
     border-radius: 12px;
     background: #fff0e3;
     font-size: 14px;
+  }
+
+  .resume-close {
+    align-self: flex-start;
+    transform: translate(8px, -8px);
+  }
+
+  .has-cover .resume-close {
+    margin-top: 12px;
   }
 }
 </style>

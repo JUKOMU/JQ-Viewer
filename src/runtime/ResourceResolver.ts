@@ -12,6 +12,11 @@ export interface ResourceResolver {
 
   cbzPageUrl(input: { file: FileRef; page: number }): string
 
+  /** 原生读取远程图片，供需要取得图片字节而非仅展示 URL 的场景使用。 */
+  readRemoteImage: Capability<{
+    getBlob(url: string, options: { signal: AbortSignal; timeoutMs: number }): Promise<Blob>
+  }>
+
   /** PDF 逐页渲染。返回受控资源 URL，页面不接触平台传输或二进制编码细节。 */
   renderPdfPage: Capability<{
     getUrl(input: { file: FileRef; page: number; targetWidth: number }): Promise<string>

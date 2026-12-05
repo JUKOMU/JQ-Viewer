@@ -32,7 +32,9 @@ class PdfDocumentServiceTest {
         PdfDocumentService service = new PdfDocumentService(cache);
         String fileRef = FileReferences.fileRef(pdf);
 
-        assertEquals(2, service.getInfo(fileRef).pageCount());
+        var info = service.getInfo(fileRef);
+        assertEquals(2, info.pageCount());
+        assertEquals("sample.pdf", info.fileName());
         String first = service.renderPage(fileRef, 1, 10_000).resourceUrl();
         String second = service.renderPage(fileRef, 1, 10_000).resourceUrl();
         String resourceId = first.substring("/pdf-page/".length(), first.length() - 4);

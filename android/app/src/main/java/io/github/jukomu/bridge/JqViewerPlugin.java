@@ -7,6 +7,7 @@ import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.util.Base64;
 import androidx.core.app.ActivityCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -28,6 +29,7 @@ import io.github.jukomu.feature.history.data.HistoryStore;
 import io.github.jukomu.feature.localfile.data.LocalFileStore;
 import io.github.jukomu.feature.pdf.render.PdfPageCache;
 import io.github.jukomu.feature.preload.PreloadService;
+import io.github.jukomu.feature.reader.ReaderSnapshotCoverService;
 import io.github.jukomu.feature.settings.SettingsService;
 import io.github.jukomu.feature.settings.relocation.DownloadRelocationService;
 import io.github.jukomu.feature.update.UpdateService;
@@ -42,6 +44,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -74,6 +77,7 @@ public class JqViewerPlugin extends Plugin {
     private FeatureEventAdapter featureEventAdapter;
     private HistoryPluginHandler historyHandler;
     private ReaderPluginHandler readerHandler;
+    private final ReaderSnapshotCoverService readerSnapshotCovers = new ReaderSnapshotCoverService();
     private SettingsPluginHandler settingsHandler;
     private SystemPluginHandler systemHandler;
     private LocalFilePluginHandler localFileHandler;
@@ -275,6 +279,7 @@ public class JqViewerPlugin extends Plugin {
     protected void handleOnDestroy() {
         long startedAt = System.nanoTime();
         LOGGER.info("jq_viewer_plugin event=destroy phase=start");
+        readerSnapshotCovers.close();
         if (readerHandler != null) {
             readerHandler.destroy();
         }
@@ -312,6 +317,40 @@ public class JqViewerPlugin extends Plugin {
 
     static int pdfFolderGrantFlags(boolean canGrantUri) {
         return LocalFilePluginHandler.pdfFolderGrantFlags(canGrantUri);
+    }
+
+    @PluginMethod
+    public void readReaderSnapshotCover(PluginCall call) {
+        try {
+            readerSnapshotCovers.read(call.getString("requestId"), call.getString("url"),
+                call.getInt("timeoutMs", 0)).whenComplete((cover, error) -> {
+                    if (error instanceof CancellationException) {
+                        call.reject("读取封面已取消", "cancelled");
+                        return;
+                    }
+                    if (error != null) {
+                        call.reject("读取快照封面失败：" + error.getMessage(), "network");
+                        return;
+                    }
+                    JSObject result = new JSObject();
+                    result.put("data", Base64.encodeToString(cover.bytes(), Base64.NO_WRAP));
+                    result.put("mimeType", cover.mimeType());
+                    call.resolve(result);
+                });
+        } catch (IllegalArgumentException error) {
+            call.reject(error.getMessage(), "invalid-request", error);
+        }
+    }
+
+    @PluginMethod
+    public void cancelReaderSnapshotCover(PluginCall call) {
+        String requestId = call.getString("requestId");
+        if (requestId == null || requestId.isEmpty()) {
+            call.reject("缺少封面请求标识", "invalid-request");
+            return;
+        }
+        readerSnapshotCovers.cancel(requestId);
+        call.resolve();
     }
 
     @PluginMethod

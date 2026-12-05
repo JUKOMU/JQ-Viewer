@@ -64,7 +64,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'PreviewAllPage' })
 
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { ScrollCustomEvent } from '@ionic/vue'
 import {
@@ -105,7 +105,7 @@ const router = useRouter()
 
 const albumId = computed(() => route.params.albumId as string)
 const chapterId = computed(() => route.params.chapterId as string)
-const chapterTitle = computed(() => (route.query.title as string) || chapterId.value)
+const chapterTitle = computed(() => (route.query.title as string) || photoDetail.value?.title || chapterId.value)
 const initialTotal = Number(route.query.total as string) || 0
 const source = computed(() => (route.query.source as string) || 'network')
 const isPdfSource = computed(() => source.value === 'pdf')
@@ -122,7 +122,7 @@ const skeletonCount = computed(() =>
   Math.min(totalCount.value || initialTotal || PREVIEW_BATCH, PREVIEW_BATCH),
 )
 
-let photoDetail: PhotoDetail | null = null
+const photoDetail = shallowRef<PhotoDetail | null>(null)
 let pdfDoc: pdfjsLib.PDFDocumentProxy | null = null
 let imageReadyListenerHandle: ListenerHandle | null = null
 let disposed = false
@@ -218,15 +218,15 @@ const preloadImageBatch = async (
     }
     return
   }
-  if (!photoDetail) return
+  if (!photoDetail.value) return
   if (isDownloadSource.value) {
-    for (const image of photoDetail.images.slice(start, end)) {
-      setImageSlot(image.sortOrder, getImageUrl(photoDetail.id, image.sortOrder, 'thumb'))
+    for (const image of photoDetail.value.images.slice(start, end)) {
+      setImageSlot(image.sortOrder, getImageUrl(photoDetail.value.id, image.sortOrder, 'thumb'))
     }
     return
   }
 
-  const batch = photoDetail.images.slice(start, end)
+  const batch = photoDetail.value.images.slice(start, end)
   const result: PreloadResult = await JmcomicService.preloadImages(chapterId.value, batch, 'thumb')
   if (disposed) return
   for (const so of result.cached) {
@@ -255,11 +255,11 @@ onMounted(async () => {
       const info = await JmcomicService.getCbzInfo(localFileRef.value)
       totalCount.value = chapterPageCount.value || info.pageCount
     } else if (isDownloadSource.value) {
-      photoDetail = await JmcomicService.getDownloadedPhoto(albumId.value, chapterId.value)
-      totalCount.value = photoDetail.images.length
+      photoDetail.value = await JmcomicService.getDownloadedPhoto(albumId.value, chapterId.value)
+      totalCount.value = photoDetail.value.images.length
     } else {
-      photoDetail = await JmcomicService.getPhoto(chapterId.value)
-      totalCount.value = photoDetail.images.length
+      photoDetail.value = await JmcomicService.getPhoto(chapterId.value)
+      totalCount.value = photoDetail.value.images.length
     }
   } catch {
     if (disposed) return
@@ -365,6 +365,7 @@ const openReader = (page: number) => {
       page: String(page),
       title: chapterTitle.value,
       total: String(totalCount.value),
+      coverUrl: (route.query.coverUrl as string) || '',
       ...(isDownloadSource.value ? { source: 'download' } : {}),
     },
   })

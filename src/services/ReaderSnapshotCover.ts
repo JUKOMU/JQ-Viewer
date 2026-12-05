@@ -1,0 +1,95 @@
+import { JmcomicService } from './JmcomicService'
+import { getRuntime } from '@/runtime/runtimeContext'
+
+const COVER_REQUEST_TIMEOUT_MS = 3_000
+
+async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted()
+  // 单条线路的时限覆盖响应体下载；任务取消则中止当前线路和后续重试。
+  const request = new AbortController()
+  const cancel = () => request.abort(signal.reason)
+  signal.addEventListener('abort', cancel, { once: true })
+  const timeout = setTimeout(() => {
+    request.abort(new DOMException('读取封面超时', 'TimeoutError'))
+  }, COVER_REQUEST_TIMEOUT_MS)
+  let blob: Blob
+  try {
+    const source = new URL(url, window.location.href)
+    const remoteImage = getRuntime().resources.readRemoteImage
+    const isRemote = /^https?:$/.test(source.protocol) &&
+      source.origin !== window.location.origin && source.hostname !== 'jqviewer.local'
+    if (isRemote && remoteImage.available) {
+      // 远程图片可能允许 img 展示却禁止跨域 fetch，交给原生 HTTP 取得字节。
+      blob = await remoteImage.api.getBlob(url, {
+        signal: request.signal,
+        timeoutMs: COVER_REQUEST_TIMEOUT_MS,
+      })
+    } else {
+      const response = await fetch(url, { signal: request.signal })
+      if (!response.ok) throw new Error(`读取封面失败：${response.status}`)
+      blob = await response.blob()
+    }
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', cancel)
+  }
+  signal.throwIfAborted()
+  if (isThumbnail) {
+    // 漫画首图和 PDF 页面在阅读器中已生成缩略图，直接保留原编码。
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      const abort = () => reader.abort()
+      signal.addEventListener('abort', abort, { once: true })
+      reader.onloadend = () => {
+        signal.removeEventListener('abort', abort)
+        if (signal.aborted || reader.error) reject(signal.reason || reader.error)
+        else resolve(reader.result as string)
+      }
+      reader.readAsDataURL(blob)
+    })
+  }
+
+  const bitmap = await createImageBitmap(blob)
+  try {
+    signal.throwIfAborted()
+    const scale = Math.min(1, 360 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.82)
+  } finally {
+    bitmap.close()
+  }
+}
+
+/** 先读原地址；远程封面失败时，只为本次请求依次尝试其他图片线路。 */
+export async function loadReaderSnapshotCover(url: string, isThumbnail: boolean, signal: AbortSignal): Promise<string> {
+  try {
+    return await readCover(url, isThumbnail, signal)
+  } catch (error) {
+    signal.throwIfAborted()
+    const source = new URL(url, window.location.href)
+    if (isThumbnail || source.origin === window.location.origin || source.hostname === 'jqviewer.local') throw error
+    const { hosts } = await JmcomicService.getImageRouteCandidates()
+    const tried = new Set([source.host])
+    let lastError = error
+    for (const host of hosts) {
+      signal.throwIfAborted()
+      const candidate = new URL(host.includes('://') ? host : `https://${host}`)
+      if (tried.has(candidate.host)) continue
+      tried.add(candidate.host)
+      candidate.pathname = source.pathname
+      candidate.search = source.search
+      try {
+        return await readCover(candidate.href, false, signal)
+      } catch (retryError) {
+        lastError = retryError
+      }
+    }
+    throw lastError
+  }
+}

@@ -13,7 +13,7 @@
           <router-view v-slot="{ Component }">
             <transition :name="transitionName" mode="out-in" @after-enter="onAfterEnter">
               <keep-alive :include="keepAliveNames" :exclude="keepAliveExclude">
-                <component :is="Component" />
+                <component :is="Component" :key="localReaderKey" />
               </keep-alive>
             </transition>
           </router-view>
@@ -29,7 +29,7 @@ defineOptions({ name: 'App' })
 
 import { IonApp } from '@ionic/vue'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, readonly, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MainMenu from '@/components/menu/MainMenu.vue'
 import { useSideMenuState } from '@/composables/useSideMenuState'
@@ -46,6 +46,13 @@ import RouteSwitchButton from '@/components/common/RouteSwitchButton.vue'
 import { useApiRoute } from '@/composables/useApiRoute'
 import { truncateDesktopRouteStack, updateDesktopRouteStack } from '@/utils/desktopRouteTrail'
 import { normalizeRuntimeError } from '@/runtime/errors'
+import { useReaderSnapshotCover } from '@/composables/useReaderSnapshotCover'
+import { readerResumeKey, type ReaderRouteSnapshot } from '@/composables/readerResume'
+import {
+  createReaderMetadataUpdaterKey,
+  readerMetadataObjectKey,
+  type ReaderMetadataPatch,
+} from '@/composables/useReaderSnapshotMetadata'
 
 useDesktopBackButton()
 
@@ -54,6 +61,13 @@ const { isMenuNavigation, isWideMenu } = useSideMenuState()
 const route = useRoute()
 const router = useRouter()
 const apiRoute = useApiRoute()
+
+// 同格式文件或章节范围切换时重建阅读器，重新取得对应文件和快照信息。
+const localReaderKey = computed(() =>
+  route.path === '/pdf-reader' || route.path === '/cbz-reader'
+    ? readerMetadataObjectKey(route)
+    : undefined,
+)
 
 const routeStack = ref<string[]>([])
 const isBack = ref(false)
@@ -65,14 +79,13 @@ let pendingTrailTargetIndex: number | null = null
 const READER_ROUTE_RESTORE_KEY = 'jq_reader_route_restore'
 const READER_ROUTE_RESTORE_TTL_MS = 2 * 60 * 1000
 
-type ReaderRouteSnapshot = {
-  fullPath: string
-  fromPath: string
-  currentPage: number
-  savedAt: number
-}
+const pendingReaderResume = ref<ReaderRouteSnapshot | null>(null)
 
 let pendingReaderFromPath = ''
+let pendingReaderMetadata: {
+  route: typeof router.currentRoute.value
+  metadata: ReaderMetadataPatch
+} | null = null
 
 const isReaderRoutePath = (path: string) =>
   path === '/pdf-reader' || path === '/cbz-reader' || /^\/album\/[^/]+\/read\/[^/]+$/.test(path)
@@ -100,7 +113,9 @@ const navigateFromDesktopRouteTrail = (payload: { path: string; trailIndex: numb
 }
 
 const clearReaderRoute = () => {
+  snapshotCover.cancel()
   localStorage.removeItem(READER_ROUTE_RESTORE_KEY)
+  pendingReaderMetadata = null
 }
 
 const readReaderSnapshotRaw = (): Partial<ReaderRouteSnapshot> | null => {
@@ -126,15 +141,40 @@ const readReaderSnapshot = (): ReaderRouteSnapshot | null => {
   return snapshot as ReaderRouteSnapshot
 }
 
-const saveReaderRoute = (fullPath: string, fromPath?: string, currentPage?: number) => {
+const snapshotCover = useReaderSnapshotCover((objectKey, coverUrl, coverDataUrl) => {
+  const active = router.currentRoute.value
+  if (readerMetadataObjectKey(active) !== objectKey) return
+  const snapshot = readReaderSnapshotRaw()
+  if (snapshot?.fullPath !== active.fullPath || snapshot.coverUrl !== coverUrl) return
+  localStorage.setItem(READER_ROUTE_RESTORE_KEY, JSON.stringify({ ...snapshot, coverDataUrl }))
+})
+
+const saveReaderRoute = (fullPath: string, fromPath?: string) => {
   const existing = readReaderSnapshotRaw()
+  const target = router.resolve(fullPath)
+  const objectKey = readerMetadataObjectKey(target)
+  const previous = existing?.fullPath ? router.resolve(existing.fullPath) : null
+  const sameReader = previous && readerMetadataObjectKey(previous) === objectKey
+  const metadata = pendingReaderMetadata?.route === router.currentRoute.value
+    ? pendingReaderMetadata.metadata
+    : undefined
+  const sameRouteCover = sameReader && previous.query.coverUrl === target.query.coverUrl
+  const coverUrl = metadata?.coverUrl || (sameRouteCover && existing?.coverUrl) ||
+    (target.query.coverUrl as string) || undefined
   const snapshot: ReaderRouteSnapshot = {
     fullPath,
     fromPath: fromPath ?? existing?.fromPath ?? '',
-    currentPage: currentPage ?? existing?.currentPage ?? 0,
+    currentPage: existing?.currentPage ?? 0,
     savedAt: Date.now(),
+    title: metadata?.title || (sameReader && existing?.title) || (target.query.title as string) || undefined,
+    coverUrl,
+    coverDataUrl: sameReader && existing?.coverUrl === coverUrl ? existing?.coverDataUrl : undefined,
   }
   localStorage.setItem(READER_ROUTE_RESTORE_KEY, JSON.stringify(snapshot))
+  const thumbnailUrl = pendingReaderMetadata && readerMetadataObjectKey(pendingReaderMetadata.route) === objectKey
+    ? pendingReaderMetadata.metadata.thumbnailUrl
+    : undefined
+  snapshotCover.sync(objectKey, coverUrl, thumbnailUrl, snapshot.coverDataUrl)
 }
 
 const refreshReaderSavedAt = () => {
@@ -162,6 +202,28 @@ const buildReaderPathWithPage = (fullPath: string, currentPage: number): string 
   return `${path}?${params.toString()}`
 }
 
+provide(readerResumeKey, {
+  snapshot: readonly(pendingReaderResume),
+  dismiss: () => { pendingReaderResume.value = null },
+  resume: async () => {
+    const snapshot = pendingReaderResume.value!
+    const targetPath = buildReaderPathWithPage(snapshot.fullPath, snapshot.currentPage)
+    try {
+      if (snapshot.fromPath) await router.replace(snapshot.fromPath)
+      // 来源页导航会清理快照，进入阅读器前还原，让既有写入保留页码和封面。
+      localStorage.setItem(READER_ROUTE_RESTORE_KEY, JSON.stringify(snapshot))
+      const failure = snapshot.fromPath
+        ? await router.push(targetPath)
+        : await router.replace(targetPath)
+      if (failure) clearReaderRoute()
+    } catch (error) {
+      clearReaderRoute()
+      showToast(`继续阅读失败：${normalizeRuntimeError(error, '无法打开阅读内容').message}`, 'danger')
+      await router.replace('/home')
+    }
+  },
+})
+
 const updateReaderCurrentPage = (page: number) => {
   try {
     const raw = localStorage.getItem(READER_ROUTE_RESTORE_KEY)
@@ -177,6 +239,25 @@ const updateReaderCurrentPage = (page: number) => {
 
 provide('updateReaderCurrentPage', updateReaderCurrentPage)
 
+provide(createReaderMetadataUpdaterKey, () => {
+  const readerRoute = router.currentRoute.value
+  return (metadata) => {
+    // 路由对象随导航更换，退出后再次进入同一章节也会使旧请求失效。
+    if (router.currentRoute.value !== readerRoute) return false
+    pendingReaderMetadata = {
+      route: readerRoute,
+      metadata: {
+        ...(pendingReaderMetadata?.route === readerRoute ? pendingReaderMetadata.metadata : {}),
+        ...metadata,
+      },
+    }
+    // 冷启动先暂存，待对应快照创建时一并写入。
+    if (initialReaderRestorePending) return true
+    saveReaderRoute(readerRoute.fullPath)
+    return true
+  }
+})
+
 const removeHistoryListener = router.options.history.listen((_to, _from, info) => {
   pendingHistoryNavigation =
     info.direction === 'back' || info.direction === 'forward' ? info.direction : null
@@ -186,6 +267,7 @@ const syncReaderRouteSnapshot = (path: string, fullPath: string) => {
   if (isReaderRoutePath(path)) {
     saveReaderRoute(fullPath, pendingReaderFromPath || undefined)
     pendingReaderFromPath = ''
+    pendingReaderResume.value = null
     return
   }
   clearReaderRoute()
@@ -231,8 +313,8 @@ router.beforeEach((to, from) => {
   }
 })
 
-router.afterEach((to) => {
-  if (initialReaderRestorePending) return
+router.afterEach((to, _from, failure) => {
+  if (initialReaderRestorePending || failure) return
   syncReaderRouteSnapshot(to.path, to.fullPath)
 })
 
@@ -328,21 +410,8 @@ onMounted(async () => {
 
   const launchRouteHandled = launchRouteNavigationVersion > launchRouteVersion
   if (!launchRouteHandled && (route.path === '/' || route.path === '/home')) {
-    const snapshot = readReaderSnapshot()
-    if (snapshot) {
-      const targetPath = buildReaderPathWithPage(snapshot.fullPath, snapshot.currentPage)
-      try {
-        if (snapshot.fromPath) {
-          await router.replace(snapshot.fromPath)
-          await router.push(targetPath)
-        } else {
-          await router.replace(targetPath)
-        }
-      } catch {
-        clearReaderRoute()
-        await router.replace('/home')
-      }
-    }
+    // 先交给首页，再由下面的路由同步清理旧快照；提示不随心跳续期。
+    pendingReaderResume.value = readReaderSnapshot()
   }
   initialReaderRestorePending = false
   syncReaderRouteSnapshot(route.path, route.fullPath)
@@ -569,6 +638,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  snapshotCover.cancel()
   removeHistoryListener()
   clientStateObservationGeneration++
   if (clientStatePollTimer) clearTimeout(clientStatePollTimer)

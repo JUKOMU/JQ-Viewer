@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
     getDownloadedPhoto: vi.fn(),
     setApiRoutePreference: vi.fn(),
     setImageRoutePreference: vi.fn(),
+    readReaderSnapshotCover: vi.fn(),
+    cancelReaderSnapshotCover: vi.fn(),
   },
   registerPlugin: vi.fn(),
 }))
@@ -66,5 +68,14 @@ describe('JmcomicNativeClient', () => {
     expect(mocks.online.applyApiRoute).toHaveBeenCalledWith(route)
     expect(mocks.local.setApiRoutePreference).toHaveBeenCalledWith(route)
     expect(mocks.local.setImageRoutePreference).toHaveBeenCalledWith(imageRoute)
+  })
+
+  test('封面读取与取消使用同一个本地插件', async () => {
+    const { jmcomicNativeClient } = await import('@/services/jmcomic/JmcomicNativeClient')
+    const options = { requestId: 'cover-1', url: 'https://example.com/cover.jpg', timeoutMs: 5000 }
+    await jmcomicNativeClient.readReaderSnapshotCover(options)
+    await jmcomicNativeClient.cancelReaderSnapshotCover({ requestId: options.requestId })
+    expect(mocks.local.readReaderSnapshotCover).toHaveBeenCalledWith(options)
+    expect(mocks.local.cancelReaderSnapshotCover).toHaveBeenCalledWith({ requestId: 'cover-1' })
   })
 })

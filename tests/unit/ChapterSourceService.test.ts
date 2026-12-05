@@ -192,6 +192,23 @@ describe('ChapterSourceService', () => {
     })
   })
 
+  test('在线入口携带作品封面，下载入口可从任务补封面', () => {
+    const metadata = {
+      albumId: 'album-1', albumTitle: '作品', chapterId: 'chapter-1',
+      chapterTitle: '章节一', authors: '', coverUrl: 'https://example.com/cover.jpg',
+    }
+    expect(ChapterSourceService.readerLocation({ kind: 'network' }, metadata)).toMatchObject({
+      query: { title: '章节一', coverUrl: metadata.coverUrl },
+    })
+    expect(ChapterSourceService.readerLocation({ kind: 'download', task: {
+      taskId: 'task', albumId: 'album-1', chapterId: 'chapter-1', albumTitle: '作品',
+      chapterTitle: '章节一', coverUrl: metadata.coverUrl, totalPages: 5, downloadedPages: 5,
+      status: 'completed', createdAt: 1,
+    } }, { ...metadata, coverUrl: '' })).toMatchObject({
+      query: { title: '章节一', coverUrl: metadata.coverUrl, source: 'download' },
+    })
+  })
+
   test.each([false, true])('指定 PDF 时不混用 CBZ 或残缺分卷，PDF 缺卷：%s', async (missing) => {
     const pdfA = file(20, 'pdf', 20)
     const pdfB = file(21, 'pdf', 21)

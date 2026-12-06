@@ -105,6 +105,7 @@ vi.mock('@/composables/useTimedReveal', () => ({
 }))
 
 import NetworkStatusPage from '@/views/NetworkStatusPage.vue'
+import { manualOffline } from '@/runtime/onlineCapability'
 import RouteSwitchButton from '@/components/common/RouteSwitchButton.vue'
 import { disposeNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 
@@ -164,6 +165,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  manualOffline.value = false
   await disposeNetworkProbeStore()
 })
 
@@ -226,7 +228,7 @@ describe('在线客户端初始化后的线路状态恢复', () => {
     wrapper.unmount()
   })
 
-  test('客户端离线时两类线路都提示不可用并禁用测速', async () => {
+  test('API 客户端不可用时仍能单测和批量测量图片线路', async () => {
     mocks.getClientState.mockResolvedValue({
       state: 'unavailable',
       reason: 'no_network',
@@ -236,10 +238,17 @@ describe('在线客户端初始化后的线路状态恢复', () => {
     const wrapper = mount(NetworkStatusPage)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('当前网络不可用，离线功能仍可使用')
     expect(wrapper.find('button[aria-label="测量线路延迟"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('button[aria-label="测量图片线路"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.find('.domain-card.image-route-card').text()).toContain('暂不可测速')
+    expect(wrapper.get('.image-route-card .latency').text()).toBe('未测速')
+    await wrapper.get('button[aria-label="测速 fast.example"]').trigger('click')
+    await flushPromises()
+    expect(mocks.measureImageHost).toHaveBeenCalledWith('fast.example')
+    expect(wrapper.get('.image-route-card .latency').text()).toBe('9.8 KB/s')
+
+    await wrapper.get('button[aria-label="测量图片线路"]').trigger('click')
+    await flushPromises()
+    expect(mocks.measureImageHosts).toHaveBeenCalledOnce()
+    expect(mocks.applyImageRoute).toHaveBeenCalledWith({ mode: 'auto', host: 'fast.example' })
     wrapper.unmount()
   })
 
@@ -311,7 +320,8 @@ describe('线路弹窗测速能力', () => {
     wrapper.unmount()
   })
 
-  test('图片线路支持批量和单项测速并显示吞吐量', async () => {
+  test('弹窗在 API 探活尚未返回时即可测量全部或单条图片线路', async () => {
+    mocks.reprobeDomains.mockReturnValueOnce(new Promise(() => {}))
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fast.example'] })
     mocks.getAllSettings.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fast.example' })
     const wrapper = mount(RouteSwitchButton)
@@ -359,6 +369,24 @@ describe('线路弹窗测速能力', () => {
 })
 
 describe('图片线路手动模式', () => {
+  test.each(['', 'expired.example', 'fixed.example'])('离线自动优选按已选 Host 决定能否切换：%s', async (host) => {
+    manualOffline.value = true
+    mocks.getAllSettings.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: host })
+    mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fixed.example'] })
+    const wrapper = mount(NetworkStatusPage)
+    await flushPromises()
+    const button = wrapper.get('.image-route-card .route-mode-row')
+    if (host === 'fixed.example') {
+      expect(button.attributes('disabled')).toBeUndefined()
+      await button.trigger('click')
+      expect(mocks.applyImageRoute).toHaveBeenCalledWith({ mode: 'auto', host })
+    } else {
+      expect(button.attributes('disabled')).toBeDefined()
+    }
+    expect(mocks.measureImageHosts).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   test('点击选择文字会应用对应的图片 Host', async () => {
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fixed.example', 'fast.example'] })
     const wrapper = mount(NetworkStatusPage)

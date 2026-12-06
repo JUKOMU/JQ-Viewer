@@ -171,7 +171,7 @@ public final class SystemPluginHandler {
      * 返回最近一次图片线路测速状态。
      */
     public void getImageRouteStatus(Context context) {
-        respond(context, "getImageRouteStatus", ImageHostOptimizer.status());
+        respond(context, "getImageRouteStatus", ImageHostOptimizer.INSTANCE.status());
     }
 
     /**
@@ -179,24 +179,20 @@ public final class SystemPluginHandler {
      */
     public void measureImageHosts(Context context) {
         imageRouteRequests.runLongOperation(context, () -> {
-            var client = clientSession.requireClient();
-            if (!(client instanceof io.github.jukomu.jmcomic.core.client.impl.JmApiClient apiClient)) {
-                throw ApiException.unavailable("当前 JMComic 客户端不支持图片线路优选");
-            }
             ImageHostOptimizer.Result result;
             try {
-                result = ImageHostOptimizer.optimize(apiClient, progress ->
+                result = ImageHostOptimizer.INSTANCE.optimizeAsync(Runnable::run, progress ->
                     eventPublisher.accept(NetworkProbeEvent.imageRouteProgress(
                         progress.currentHost() == null && progress.hosts().isEmpty()
                             ? "image_route_probing"
                             : "image_route_progress",
                         progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
                             ? "开始图片线路测速"
-                            : "", progress)));
+                            : "", progress))).join();
             } catch (RuntimeException error) {
                 eventPublisher.accept(NetworkProbeEvent.imageRoute(
                     "image_route_error", "图片线路测速失败，请稍后重试",
-                    ImageHostOptimizer.status(), error.getMessage()));
+                    ImageHostOptimizer.INSTANCE.status(), error.getMessage()));
                 throw error;
             }
             eventPublisher.accept(NetworkProbeEvent.imageRoute(
@@ -215,11 +211,7 @@ public final class SystemPluginHandler {
             if (!ImageHostOptimizer.contains(request.host())) {
                 throw ApiException.invalidRequest("无效的图片 Host");
             }
-            var client = clientSession.requireClient();
-            if (!(client instanceof io.github.jukomu.jmcomic.core.client.impl.JmApiClient apiClient)) {
-                throw ApiException.unavailable("当前 JMComic 客户端不支持图片线路优选");
-            }
-            return ImageHostOptimizer.measureHost(apiClient, request.host());
+            return ImageHostOptimizer.INSTANCE.measureHost(request.host());
         });
     }
 

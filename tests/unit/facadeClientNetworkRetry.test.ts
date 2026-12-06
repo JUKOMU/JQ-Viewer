@@ -52,6 +52,28 @@ describe('facadeClient network retry', () => {
     expect(remove).toHaveBeenCalledOnce()
   })
 
+  test('图片测速直接返回错误，手动离线时阻止两种测速请求', async () => {
+    const failure = new RuntimeError('network', '图片线路测速失败')
+    const measureImageHost = vi.fn().mockRejectedValue(failure)
+    const measureImageHosts = vi.fn().mockRejectedValue(failure)
+    const onNetworkProbe = vi.fn()
+    const client = createFacadeClient({
+      backend: { measureImageHost, measureImageHosts },
+      events: { onNetworkProbe },
+      services: { reader: {}, localFiles: {} },
+    } as unknown as FrontendRuntime)
+
+    await expect(client.measureImageHost({ host: 'fast.example' })).rejects.toBe(failure)
+    await expect(client.measureImageHosts()).rejects.toBe(failure)
+    expect(onNetworkProbe).not.toHaveBeenCalled()
+
+    manualOffline.value = true
+    await expect(client.measureImageHost({ host: 'fast.example' })).rejects.toThrow('在线能力已关闭')
+    await expect(client.measureImageHosts()).rejects.toThrow('在线能力已关闭')
+    expect(measureImageHost).toHaveBeenCalledOnce()
+    expect(measureImageHosts).toHaveBeenCalledOnce()
+  })
+
   test('不重放写操作', async () => {
     const toggleAlbumFavorite = vi.fn()
       .mockRejectedValue(new RuntimeError('network', 'offline'))

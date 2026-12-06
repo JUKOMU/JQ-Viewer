@@ -268,7 +268,38 @@ class BackendHttpContractTest {
             ObjectNode imageRouteStatus = body(post(
                     http, base, requestedMethods, "getImageRouteStatus", "{}"));
             assertTrue(imageRouteStatus.has("running"));
-            assertEquals(503, post(http, base, requestedMethods, "measureImageHosts", "{}").statusCode());
+            // 让本地代理拒绝 CDN 隧道，在没有 JmApiClient 时也应返回逐条测速结果。
+            HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            proxy.createContext("/", exchange -> {
+                exchange.sendResponseHeaders(403, -1);
+                exchange.close();
+            });
+            proxy.start();
+            Map<String, String> proxySettings = new HashMap<>();
+            try {
+                proxySettings.put("https.proxyHost", System.setProperty("https.proxyHost", "127.0.0.1"));
+                proxySettings.put("https.proxyPort", System.setProperty("https.proxyPort",
+                        Integer.toString(proxy.getAddress().getPort())));
+                proxySettings.put("http.nonProxyHosts", System.setProperty("http.nonProxyHosts", "127.*|localhost"));
+                String host = imageHosts.path("hosts").get(0).asText();
+                ObjectNode single = body(post(http, base, requestedMethods, "measureImageHost",
+                        MAPPER.createObjectNode().put("host", host).toString()));
+                assertEquals(host, single.required("host").asText());
+                assertFalse(single.required("available").asBoolean());
+                ObjectNode batch = body(post(http, base, requestedMethods, "measureImageHosts", "{}"));
+                assertEquals(imageHosts.path("hosts").size(), batch.required("hosts").size());
+                for (var measured : batch.required("hosts")) {
+                    assertFalse(measured.required("available").asBoolean());
+                    assertFalse(measured.required("error").asText().isBlank());
+                }
+                assertTrue(fake.invocations.stream().noneMatch(call -> call.method().equals("getPhoto")));
+            } finally {
+                proxySettings.forEach((key, previous) -> {
+                    if (previous == null) System.clearProperty(key);
+                    else System.setProperty(key, previous);
+                });
+                proxy.stop(0);
+            }
             assertEquals(400, post(http, base, requestedMethods, "measureImageHost",
                     "{\"host\":\"unknown.invalid\"}").statusCode());
             assertEquals(400, post(http, base, requestedMethods, "setImageRoutePreference",

@@ -1,8 +1,5 @@
 package io.github.jukomu.desktop.feature.network;
 
-import io.github.jukomu.jmcomic.api.model.JmImage;
-import io.github.jukomu.jmcomic.api.model.JmPhoto;
-import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,8 +14,14 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * 在不改变 JM 库实现的前提下测量并应用图片 CDN Host。
@@ -46,8 +49,13 @@ public final class ImageHostOptimizer {
                            List<HostResult> hosts, String error) {
     }
 
-    private static final String SAMPLE_CHAPTER_ID = "1064001";
-    private static final int SAMPLE_IMAGE_COUNT = 5;
+    // 每条 CDN 线路下载同一组样本，API 线路不可用时也可以比较吞吐量。
+    private static final List<String> SAMPLE_IMAGE_PATHS = List.of(
+        "/media/photos/1064001/00001.webp",
+        "/media/photos/1064001/00002.webp",
+        "/media/photos/1064001/00003.webp",
+        "/media/photos/1064001/00004.webp",
+        "/media/photos/1064001/00005.webp");
     private static final int SAMPLE_ROUNDS = 2;
     private static final long IMAGE_PROBE_TIMEOUT_SECONDS = 3;
     private static final long HOST_PROBE_TIMEOUT_SECONDS = 32;
@@ -56,16 +64,21 @@ public final class ImageHostOptimizer {
         .followRedirects(HttpClient.Redirect.NORMAL)
         .build();
     private static final List<String> INITIAL_HOSTS = List.copyOf(JmConstants.DEFAULT_IMAGE_DOMAINS);
-    private static final AtomicLong RUN_IDS = new AtomicLong();
-    private static final AtomicLong REVISIONS = new AtomicLong();
-    private static volatile Progress latestProgress = new Progress(
+    public static final ImageHostOptimizer INSTANCE = new ImageHostOptimizer(host -> "https://" + host);
+    private final Function<String, String> origin;
+    private final Object fullProbeLock = new Object();
+    private FutureTask<Result> fullProbe;
+    private final AtomicLong runIds = new AtomicLong();
+    private final AtomicLong revisions = new AtomicLong();
+    private volatile Progress latestProgress = new Progress(
         0, 0, false, null, List.of(), null);
 
-    private ImageHostOptimizer() {
+    ImageHostOptimizer(Function<String, String> origin) {
+        this.origin = origin;
     }
 
     /**
-     * 返回客户端初始化后可用于图片请求的 Host 候选。
+     * 返回内置图片 Host 与当前 JM 配置合并后的候选列表。
      */
     public static List<String> candidates() {
         LinkedHashSet<String> hosts = new LinkedHashSet<>(INITIAL_HOSTS);
@@ -90,64 +103,59 @@ public final class ImageHostOptimizer {
     /**
      * 返回最近一次图片线路测速状态。
      */
-    public static Progress status() {
+    public Progress status() {
         return latestProgress;
     }
 
     /**
-     * 使用固定章节前五张图片重复两轮，按有效下载吞吐量选择 Host。
+     * 在排队前取得本次全量测速任务，重叠的启动优选和手动请求共享同一结果。
+     * 进度由创建任务的调用方发布，单条测速独立执行。
      */
-    public static synchronized Result optimize(JmApiClient client) {
-        return optimize(client, ignored -> {
-        });
-    }
-
-    /**
-     * 使用固定样本测速，并在每个 Host 开始和完成时报告进度。
-     */
-    public static synchronized Result optimize(
-        JmApiClient client, Consumer<Progress> progressListener) {
-        return optimize(client, candidates(), progressListener, true);
+    public CompletableFuture<Result> optimizeAsync(Executor executor, Consumer<Progress> progressListener) {
+        FutureTask<Result> task;
+        synchronized (fullProbeLock) {
+            if (fullProbe == null || fullProbe.isDone()) {
+                fullProbe = new FutureTask<>(() -> optimize(candidates(), progressListener, true));
+            }
+            task = fullProbe;
+        }
+        return CompletableFuture.supplyAsync(() -> {
+            task.run();
+            try {
+                return task.get();
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("等待图片测速时被中断", error);
+            } catch (ExecutionException error) {
+                throw new CompletionException(error.getCause());
+            }
+        }, executor);
     }
 
     /**
      * 仅测量指定图片 Host，不改变客户端当前 Host。
      */
-    public static synchronized HostResult measureHost(JmApiClient client, String host) {
-        return optimize(client, List.of(host), ignored -> {
+    public HostResult measureHost(String host) {
+        return optimize(List.of(host), ignored -> {
         }, false).hosts().get(0);
     }
 
-    private static Result optimize(
-        JmApiClient client, List<String> hostCandidates, Consumer<Progress> progressListener,
+    private synchronized Result optimize(
+        List<String> hostCandidates, Consumer<Progress> progressListener,
         boolean publishStatus) {
-        long runId = RUN_IDS.incrementAndGet();
+        long runId = runIds.incrementAndGet();
         long runStarted = System.nanoTime();
         List<HostResult> results = new ArrayList<>();
         LOGGER.info("image_route operation=optimize status=started runId={} hosts={} hostCount={}",
             runId, hostCandidates, hostCandidates.size());
         publishProgress(runId, true, null, results, null, progressListener, publishStatus);
         try {
-            long chapterStarted = System.nanoTime();
-            JmPhoto photo;
-            try {
-                photo = client.getPhoto(SAMPLE_CHAPTER_ID);
-            } catch (RuntimeException error) {
-                LOGGER.warn("image_route operation=sample_chapter status=failed runId={} chapterId={} elapsedMs={} errorType={}",
-                    runId, SAMPLE_CHAPTER_ID, elapsedMs(chapterStarted), error.getClass().getSimpleName());
-                throw error;
-            }
-            LOGGER.info("image_route operation=sample_chapter status=success runId={} chapterId={} elapsedMs={}",
-                runId, SAMPLE_CHAPTER_ID, elapsedMs(chapterStarted));
-            if (photo.getImages() == null || photo.getImages().size() < SAMPLE_IMAGE_COUNT) {
-                throw new IllegalStateException("固定测速章节不足五张图片");
-            }
-            List<JmImage> samples = photo.getImages().subList(0, SAMPLE_IMAGE_COUNT);
             String selectedHost = null;
             long selectedSpeed = -1;
 
             for (int hostIndex = 0; hostIndex < hostCandidates.size(); hostIndex++) {
                 String host = hostCandidates.get(hostIndex);
+                String baseUrl = origin.apply(host);
                 long hostStarted = System.nanoTime();
                 long hostDeadline = hostStarted + Duration.ofSeconds(HOST_PROBE_TIMEOUT_SECONDS).toNanos();
                 LOGGER.info("image_route operation=host_probe status=started runId={} host={} index={} total={}",
@@ -170,7 +178,7 @@ public final class ImageHostOptimizer {
                     int imageIndex = 0;
                     boolean requestLimitedByHostDeadline = false;
                     try {
-                        for (; imageIndex < samples.size(); imageIndex++) {
+                        for (; imageIndex < SAMPLE_IMAGE_PATHS.size(); imageIndex++) {
                             long remainingNanos = hostDeadline - System.nanoTime();
                             if (remainingNanos <= 0) {
                                 hostTimedOut = true;
@@ -181,7 +189,7 @@ public final class ImageHostOptimizer {
                             requestLimitedByHostDeadline = remainingNanos
                                 <= Duration.ofSeconds(IMAGE_PROBE_TIMEOUT_SECONDS).toNanos();
                             byte[] content = fetchImageBytesWithTimeout(
-                                withHost(samples.get(imageIndex), host), remainingNanos);
+                                baseUrl + SAMPLE_IMAGE_PATHS.get(imageIndex), remainingNanos);
                             requestLimitedByHostDeadline = false;
                             bytes += content.length;
                         }
@@ -257,12 +265,12 @@ public final class ImageHostOptimizer {
     /**
      * 图片测速使用短时限请求，避免 JM 正常下载策略延长单张图片的等待。
      */
-    private static byte[] fetchImageBytesWithTimeout(JmImage image, long remainingNanos)
+    private static byte[] fetchImageBytesWithTimeout(String url, long remainingNanos)
         throws IOException {
         long timeoutNanos = Math.min(
             Duration.ofSeconds(IMAGE_PROBE_TIMEOUT_SECONDS).toNanos(), remainingNanos);
         HttpRequest.Builder request = HttpRequest.newBuilder()
-            .uri(URI.create(image.getDownloadUrl()))
+            .uri(URI.create(url))
             .timeout(Duration.ofNanos(Math.max(1, timeoutNanos)))
             .header("user-agent", JmConstants.DEFAULT_API_HEADERS.get("user-agent"))
             .GET();
@@ -287,26 +295,14 @@ public final class ImageHostOptimizer {
         return Duration.ofNanos(System.nanoTime() - started).toMillis();
     }
 
-    private static Progress publishProgress(
+    private Progress publishProgress(
         long runId, boolean running, String currentHost, List<HostResult> hosts, String error,
         Consumer<Progress> progressListener, boolean publishStatus
     ) {
         Progress progress = new Progress(
-            runId, REVISIONS.incrementAndGet(), running, currentHost, List.copyOf(hosts), error);
+            runId, revisions.incrementAndGet(), running, currentHost, List.copyOf(hosts), error);
         if (publishStatus) latestProgress = progress;
         progressListener.accept(progress);
         return progress;
-    }
-
-    private static JmImage withHost(JmImage image, String host) {
-        URI source = URI.create(image.getUrl());
-        try {
-            String url = new URI(source.getScheme(), source.getUserInfo(), host,
-                source.getPort(), source.getPath(), source.getQuery(), source.getFragment()).toString();
-            return new JmImage(image.getPhotoId(), image.getScrambleId(), image.getFilename(),
-                url, image.getQueryParams(), image.getSortOrder());
-        } catch (java.net.URISyntaxException error) {
-            throw new IllegalArgumentException(error);
-        }
     }
 }

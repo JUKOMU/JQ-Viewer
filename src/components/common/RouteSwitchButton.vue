@@ -143,7 +143,7 @@
           <button
             class="measure-button"
             type="button"
-            :disabled="imageMeasuring || !!measuringImageHost || !imageHosts.length"
+            :disabled="manualOffline || imageMeasuring || !!measuringImageHost || !imageHosts.length"
             aria-label="测量图片线路"
             title="测量图片线路"
             @click="handleMeasureImageHosts"
@@ -186,7 +186,7 @@
             fill="clear"
             class="row-measure-button"
             :class="{ spinning: measuringImageHost === host }"
-            :disabled="imageMeasuring || !!measuringImageHost"
+            :disabled="manualOffline || imageMeasuring || !!measuringImageHost"
             :aria-label="`测速 ${host}`"
             :title="`测速 ${host}`"
             @click.stop="handleMeasureImageHost(host)"
@@ -219,6 +219,7 @@ import {
 } from '@ionic/vue'
 import { closeOutline, flashOutline, speedometerOutline } from 'ionicons/icons'
 import { normalizeRuntimeError } from '@/runtime/errors'
+import { manualOffline } from '@/runtime/onlineCapability'
 import { useApiRoute } from '@/composables/useApiRoute'
 import { useTimedReveal } from '@/composables/useTimedReveal'
 import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
@@ -332,15 +333,22 @@ function openPicker() {
     refreshRoute(),
     JmcomicService.reprobeDomains(),
     JmcomicService.measureLatency(),
-    JmcomicService.getImageRouteCandidates(),
-    JmcomicService.getAllSettings(),
   ])
-    .then(([, , latencyResult, imageCandidatesResult, settingsResult]) => {
+    .then(([, , latencyResult]) => {
       if (latencyResult.status === 'fulfilled') {
         latencyMap.value = Object.fromEntries(
           latencyResult.value.results.map((result) => [result.domain, result]),
         )
       }
+    })
+    .finally(() => {
+      probing.value = false
+    })
+  void Promise.allSettled([
+    JmcomicService.getImageRouteCandidates(),
+    JmcomicService.getAllSettings(),
+  ])
+    .then(([imageCandidatesResult, settingsResult]) => {
       if (imageCandidatesResult.status === 'fulfilled') {
         imageHosts.value = imageCandidatesResult.value.hosts
       } else {
@@ -362,7 +370,6 @@ function openPicker() {
       }
     })
     .finally(() => {
-      probing.value = false
       imageHostsLoading.value = false
     })
 }

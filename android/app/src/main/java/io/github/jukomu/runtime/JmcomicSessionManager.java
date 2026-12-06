@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -100,7 +101,7 @@ public final class JmcomicSessionManager {
                 public void onReady(JmApiClient client) {
                     LOGGER.info("JMComic 客户端初始化完成，开始恢复后的线路探测");
                     scheduleDomainProbe(client, "客户端初始化完成");
-                    scheduleImageHostOptimization(client);
+                    scheduleImageHostOptimization();
                 }
 
                 @Override
@@ -163,24 +164,21 @@ public final class JmcomicSessionManager {
         settingsStore.putString("image_route_host", "");
     }
 
-    private void scheduleImageHostOptimization(JmApiClient client) {
+    private void scheduleImageHostOptimization() {
         String mode = settingsStore.getString("image_route_mode");
         if (mode != null && !"auto".equals(mode)
             || ImageHostOptimizer.contains(settingsStore.getString("image_route_host"))) return;
         if (!imageHostOptimizationStarted.compareAndSet(false, true)) return;
-        java.util.concurrent.CompletableFuture.runAsync(() -> {
-            try {
-                ImageHostOptimizer.Result result = ImageHostOptimizer.optimize(client, progress ->
-                    publishImageRouteEvent(
-                        !progress.running() && progress.error() != null
-                            ? "image_route_error"
-                            : progress.currentHost() == null && progress.hosts().isEmpty()
-                              ? "image_route_probing"
-                              : "image_route_progress",
-                        progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
-                            ? "开始图片线路测速"
-                            : "",
-                        progress, null));
+        ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(), progress -> publishImageRouteEvent(
+            !progress.running() && progress.error() != null
+                ? "image_route_error"
+                : progress.currentHost() == null && progress.hosts().isEmpty()
+                  ? "image_route_probing"
+                  : "image_route_progress",
+            progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                ? "开始图片线路测速" : "",
+            progress, null))
+            .thenAccept(result -> {
                 if (result.selectedHost() != null
                     && "auto".equals(settingsStore.getString("image_route_mode"))) {
                     ImageHostOptimizer.apply(result.selectedHost());
@@ -195,13 +193,14 @@ public final class JmcomicSessionManager {
                     publishImageRouteEvent("image_route_result",
                         "图片线路测速完成，保留手动选择", null, result);
                 }
-            } catch (RuntimeException error) {
+            })
+            .exceptionally(error -> {
                 LOGGER.warn("图片线路优选失败", error);
                 publishImageRouteEvent(
                     "image_route_error", "图片线路优选失败，请稍后重试",
-                    ImageHostOptimizer.status(), null);
-            }
-        });
+                    ImageHostOptimizer.INSTANCE.status(), null);
+                return null;
+            });
     }
 
     private void publishImageRouteEvent(

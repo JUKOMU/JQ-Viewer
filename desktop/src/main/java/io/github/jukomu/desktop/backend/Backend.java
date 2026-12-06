@@ -283,7 +283,7 @@ public final class Backend implements AutoCloseable {
                         applySavedRoute(client, settingsService);
                         applySavedImageRoute(settingsService);
                         scheduleImageHostOptimization(
-                            client, settingsService, imageRouteEvents, executors.imageRoute());
+                            settingsService, imageRouteEvents, executors.imageRoute());
                         return client;
                     } catch (RuntimeException error) {
                         client.close();
@@ -541,23 +541,19 @@ public final class Backend implements AutoCloseable {
     }
 
     private static void scheduleImageHostOptimization(
-        JmApiClient client,
         SettingsService settingsService,
         EventHub eventHub,
         java.util.concurrent.Executor executor
     ) {
         String host = settingsService.imageRouteHost();
         if (ImageHostOptimizer.contains(host)) return;
-        CompletableFuture.runAsync(() -> {
-            try {
-                ImageHostOptimizer.Result result = ImageHostOptimizer.optimize(client, progress ->
-                    eventHub.publish("networkProbe", NetworkProbeEvent.imageRouteProgress(
-                        progress.currentHost() == null && progress.hosts().isEmpty()
-                            ? "image_route_probing"
-                            : "image_route_progress",
-                        progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
-                            ? "开始图片线路测速"
-                            : "", progress)));
+        ImageHostOptimizer.INSTANCE.optimizeAsync(executor, progress ->
+            eventHub.publish("networkProbe", NetworkProbeEvent.imageRouteProgress(
+                progress.currentHost() == null && progress.hosts().isEmpty()
+                    ? "image_route_probing" : "image_route_progress",
+                progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                    ? "开始图片线路测速" : "", progress)))
+            .thenAccept(result -> {
                 if (result.selectedHost() != null
                     && "auto".equals(settingsService.imageRouteMode())) {
                     ImageHostOptimizer.apply(result.selectedHost());
@@ -574,13 +570,14 @@ public final class Backend implements AutoCloseable {
                         "image_route_result", "图片线路测速完成，保留手动选择",
                         result, null));
                 }
-            } catch (RuntimeException error) {
+            })
+            .exceptionally(error -> {
                 LOGGER.warn("image_route operation=optimize status=failed", error);
                 eventHub.publish("networkProbe", NetworkProbeEvent.imageRoute(
                     "image_route_error", "图片线路优选失败，请稍后重试",
-                    ImageHostOptimizer.status(), "图片线路优选失败，请稍后重试"));
-            }
-        }, executor);
+                    ImageHostOptimizer.INSTANCE.status(), "图片线路优选失败，请稍后重试"));
+                return null;
+            });
     }
 
     private static List<NetworkProbeEvent.ImageHostResult> toImageHostResults(

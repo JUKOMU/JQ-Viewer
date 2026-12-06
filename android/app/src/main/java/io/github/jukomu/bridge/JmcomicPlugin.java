@@ -19,6 +19,7 @@ import okhttp3.Response;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -139,7 +140,7 @@ public class JmcomicPlugin extends Plugin {
      */
     @PluginMethod
     public void getImageRouteStatus(PluginCall call) {
-        call.resolve(imageRouteStatusJson(ImageHostOptimizer.status()));
+        call.resolve(imageRouteStatusJson(ImageHostOptimizer.INSTANCE.status()));
     }
 
     private JSObject imageRouteStatusJson(ImageHostOptimizer.Progress progress) {
@@ -315,11 +316,8 @@ public class JmcomicPlugin extends Plugin {
      */
     @PluginMethod
     public void measureImageHosts(PluginCall call) {
-        JmApiClient client = requireClient(call);
-        if (client == null) return;
         call.setKeepAlive(true);
-        java.util.concurrent.CompletableFuture.supplyAsync(() -> ImageHostOptimizer.optimize(
-                client,
+        ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(),
                 progress -> notifyListeners("networkProbe", imageRouteEventJson(
                     !progress.running() && progress.error() != null
                         ? "image_route_error"
@@ -330,11 +328,11 @@ public class JmcomicPlugin extends Plugin {
                         ? "开始图片线路测速"
                         : "",
                     progress,
-                    null))))
+                    null)))
             .whenComplete((result, failure) -> {
                 if (failure != null) {
                     android.util.Log.e(TAG, "图片线路测速失败", failure);
-                    notifyListeners("networkProbe", imageRouteStatusJson(ImageHostOptimizer.status()));
+                    notifyListeners("networkProbe", imageRouteStatusJson(ImageHostOptimizer.INSTANCE.status()));
                     call.reject("图片线路测速失败");
                     return;
                 }
@@ -364,15 +362,13 @@ public class JmcomicPlugin extends Plugin {
 
     @PluginMethod
     public void measureImageHost(PluginCall call) {
-        JmApiClient client = requireClient(call);
-        if (client == null) return;
         String host = call.getString("host");
         if (!ImageHostOptimizer.contains(host)) {
             call.reject("无效的图片 Host");
             return;
         }
         call.setKeepAlive(true);
-        java.util.concurrent.CompletableFuture.supplyAsync(() -> ImageHostOptimizer.measureHost(client, host))
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> ImageHostOptimizer.INSTANCE.measureHost(host))
             .whenComplete((measured, failure) -> {
                 if (failure != null) {
                     call.reject("图片线路测速失败");

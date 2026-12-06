@@ -150,7 +150,10 @@
                 class="route-mode-row"
                 type="button"
                 :aria-pressed="imageRouteMode === 'auto'"
-                :disabled="!imageRouteSettingsReady || imageMeasuring || !!measuringImageHost"
+                :disabled="
+                  !imageRouteSettingsReady || imageMeasuring || !!measuringImageHost ||
+                  (manualOffline && !hasValidImageRouteHost)
+                "
                 @click="selectImageRoute('auto')"
               >
                 <span class="mode-mark" :class="{ selected: imageRouteMode === 'auto' }">A</span>
@@ -170,7 +173,8 @@
                   type="button"
                   :disabled="
                     !imageRouteSettingsReady ||
-                    store.clientState.value.state !== 'ready' ||
+                    manualOffline ||
+                    !imageHostCandidates.length ||
                     imageMeasuring ||
                     !!measuringImageHost
                   "
@@ -194,8 +198,8 @@
                   imageApplyError || imageRouteSettingsError || imageMeasureError || imageRouteError
                 }}
               </div>
-              <div v-if="imageClientStateText" class="empty-state" role="status">
-                {{ imageClientStateText }}
+              <div v-if="manualOffline" class="empty-state" role="status">
+                已开启手动离线模式
               </div>
               <div v-if="imageHostCandidates.length" class="domain-list">
                 <div
@@ -220,7 +224,7 @@
                     type="button"
                     :disabled="
                       !imageRouteSettingsReady ||
-                      store.clientState.value.state !== 'ready' ||
+                      manualOffline ||
                       imageMeasuring ||
                       !!measuringImageHost
                     "
@@ -252,12 +256,7 @@
               </div>
               <div v-else-if="imageHostsLoading" class="empty-state">正在读取图片线路...</div>
               <div v-else-if="imageMeasuring" class="empty-state">正在测量图片线路...</div>
-              <div
-                v-else-if="!imageRouteError && store.clientState.value.state === 'ready'"
-                class="empty-state"
-              >
-                暂无图片线路
-              </div>
+              <div v-else-if="!imageRouteError" class="empty-state">暂无图片线路</div>
             </div>
           </section>
 
@@ -300,6 +299,7 @@ import { refreshOutline, speedometerOutline } from 'ionicons/icons'
 import { JmcomicService } from '@/services/JmcomicService'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
 import { normalizeRuntimeError } from '@/runtime/errors'
+import { manualOffline } from '@/runtime/onlineCapability'
 import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 import { useApiRoute } from '@/composables/useApiRoute'
 import { SettingsStore } from '@/services/SettingsService'
@@ -339,6 +339,7 @@ const routeError = ref('')
 const imageRouteMode = ref<'auto' | 'manual'>(SettingsStore.getImageRouteMode())
 const imageRouteHost = ref(SettingsStore.getImageRouteHost())
 const imageHostCandidates = ref<string[]>([])
+const hasValidImageRouteHost = computed(() => imageHostCandidates.value.includes(imageRouteHost.value))
 const imageHostsLoading = ref(true)
 const imageHostResults = ref<
   Array<{
@@ -366,11 +367,6 @@ const clientUnavailableText = computed(() =>
     ? '当前网络不可用，离线功能仍可使用'
     : '在线客户端暂不可用，离线功能仍可使用',
 )
-const imageClientStateText = computed(() => {
-  if (store.clientState.value.state === 'initializing') return '在线客户端正在初始化'
-  if (store.clientState.value.state === 'unavailable') return clientUnavailableText.value
-  return ''
-})
 let probeHandle: ListenerHandle | null = null
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 let disposed = false
@@ -509,7 +505,6 @@ function imageHostIsMeasuring(host: string): boolean {
 
 /** 将图片线路测速返回的字节吞吐量转换为便于阅读的速率文本。 */
 function imageHostLatencyText(host: string): string {
-  if (store.clientState.value.state !== 'ready') return '暂不可测速'
   const result = imageHostResult(host)
   if (!result) return '未测速'
   if (!result.available) return '不可用'
@@ -520,7 +515,6 @@ function imageHostLatencyText(host: string): string {
 }
 
 function imageHostLatencyClass(host: string): string {
-  if (store.clientState.value.state !== 'ready') return 'lat-muted'
   const result = imageHostResult(host)
   if (!result) return 'lat-yellow'
   return result.available ? 'lat-green' : 'lat-red'
@@ -530,7 +524,7 @@ async function selectImageRoute(mode: 'auto' | 'manual', host = '') {
   imageRouteError.value = ''
   imageApplyError.value = ''
   if (mode === 'auto') {
-    if (imageRouteHost.value && imageHostCandidates.value.includes(imageRouteHost.value)) {
+    if (hasValidImageRouteHost.value) {
       try {
         await JmcomicService.applyImageRoute({ mode: 'auto', host: imageRouteHost.value })
         imageRouteMode.value = 'auto'
@@ -559,7 +553,7 @@ async function selectImageRoute(mode: 'auto' | 'manual', host = '') {
 async function handleMeasureImageHosts(applySelectedHost = imageRouteMode.value === 'auto') {
   if (
     !imageRouteSettingsReady.value ||
-    store.clientState.value.state !== 'ready' ||
+    manualOffline.value ||
     imageMeasuring.value ||
     measuringImageHost.value
   )
@@ -678,7 +672,7 @@ async function handleMeasureDomain(domain: string) {
 async function handleMeasureImageHost(host: string) {
   if (
     !imageRouteSettingsReady.value ||
-    store.clientState.value.state !== 'ready' ||
+    manualOffline.value ||
     imageMeasuring.value ||
     measuringImageHost.value
   )
@@ -1015,10 +1009,6 @@ function formatTime(ts: number): string {
 
 .latency.lat-yellow {
   color: #bd652a;
-}
-
-.latency.lat-muted {
-  color: var(--ion-color-medium, #92949c);
 }
 
 .latency.lat-red {

@@ -11,6 +11,7 @@ import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.platform.persistence.SettingsStore;
 import io.github.jukomu.runtime.ImageHostOptimizer;
 import io.github.jukomu.runtime.JmcomicSessionManager;
+import io.github.jukomu.runtime.ReadingApiRoutes;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -169,6 +170,11 @@ public class JmcomicPlugin extends Plugin {
             getContext(), apiService, client::getCookies, callSession,
             event -> notifyListeners("networkProbe", event));
         authHandler.clearAuthState(SettingsStore.getInstance(getContext()));
+        AuthPluginHandler sessionAuth = authHandler;
+        ReadingApiRoutes.of(client).setSessionRecovery(client::getUsedDomain, previousHost -> {
+            if (previousHost.equals(client.getUsedDomain())) sessionAuth.restoreReadingSession();
+            return client.getUsedDomain();
+        });
         boundClient = client;
     }
 
@@ -192,7 +198,7 @@ public class JmcomicPlugin extends Plugin {
         JmApiClient client = requireClient(call);
         if (client == null) return;
         try {
-            call.resolve(domainStatesJson(client.getDomainStates()));
+            call.resolve(domainStatesJson(ReadingApiRoutes.of(client).states()));
         } catch (RuntimeException error) {
             call.reject("获取域名状态失败，请稍后重试", error);
         }
@@ -215,14 +221,14 @@ public class JmcomicPlugin extends Plugin {
             String previousDomain = client.getUsedDomain();
             String mode = call.getString("mode");
             if ("auto".equals(mode)) {
-                client.useAutoDomain();
+                ReadingApiRoutes.of(client).select(client, null);
             } else if ("manual".equals(mode)) {
                 String domain = call.getString("domain");
                 if (domain == null || domain.isBlank()) {
                     call.reject("domain is required in manual mode");
                     return;
                 }
-                client.useDomain(domain);
+                ReadingApiRoutes.of(client).select(client, domain);
             } else {
                 call.reject("mode must be auto or manual");
                 return;

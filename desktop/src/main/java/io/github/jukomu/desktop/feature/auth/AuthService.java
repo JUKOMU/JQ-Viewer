@@ -2,6 +2,8 @@ package io.github.jukomu.desktop.feature.auth;
 
 import io.github.jukomu.desktop.bridge.ApiException;
 import io.github.jukomu.desktop.bridge.model.SuccessResponse;
+import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
+import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.desktop.feature.auth.model.AutoLoginResponse;
 import io.github.jukomu.desktop.feature.auth.model.LoginStateResponse;
 import io.github.jukomu.desktop.feature.auth.model.UserInfoResponse;
@@ -30,12 +32,15 @@ public final class AuthService {
     private final CredentialStore credentials;
     private final Executor remoteLogoutExecutor;
     private final Object remoteAuthLock = new Object();
-    private volatile long successfulLoginGeneration;
+    // 受 remoteAuthLock 保护，后台注销只能清理退出之前建立的会话。
+    private long successfulLoginGeneration;
     private volatile UserInfoResponse userInfo;
     private volatile LoginCredentials memoryCredentials;
     private volatile boolean credentialsLoaded;
     private volatile boolean credentialsReadFailed;
     private volatile long authGeneration;
+    // 与应用层账号、可恢复凭据一起发布。发起登录并不意味着凭据已经属于新账号。
+    private long readingSessionGeneration;
 
     public AuthService(JmClient client, CredentialStore credentials) {
         this(() -> Objects.requireNonNull(client, "client"), credentials, Runnable::run);
@@ -68,7 +73,7 @@ public final class AuthService {
         long expectedGeneration = nextAuthGeneration();
         UserInfoResponse result;
         try {
-            result = remoteLogin(username, password);
+            result = remoteLogin(username, password, expectedGeneration);
         } catch (NetworkException failure) {
             logFailure("login", "network", started, failure);
             throw ApiException.network(message(failure, "登录网络请求失败"));
@@ -96,6 +101,7 @@ public final class AuthService {
                 clearMemoryCredentials();
                 clearCredentials("未勾选自动登录时无法清除旧凭据");
             }
+            readingSessionGeneration = expectedGeneration;
         }
         LOGGER.info("auth_request operation=login status=success elapsedMs={}", elapsedMs(started));
         return result;
@@ -106,11 +112,14 @@ public final class AuthService {
      */
     public SuccessResponse logout() {
         long started = System.nanoTime();
-        nextAuthGeneration();
-        userInfo = null;
-        clearMemoryCredentials();
-        clearCredentials("退出后无法清除自动登录凭据");
-        scheduleRemoteLogout();
+        long logoutGeneration;
+        synchronized (this) {
+            logoutGeneration = ++authGeneration;
+            userInfo = null;
+            clearMemoryCredentials();
+            clearCredentials("退出后无法清除自动登录凭据");
+        }
+        scheduleRemoteLogout(logoutGeneration);
         LOGGER.info("auth_request operation=logout status=success elapsedMs={}", elapsedMs(started));
         return SuccessResponse.ok();
     }
@@ -133,13 +142,14 @@ public final class AuthService {
         }
 
         try {
-            UserInfoResponse result = remoteLogin(saved.username(), saved.password());
+            UserInfoResponse result = remoteLogin(saved.username(), saved.password(), expectedGeneration);
             synchronized (this) {
                 if (expectedGeneration != authGeneration) {
                     throw ApiException.cancelled("认证状态已变化");
                 }
                 userInfo = result;
                 memoryCredentials = saved;
+                readingSessionGeneration = expectedGeneration;
             }
             LOGGER.info("auth_request operation=autoLogin status=success elapsedMs={}", elapsedMs(started));
             return new AutoLoginResponse(true, result);
@@ -190,13 +200,14 @@ public final class AuthService {
             throw ApiException.notFound("没有保存的自动登录凭据");
         }
         try {
-            UserInfoResponse result = remoteLogin(saved.username(), saved.password());
+            UserInfoResponse result = remoteLogin(saved.username(), saved.password(), expectedGeneration);
             synchronized (this) {
                 if (expectedGeneration != authGeneration) {
                     throw ApiException.cancelled("认证状态已变化");
                 }
                 userInfo = result;
                 memoryCredentials = saved;
+                readingSessionGeneration = expectedGeneration;
             }
             return new AutoLoginResponse(true, result);
         } catch (NetworkException failure) {
@@ -344,8 +355,7 @@ public final class AuthService {
         }
     }
 
-    private void scheduleRemoteLogout() {
-        long expectedLoginGeneration = successfulLoginGeneration;
+    private void scheduleRemoteLogout(long logoutGeneration) {
         JmClient client;
         try {
             client = clientSupplier.get();
@@ -359,7 +369,7 @@ public final class AuthService {
         try {
             remoteLogoutExecutor.execute(() -> {
                 synchronized (remoteAuthLock) {
-                    if (successfulLoginGeneration != expectedLoginGeneration) return;
+                    if (successfulLoginGeneration > logoutGeneration) return;
                     try {
                         client.logout();
                     } catch (RuntimeException failure) {
@@ -374,13 +384,41 @@ public final class AuthService {
         }
     }
 
-    private UserInfoResponse remoteLogin(String username, String password) {
+    private UserInfoResponse remoteLogin(String username, String password, long expectedGeneration) {
         synchronized (remoteAuthLock) {
-            UserInfoResponse result = toUserInfoResponse(
-                requireClient().login(username, password));
-            successfulLoginGeneration++;
-            return result;
+            if (expectedGeneration != authGeneration) throw ApiException.cancelled("认证状态已变化");
+            var client = requireClient();
+            JmUserInfo user;
+            boolean accepted;
+            try {
+                user = client.login(username, password);
+            } finally {
+                // JM 在返回前写入 Cookie；换线锁放行业务请求前须清除已失效的会话。
+                accepted = expectedGeneration == authGeneration;
+                if (!accepted) client.logout();
+            }
+            if (!accepted) throw ApiException.cancelled("认证状态已变化");
+            successfulLoginGeneration = expectedGeneration;
+            if (client instanceof JmApiClient api) {
+                ReadingApiRoutes.of(api).setSessionRecovery(api::getUsedDomain, previousHost -> {
+                    if (previousHost.equals(api.getUsedDomain())) {
+                        if (requireClient() != api) throw ApiException.cancelled("认证会话已失效");
+                        restoreReadingSession();
+                    }
+                    return api.getUsedDomain();
+                });
+            }
+            return toUserInfoResponse(user);
         }
+    }
+
+    void restoreReadingSession() {
+        long generation;
+        synchronized (this) {
+            generation = readingSessionGeneration;
+            if (generation != authGeneration) throw ApiException.cancelled("认证状态已变化");
+        }
+        autoLogin(generation);
     }
 
     private static String message(RuntimeException failure, String fallback) {

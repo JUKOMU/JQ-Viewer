@@ -16,6 +16,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 /**
  * API 服务——搜索、详情、评论、收藏等远程 API 调用。
@@ -28,6 +29,8 @@ public class ApiService {
     private static final AtomicLong REQUEST_SEQUENCE = new AtomicLong();
 
     private final JmApiClient client;
+    private final AtomicLong authSequence = new AtomicLong();
+    private long successfulLogin;
     private final ExecutorService apiExecutor;
     private final ScheduledExecutorService timeoutExecutor;
 
@@ -196,20 +199,47 @@ public class ApiService {
     // ---- 用户认证 ----
 
     public void login(String username, String password, ApiCallback callback) {
+        long attempt = authSequence.incrementAndGet();
         try {
-            runAsync("login", () -> {
-                JmUserInfo userInfo = client.login(username, password);
-                return toUserInfoObject(userInfo);
-            }, callback);
+            runAsync("login", () -> loginOnCurrentThread(username, password, attempt,
+                () -> attempt == authSequence.get()), callback);
         } catch (Exception e) {
             reportImmediateFailure("login", callback, e);
         }
     }
 
+    /** 在调用方的网络线程登录，使等待线路恢复的请求能直接取得认证结果。 */
+    public JSONObject restoreReadingLogin(String username, String password, BooleanSupplier current)
+        throws JSONException {
+        long attempt = authSequence.get();
+        return loginOnCurrentThread(username, password, attempt,
+            () -> attempt == authSequence.get() && current.getAsBoolean());
+    }
+
+    private synchronized JSONObject loginOnCurrentThread(String username, String password, long attempt,
+                                                       BooleanSupplier current) throws JSONException {
+        if (!current.getAsBoolean()) throw new IllegalStateException("认证状态已变化");
+        JmUserInfo user;
+        boolean accepted;
+        try {
+            user = client.login(username, password);
+        } finally {
+            // 换线期间退出时，必须在阅读请求解除等待前清除 JM 刚写入的会话。
+            accepted = current.getAsBoolean();
+            if (!accepted) client.logout();
+        }
+        if (!accepted) throw new IllegalStateException("认证状态已变化");
+        successfulLogin = attempt;
+        return toUserInfoObject(user);
+    }
+
     public void logout(ApiCallback callback) {
+        long attempt = authSequence.incrementAndGet();
         try {
             runAsync("logout", () -> {
-                client.logout();
+                synchronized (this) {
+                    if (successfulLogin < attempt) client.logout();
+                }
                 JSONObject ret = new JSONObject();
                 ret.put("success", true);
                 return ret;

@@ -43,6 +43,8 @@ public final class AuthPluginHandler {
     private volatile boolean credentialsLoaded;
     private boolean sessionActive = true;
     private long authGeneration;
+    // 与账号及可恢复凭据在同一临界区发布，手动登录开始时旧凭据立即失效。
+    private long readingSessionGeneration;
     private final AtomicLong authAttemptSequence = new AtomicLong();
 
     public AuthPluginHandler(Context context, ApiService apiService,
@@ -421,6 +423,36 @@ public final class AuthPluginHandler {
         }
     }
 
+    /** 在等待换线的业务线程恢复当前账号，登录完成后才允许该请求继续。 */
+    public void restoreReadingSession() {
+        final long generation;
+        final String[] credentials;
+        synchronized (this) {
+            if (!sessionActive) throw new IllegalStateException("认证会话已失效");
+            generation = readingSessionGeneration;
+            if (generation != authGeneration) throw new IllegalStateException("认证状态已变化");
+            credentials = loadCredentialsIfNeeded();
+        }
+        if (credentials[0] == null || credentials[1] == null) {
+            throw new IllegalStateException("线路已切换，请重新登录");
+        }
+        try {
+            JSONObject user = apiService.restoreReadingLogin(credentials[0], credentials[1], () -> {
+                synchronized (this) {
+                    return sessionActive && generation == authGeneration;
+                }
+            });
+            synchronized (this) {
+                if (!sessionActive || generation != authGeneration) {
+                    throw new IllegalStateException("认证状态已变化");
+                }
+                saveAuthState(SettingsStore.getInstance(context), user);
+            }
+        } catch (JSONException error) {
+            throw new IllegalStateException("无法保存换线后的登录状态", error);
+        }
+    }
+
     private void loginAfterRoute(String username, String password, long expectedGeneration,
                                  long attemptId) {
         synchronized (this) {
@@ -534,6 +566,7 @@ public final class AuthPluginHandler {
         );
         settingsStore.putString(AUTH_USERNAME_KEY, userInfo.getString("username"));
         settingsStore.putString(AUTH_USER_INFO_KEY, userInfo.toString());
+        readingSessionGeneration = authGeneration;
     }
 
     private void clearStoredLogin() {

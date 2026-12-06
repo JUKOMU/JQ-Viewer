@@ -5,9 +5,21 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.getcapacitor.JSObject;
 import io.github.jukomu.bridge.handler.AuthPluginHandler;
 import io.github.jukomu.feature.auth.data.CredentialStore;
+import io.github.jukomu.feature.catalog.ApiService;
 import io.github.jukomu.jmcomic.api.exception.ResponseException;
+import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
+import io.github.jukomu.jmcomic.core.config.JmConfiguration;
+import io.github.jukomu.jmcomic.core.constant.JmConstants;
+import io.github.jukomu.jmcomic.core.net.provider.JmDomainManager;
 import io.github.jukomu.platform.persistence.SettingsStore;
 import okhttp3.Cookie;
+import okhttp3.FormBody;
+import okhttp3.HttpUrl;
+import okhttp3.JavaNetCookieJar;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -17,7 +29,19 @@ import org.junit.Test;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javax.crypto.Cipher;
+import javax.crypto.spec.SecretKeySpec;
 
 import static org.junit.Assert.*;
 
@@ -68,6 +92,84 @@ public class AuthPluginContractInstrumentedTest {
         settingsStore.close();
         resetSingleton(SettingsStore.class, "instance");
         context.deleteTestDatabases();
+    }
+
+    @Test
+    public void routeRecoveryCannotUseAliceCredentialsWhileBobIsSigningIn() throws Exception {
+        var accounts = new ArrayList<String>();
+        var bobStarted = new CountDownLatch(1);
+        var releaseBob = new CountDownLatch(1);
+        var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        var jar = new JavaNetCookieJar(cookies);
+        var http = new OkHttpClient.Builder().cookieJar(jar).addInterceptor(chain -> {
+            var request = chain.request();
+            assertEquals("/login", request.url().encodedPath());
+            String username = ((FormBody) request.body()).value(0);
+            accounts.add(username);
+            if ("bob".equals(username)) {
+                bobStarted.countDown();
+                try {
+                    assertTrue(releaseBob.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(error);
+                }
+            }
+            String timestamp = request.header("tokenparam").split(",")[0];
+            String data = encryptLoginResponse(username, timestamp);
+            return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(ResponseBody.create("{\"code\":200,\"data\":\"" + data + "\"}", null)).build();
+        }).build();
+        var executor = Executors.newSingleThreadExecutor();
+        var timers = Executors.newSingleThreadScheduledExecutor();
+        var domain = "b.test";
+        try (var client = new JmApiClient(new JmConfiguration.Builder().build(), http, cookies,
+            new JmDomainManager(List.of(domain)))) {
+            client.useDomain(domain);
+            var auth = new AuthPluginHandler(context, new ApiService(client, executor, timers),
+                client::getCookies, callSession);
+            var alice = call("login", "username", "alice", "password", "first");
+            auth.login(alice);
+            assertTrue(alice.awaitCompletion(5, TimeUnit.SECONDS));
+            assertEquals("alice", alice.resolvedData.getString("username"));
+            var bob = call("login", "username", "bob", "password", "second");
+            auth.login(bob);
+            try {
+                assertTrue(bobStarted.await(5, TimeUnit.SECONDS));
+                assertThrows(IllegalStateException.class, auth::restoreReadingSession);
+            } finally {
+                releaseBob.countDown();
+            }
+            assertTrue(bob.awaitCompletion(5, TimeUnit.SECONDS));
+            assertEquals("bob", bob.resolvedData.getString("username"));
+            assertEquals(List.of("alice", "bob"), accounts);
+            auth.restoreReadingSession();
+            assertEquals(List.of("alice", "bob", "bob"), accounts);
+            var next = jar.loadForRequest(HttpUrl.get("https://b.test/album"));
+            assertTrue(next.stream().anyMatch(c -> c.name().equals("AVS") && c.value().equals("bob")));
+            assertFalse(next.stream().anyMatch(c -> c.value().equals("alice")));
+            assertEquals("bob", credentialStore.getUsername());
+        } finally {
+            releaseBob.countDown();
+            executor.shutdownNow();
+            timers.shutdownNow();
+        }
+    }
+
+    private static String encryptLoginResponse(String username, String timestamp) {
+        try {
+            byte[] digest = MessageDigest.getInstance("MD5").digest(
+                (timestamp + JmConstants.APP_DATA_SECRET).getBytes(StandardCharsets.UTF_8));
+            var key = new StringBuilder();
+            for (byte value : digest) key.append(String.format("%02x", value));
+            var cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key.toString().getBytes(StandardCharsets.UTF_8), "AES"));
+            String json = "{\"username\":\"" + username + "\",\"s\":\"" + username + "\"}";
+            return android.util.Base64.encodeToString(cipher.doFinal(json.getBytes(StandardCharsets.UTF_8)),
+                android.util.Base64.NO_WRAP);
+        } catch (GeneralSecurityException error) {
+            throw new AssertionError(error);
+        }
     }
 
     @Test

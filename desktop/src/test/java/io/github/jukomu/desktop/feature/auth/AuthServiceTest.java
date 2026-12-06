@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -22,6 +25,49 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthServiceTest {
+    @Test
+    void routeRecoveryCannotUseAliceCredentialsWhileBobIsSigningIn() throws Exception {
+        var accounts = new ArrayList<String>();
+        var cookie = new AtomicReference<String>();
+        var requestCookie = new AtomicReference<String>();
+        var bobStarted = new CountDownLatch(1);
+        var releaseBob = new CountDownLatch(1);
+        var jm = (JmClient) Proxy.newProxyInstance(JmClient.class.getClassLoader(),
+            new Class<?>[]{JmClient.class}, (proxy, method, args) -> switch (method.getName()) {
+                case "login" -> {
+                    String username = (String) args[0];
+                    accounts.add(username);
+                    if (username.equals("bob")) {
+                        bobStarted.countDown();
+                        assertTrue(releaseBob.await(5, TimeUnit.SECONDS));
+                    }
+                    cookie.set("AVS=" + username);
+                    yield userInfo(username);
+                }
+                case "getAlbum" -> {
+                    requestCookie.set(cookie.get());
+                    yield null;
+                }
+                default -> throw new AssertionError(method.getName());
+            });
+        var service = new AuthService(jm, new MemoryCredentialStore(true));
+        service.login("alice", "first");
+        var bob = CompletableFuture.supplyAsync(() -> service.login("bob", "second"));
+        try {
+            assertTrue(bobStarted.await(5, TimeUnit.SECONDS));
+            assertEquals("cancelled", assertThrows(ApiException.class, service::restoreReadingSession).code());
+        } finally {
+            releaseBob.countDown();
+        }
+        assertEquals("bob", bob.get(5, TimeUnit.SECONDS).username());
+        assertEquals(List.of("alice", "bob"), accounts);
+        service.restoreReadingSession();
+        jm.getAlbum("42");
+        assertEquals(List.of("alice", "bob", "bob"), accounts);
+        assertEquals("AVS=bob", requestCookie.get());
+        assertEquals("bob", service.state().username());
+    }
+
     @Test
     void restoresSessionFromSavedCredentialsAfterRestart() {
         MemoryCredentialStore credentials = new MemoryCredentialStore(true);
@@ -212,22 +258,55 @@ class AuthServiceTest {
     }
 
     @Test
+    void logoutDuringRouteLoginClearsLateSessionBeforeRemoteLogoutRuns() throws Exception {
+        MemoryCredentialStore credentials = new MemoryCredentialStore(true);
+        credentials.save("alice", "secret");
+        Queue<Runnable> remoteTasks = new ArrayDeque<>();
+        var loginEntered = new CountDownLatch(1);
+        var releaseLogin = new CountDownLatch(1);
+        var session = new AtomicReference<String>();
+        JmClient jm = client(null, null, () -> session.set(null), () -> {
+            loginEntered.countDown();
+            try {
+                assertTrue(releaseLogin.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(error);
+            }
+            session.set("alice");
+        });
+        AuthService service = new AuthService(() -> jm, credentials, remoteTasks::add);
+        var recovery = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+            assertThrows(ApiException.class, service::reauthenticateAfterRouteChange));
+        try {
+            assertTrue(loginEntered.await(5, TimeUnit.SECONDS));
+            service.logout();
+            assertFalse(service.state().loggedIn());
+        } finally {
+            releaseLogin.countDown();
+        }
+        assertEquals("cancelled", recovery.get(5, TimeUnit.SECONDS).code());
+        assertNull(session.get());
+        remoteTasks.remove().run();
+        assertNull(session.get());
+        assertFalse(service.state().loggedIn());
+        assertNull(credentials.loadDirectly());
+    }
+
+    @Test
     void logoutInvalidatesAutoLoginBeforeCredentialsAreLoaded() throws Exception {
         MemoryCredentialStore credentials = new MemoryCredentialStore(true);
         credentials.save("alice", "secret");
-        CountDownLatch loginEntered = new CountDownLatch(1);
-        CountDownLatch releaseLogin = new CountDownLatch(1);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        AuthService service = new AuthService(
-                client(null, null, () -> { }, () -> {
-                    loginEntered.countDown();
-                    try {
-                        assertTrue(releaseLogin.await(5, TimeUnit.SECONDS));
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                        throw new AssertionError(interrupted);
-                    }
-                }), credentials);
+        CountDownLatch releaseLogin = new CountDownLatch(1);
+        AuthService service = new AuthService(client(null, null, () -> {}, () -> {
+            try {
+                assertTrue(releaseLogin.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+        }), credentials);
         credentials.blockNextLoad();
 
         Thread autoLogin = new Thread(() -> {
@@ -243,7 +322,6 @@ class AuthServiceTest {
         Thread logout = new Thread(service::logout);
         logout.start();
         credentials.releaseLoad.countDown();
-        assertTrue(loginEntered.await(5, TimeUnit.SECONDS));
         long logoutDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (credentials.loadDirectly() != null && System.nanoTime() < logoutDeadline) {
             Thread.sleep(10);
@@ -300,7 +378,7 @@ class AuthServiceTest {
                         case "login" -> {
                             loginAction.run();
                             if (loginFailure != null) throw loginFailure;
-                            yield userInfo();
+                            yield userInfo((String) arguments[0]);
                         }
                         case "logout" -> {
                             logoutAction.run();
@@ -313,9 +391,9 @@ class AuthServiceTest {
         );
     }
 
-    private static JmUserInfo userInfo() {
+    private static JmUserInfo userInfo(String username) {
         return new JmUserInfo(
-                "user-1", "alice", "alice@example.invalid", true, "avatar.jpg", "Alice",
+                "user-1", username, "alice@example.invalid", true, "avatar.jpg", "Alice",
                 "", "", 10, 2, 3, "Level 3", 100, 50, 0.5, 100);
     }
 

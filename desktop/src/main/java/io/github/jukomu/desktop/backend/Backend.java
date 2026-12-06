@@ -33,6 +33,7 @@ import io.github.jukomu.desktop.feature.localfile.data.LocalFileStore;
 import io.github.jukomu.desktop.feature.localfile.management.LocalFileManagementService;
 import io.github.jukomu.desktop.feature.network.ImageHostOptimizer;
 import io.github.jukomu.desktop.feature.network.NetworkService;
+import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
 import io.github.jukomu.desktop.feature.network.model.NetworkProbeEvent;
 import io.github.jukomu.desktop.feature.notification.DesktopNotificationSink;
 import io.github.jukomu.desktop.feature.notification.DesktopTaskNotificationService;
@@ -48,7 +49,6 @@ import io.github.jukomu.desktop.feature.update.DesktopUpdateService;
 import io.github.jukomu.desktop.lifecycle.CloseSequence;
 import io.github.jukomu.jmcomic.api.client.JmClient;
 import io.github.jukomu.jmcomic.api.client.JmDownloadClient;
-import io.github.jukomu.jmcomic.core.JmComic;
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.jmcomic.core.config.JmConfiguration;
 import io.javalin.Javalin;
@@ -278,7 +278,7 @@ public final class Backend implements AutoCloseable {
                     .retryTimes(3)
                     .build();
                 JmcomicSessionManager.Factory clientFactory = providedClientFactory == null
-                    ? () -> JmComic.newApiClientAsync(configuration).thenApply(client -> {
+                    ? () -> ReadingApiRoutes.createClient(configuration).thenApply(client -> {
                     try {
                         applySavedRoute(client, settingsService);
                         applySavedImageRoute(settingsService);
@@ -296,9 +296,12 @@ public final class Backend implements AutoCloseable {
                 JmcomicSessionManager clientSession = startedClientSession;
                 albumCoverUrl = id -> requireApiClient(clientSession).getAlbumCoverUrl(id, "_3x4");
                 networkOperations = new NetworkService.Operations(
-                    () -> requireApiClient(clientSession).getDomainStates(),
+                    () -> ReadingApiRoutes.of(requireApiClient(clientSession)).states(),
                     () -> requireApiClient(clientSession).getDomainLatency(),
-                    () -> requireApiClient(clientSession).reprobeDomains(),
+                    () -> {
+                        var client = requireApiClient(clientSession);
+                        ReadingApiRoutes.of(client).refresh();
+                    },
                     () -> requireApiClient(clientSession).recoverNetwork(),
                     () -> clientSession.getClient() != null,
                     clientSession::startOrRetry);
@@ -518,7 +521,7 @@ public final class Backend implements AutoCloseable {
 
         String domain = route.apiRouteDomain();
         if (isSavedDomainCurrent(domain, client.getDomainStates())) {
-            client.useDomain(domain);
+            ReadingApiRoutes.of(client).select(client, domain);
             return client;
         }
 

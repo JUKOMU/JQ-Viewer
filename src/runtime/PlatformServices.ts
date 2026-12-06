@@ -222,7 +222,7 @@ export interface LocalFileService {
   ): Promise<{ success: boolean; updatedDownloads: number; updatedLocalFiles: number }>
   openLocalFile(file: FileRef): Promise<{ success: boolean }>
   openLocalFileFolder(file: FileRef): Promise<{ success: boolean }>
-  getPdfInfo(file: FileRef): Promise<{ pageCount: number }>
+  getPdfInfo(file: FileRef): Promise<{ pageCount: number; fileName?: string }>
   getCbzInfo(file: FileRef): Promise<CbzDocumentInfo>
   onProgress(handler: (event: ExportProgressEvent) => void): Promise<ListenerHandle>
 }

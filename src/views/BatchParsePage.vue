@@ -908,7 +908,7 @@ async function handleCardRead(item: SearchResultItem) {
     const photo = await JmcomicService.getPhoto(item.id)
     await router.push({
       path: `/album/${item.id}/read/${photo.id}`,
-      query: { title: item.title, total: String(photo.images.length) },
+      query: { title: item.title, coverUrl: item.coverUrl, total: String(photo.images.length) },
     })
   } catch {
     await showToast('获取章节失败', 'danger')

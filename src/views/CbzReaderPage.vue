@@ -112,6 +112,7 @@ import { normalizeRuntimeError } from '@/runtime/errors'
 import { JmcomicService, sanitizeError, showToast } from '@/services/JmcomicService'
 import { SettingsStore } from '@/services/SettingsService'
 import { createLocalReaderSession, type LocalReaderSession } from '@/services/LocalReaderSession'
+import { readerMetadataObjectKey, useReaderSnapshotMetadata } from '@/composables/useReaderSnapshotMetadata'
 import { HistoryService } from '@/services/HistoryService'
 import ReaderTopToolbar from '@/components/reader/ReaderTopToolbar.vue'
 import ReaderBottomToolbar from '@/components/reader/ReaderBottomToolbar.vue'
@@ -131,6 +132,8 @@ const runtime = getRuntime()
 const readerCapabilities = runtime.services.reader
 const isDesktopRuntime = runtime.platform !== 'android'
 const fileRef = asFileRef((route.query.fileRef as string) || '')
+const readerObjectKey = readerMetadataObjectKey(route)
+let disposed = false
 const displayTitle = computed(() => (route.query.title as string) || 'CBZ')
 const albumId = computed(() => (route.query.albumId as string) || '')
 const chapterId = computed(() => (route.query.chapterId as string) || albumId.value)
@@ -155,6 +158,7 @@ const failedMessages = ref<Map<number, string>>(new Map())
 const verticalViewRef = ref<InstanceType<typeof VerticalScrollView> | null>(null)
 const horizontalViewRef = ref<InstanceType<typeof HorizontalPageView> | null>(null)
 const updateReaderCurrentPage = inject<(page: number) => void>('updateReaderCurrentPage', () => {})
+const resetReaderMetadata = useReaderSnapshotMetadata()
 
 let volumeKeyListener: ListenerHandle | null = null
 let readerActive = false
@@ -385,6 +389,60 @@ const recordHistory = () => {
 
 const goBack = () => (window.history.length > 1 ? router.back() : void router.push('/home'))
 
+// 首次挂载和缓存页激活共用加载流程，同一会话只初始化一次。
+let loading = false
+const loadReader = async () => {
+  if (loading || readerSession) return
+  loading = true
+  try {
+    const retainedVolumes = JSON.parse(String(route.query.retainedVolumes ?? '[]')) as {
+      fileRef: string
+    }[]
+    const volumes = retainedVolumes.length ? retainedVolumes : [{ fileRef: String(fileRef) }]
+    const infos = await Promise.all(
+      volumes.map((volume) => JmcomicService.getCbzInfo(asFileRef(volume.fileRef))),
+    )
+    if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
+    const query = route.query
+    const updateMetadata = resetReaderMetadata()
+    const pageCount = infos.reduce((total, info) => total + info.pageCount, 0)
+    if (pageCount <= 0) throw new Error('CBZ 中没有可阅读图片')
+    readerSession = createLocalReaderSession(route.query, pageCount)
+    updateMetadata({ title: (query.title as string) || infos[0].title || displayTitle.value })
+    if (coverUrl.value) {
+      updateMetadata({ coverUrl: coverUrl.value })
+    } else {
+      // 整本使用声明封面，章节阅读使用章节起始页；翻页不参与封面选择。
+      const coverPage = readerSession.scope === 'file' ? infos[0].coverPage || 1 : 1
+      const pageCover = runtime.resources.cbzPageUrl({
+        file: asFileRef(readerSession.fileRefForPage(coverPage)),
+        page: readerSession.physicalPage(coverPage),
+      })
+      if (query.albumId) {
+        void JmcomicService.getAlbum(query.albumId as string).then((album) => {
+          updateMetadata({ coverUrl: album.image || pageCover })
+        }).catch((error) => {
+          console.warn('[CbzReaderPage] 读取作品封面失败，使用文件页面', error)
+          updateMetadata({ coverUrl: pageCover })
+        })
+      } else {
+        updateMetadata({ coverUrl: pageCover })
+      }
+    }
+    totalCount.value = readerSession.totalPages
+    const initialPage = readerSession.initialPage(route.query.page)
+    moveToIndex(initialPage - 1)
+    recordHistory()
+  } catch (error) {
+    if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
+    const failure = normalizeRuntimeError(error)
+    await showToast(sanitizeError(failure, 'CBZ 文件无法打开'), 'danger')
+    router.back()
+  } finally {
+    loading = false
+  }
+}
+
 onMounted(async () => {
   if (!fileRef) {
     await showToast('缺少 CBZ 文件引用', 'danger')
@@ -392,30 +450,15 @@ onMounted(async () => {
     return
   }
   activateReader()
-  try {
-    const retainedVolumes = JSON.parse(String(route.query.retainedVolumes ?? '[]')) as {
-      fileRef: string
-    }[]
-    const volumes = retainedVolumes.length ? retainedVolumes : [{ fileRef: String(fileRef) }]
-    const pageCount = (await Promise.all(
-      volumes.map((volume) => JmcomicService.getCbzInfo(asFileRef(volume.fileRef))),
-    )).reduce((total, info) => total + info.pageCount, 0)
-    if (pageCount <= 0) throw new Error('CBZ 中没有可阅读图片')
-    readerSession = createLocalReaderSession(route.query, pageCount)
-    totalCount.value = readerSession.totalPages
-    const initialPage = readerSession.initialPage(route.query.page)
-    moveToIndex(initialPage - 1)
-    recordHistory()
-  } catch (error) {
-    const failure = normalizeRuntimeError(error)
-    await showToast(sanitizeError(failure, 'CBZ 文件无法打开'), 'danger')
-    router.back()
-  }
+  await loadReader()
 })
-
-onActivated(activateReader)
+onActivated(() => {
+  activateReader()
+  if (fileRef) return loadReader()
+})
 onDeactivated(deactivateReader)
 onUnmounted(() => {
+  disposed = true
   if (toolbarTimer) clearTimeout(toolbarTimer)
   deactivateReader()
 })

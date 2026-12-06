@@ -2178,7 +2178,12 @@ const onRead = async (entry: CompletedEntry | DownloadTask) => {
   }
   void router.push({
     path: `/album/${dt.albumId}/read/${dt.chapterId}`,
-    query: { title: dt.chapterTitle, total: String(dt.totalPages), source: 'download' },
+    query: {
+      title: dt.chapterTitle || dt.albumTitle,
+      coverUrl: dt.coverUrl,
+      total: String(dt.totalPages),
+      source: 'download',
+    },
   })
 }
 

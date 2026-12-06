@@ -16,6 +16,35 @@ export function createResourceResolver(fetcher: BackendFetch): ResourceResolver 
       `/${type}/${encodeURIComponent(photoId)}/${sortOrder}`,
     pdfDocumentUrl: (file: FileRef) => `/pdf/${encodeFileRef(file)}`,
     cbzPageUrl: ({ file, page }) => `/cbz-page/${encodeFileRef(file)}/${page}`,
+    readRemoteImage: {
+      available: true,
+      api: {
+        async getBlob(url, { signal, timeoutMs }) {
+          signal.throwIfAborted()
+          const requestId = crypto.randomUUID()
+          const abort = () => {
+            void fetcher(`/remote-image/cancel?requestId=${requestId}`, { method: 'POST' })
+              .then((response) => {
+                if (!response.ok) throw new Error(`取消封面请求失败：${response.status}`)
+              }).catch((error) => console.warn('取消阅读快照封面请求失败', error))
+          }
+          signal.addEventListener('abort', abort, { once: true })
+          try {
+            const response = await fetcher(
+              `/remote-image?url=${encodeURIComponent(url)}&requestId=${requestId}&timeoutMs=${timeoutMs}`,
+              { signal },
+            )
+            if (!response.ok) throw new Error(`读取封面失败：${response.status}`)
+            if (!response.headers.get('content-type')?.toLowerCase().startsWith('image/')) {
+              throw new Error('封面地址未返回图片')
+            }
+            return await response.blob()
+          } finally {
+            signal.removeEventListener('abort', abort)
+          }
+        },
+      },
+    },
     renderPdfPage: {
       available: true,
       api: {

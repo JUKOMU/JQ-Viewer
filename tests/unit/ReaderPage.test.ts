@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, type PropType } from 'vue'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ImageInfo, PhotoDetail, PreloadResult } from '@/services/JmcomicTypes'
+import { createReaderMetadataUpdaterKey } from '@/composables/useReaderSnapshotMetadata'
 
 const mocks = vi.hoisted(() => ({
   runtimePlatform: 'windows' as 'android' | 'windows',
@@ -11,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   persistReaderWidthPercent: vi.fn(),
   setRouteSource: undefined as undefined | ((source?: string) => void),
   setRouteChapterId: undefined as undefined | ((chapterId: string) => void),
+  setRouteCover: undefined as undefined | ((cover: string) => void),
+  updateMetadata: vi.fn(() => true),
   router: {
     back: vi.fn(),
     push: vi.fn(),
@@ -28,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   addVolumeKeyListener: vi.fn(),
   imageReadyHandler: null as null | ((sortOrder: number, sessionId: string) => void),
   imageFailedHandler: null as null | ((sortOrder: number, sessionId: string) => void),
+  coverReadyHandler: null as null | ((sortOrder: number, sessionId: string) => void),
   autoShowToolbarAtEnd: false,
   readerAtBottom: false,
   transitionAfterEnter: undefined as (() => void) | undefined,
@@ -47,8 +51,9 @@ vi.mock('vue-router', async () => {
     query: {} as Record<string, string>,
   })
   mocks.setRouteSource = (source) => {
-    route.query = source ? { source } : {}
+    route.query = { coverUrl: 'https://example.com/cover.jpg', ...(source ? { source } : {}) }
   }
+  mocks.setRouteCover = (cover) => { route.query.coverUrl = cover }
   mocks.setRouteChapterId = (chapterId) => {
     route.params = { ...route.params, chapterId }
   }
@@ -241,6 +246,7 @@ const deferred = <T>() => {
 const mountReader = () =>
   mount(ReaderPage, {
     global: {
+      provide: { [createReaderMetadataUpdaterKey as symbol]: () => mocks.updateMetadata },
       stubs: {
         transition: defineComponent({
           inheritAttrs: false,
@@ -292,6 +298,7 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     mocks.transitionEnterCancelled = undefined
     mocks.imageReadyHandler = null
     mocks.imageFailedHandler = null
+    mocks.coverReadyHandler = null
     mocks.getDownloadedPhoto.mockResolvedValue(makePhoto())
     mocks.getPhoto.mockResolvedValue(makePhoto())
     mocks.getAlbum.mockRejectedValue(new Error('skip history metadata'))
@@ -299,8 +306,9 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     mocks.cancelPreload.mockResolvedValue({ success: true })
     mocks.retryImage.mockResolvedValue({ success: true })
     mocks.addImageReadyListener.mockImplementation(
-      (_photoId: string, handler: (sortOrder: number, sessionId: string) => void) => {
-        mocks.imageReadyHandler = handler
+      (_photoId: string, handler: (sortOrder: number, sessionId: string) => void, options?: { type: string }) => {
+        if (options?.type === 'thumb') mocks.coverReadyHandler = handler
+        else mocks.imageReadyHandler = handler
         return Promise.resolve({ remove: mocks.listenerRemove })
       },
     )
@@ -350,6 +358,78 @@ describe('ReaderPage 在线/离线统一图片加载', () => {
     settings.vm.$emit('update:display-mode', false)
     await settle()
     expect(wrapper.findComponent(HorizontalPageViewStub).attributes('width-percent')).toBe('45')
+    wrapper.unmount()
+  })
+
+  test('缺作品封面时补章节首图，翻页只更新阅读位置', async () => {
+    mocks.setRouteCover?.('')
+    mocks.preloadImages.mockImplementation((_photoId, _images, type) =>
+      Promise.resolve({ cached: type === 'thumb' ? [1] : [], pending: [] }),
+    )
+    const wrapper = mountReader()
+    await settle()
+    expect(mocks.updateMetadata).toHaveBeenCalledWith({ title: '章节 1' })
+    expect(mocks.updateMetadata).toHaveBeenCalledWith({
+      thumbnailUrl: 'jqviewer.local/chapter-1/thumb/1',
+    })
+    const coverCalls = () => mocks.preloadImages.mock.calls.filter((call) => call[2] === 'thumb')
+    expect(coverCalls()).toHaveLength(1)
+    wrapper.findComponent(VerticalScrollViewStub).vm.$emit('update:current-index', 3)
+    await settle()
+    expect(coverCalls()).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  test('首图 pending 时等待本次缩略图就绪，重复事件不重复生成封面', async () => {
+    mocks.setRouteCover?.('')
+    mocks.preloadImages.mockResolvedValue({ cached: [], pending: [1] })
+    const wrapper = mountReader()
+    await settle()
+    const session = mocks.preloadImages.mock.calls.find((call) => call[2] === 'thumb')![3].sessionId
+    const thumbnail = { thumbnailUrl: 'jqviewer.local/chapter-1/thumb/1' }
+    expect(mocks.updateMetadata).not.toHaveBeenCalledWith(thumbnail)
+    mocks.coverReadyHandler!(1, 'other-session')
+    mocks.coverReadyHandler!(2, session)
+    expect(mocks.updateMetadata).not.toHaveBeenCalledWith(thumbnail)
+    mocks.coverReadyHandler!(1, session)
+    mocks.coverReadyHandler!(1, session)
+    await settle()
+    expect(mocks.updateMetadata.mock.calls.filter(([patch]) => patch.thumbnailUrl)).toHaveLength(1)
+    expect(mocks.updateMetadata).toHaveBeenCalledWith(thumbnail)
+    wrapper.unmount()
+  })
+
+  test('切章后丢弃上一章的缩略图就绪事件', async () => {
+    mocks.setRouteCover?.('')
+    mocks.preloadImages.mockResolvedValue({ cached: [], pending: [1] })
+    const wrapper = mountReader()
+    await settle()
+    const session = mocks.preloadImages.mock.calls.find((call) => call[2] === 'thumb')![3].sessionId
+    const oldReady = mocks.coverReadyHandler!
+    mocks.setRouteChapterId?.('chapter-2')
+    await settle()
+    mocks.updateMetadata.mockClear()
+    oldReady(1, session)
+    await settle()
+    expect(mocks.updateMetadata).not.toHaveBeenCalledWith({ thumbnailUrl: 'jqviewer.local/chapter-1/thumb/1' })
+    wrapper.unmount()
+  })
+
+  test('切章传递目标章节标题和作品封面', async () => {
+    mocks.getAlbum.mockResolvedValue({
+      title: '作品', image: 'https://example.com/cover.jpg', authors: [],
+      photoMetas: [
+        { id: 'chapter-1', title: '章节一', sortOrder: 1 },
+        { id: 'chapter-2', title: '章节二', sortOrder: 2 },
+      ],
+    })
+    const wrapper = mountReader()
+    await settle()
+    wrapper.findComponent(ReaderBottomToolbarStub).vm.$emit('select-chapter', 'chapter-2')
+    expect(mocks.router.replace).toHaveBeenCalledWith(expect.objectContaining({
+      params: { albumId: 'album-1', chapterId: 'chapter-2' },
+      query: { title: '章节二', coverUrl: 'https://example.com/cover.jpg' },
+    }))
     wrapper.unmount()
   })
 

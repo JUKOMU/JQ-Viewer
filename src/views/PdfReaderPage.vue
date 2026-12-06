@@ -118,6 +118,7 @@ import { JmcomicService, sanitizeError, showToast } from '@/services/JmcomicServ
 import { SettingsStore } from '@/services/SettingsService'
 import { HistoryService } from '@/services/HistoryService'
 import { createLocalReaderSession, type LocalReaderSession } from '@/services/LocalReaderSession'
+import { readerMetadataObjectKey, useReaderSnapshotMetadata, type ReaderMetadataUpdater } from '@/composables/useReaderSnapshotMetadata'
 import * as pdfjsLib from 'pdfjs-dist'
 import {
   buildPdfDocumentParams,
@@ -163,11 +164,15 @@ const readerCapabilities = runtime.services.reader
 const isDesktopRuntime = runtime.platform !== 'android'
 
 const updateReaderCurrentPage = inject<(page: number) => void>('updateReaderCurrentPage', () => {})
+const resetReaderMetadata = useReaderSnapshotMetadata()
 
 // ---- 路由参数 ----
 // 路由通过 fileRef 传入平台文件引用，而不是可直接拼接的绝对路径。
 const fileRef = asFileRef((route.query.fileRef as string) || '')
-const displayTitle = computed(() => (route.query.title as string) || 'PDF')
+const readerObjectKey = readerMetadataObjectKey(route)
+const fileTitle = ref('')
+const displayTitle = computed(() => (route.query.title as string) || fileTitle.value || 'PDF')
+let disposed = false
 const albumId = computed(() => (route.query.albumId as string) || '')
 const chapterId = computed(() => (route.query.chapterId as string) || albumId.value)
 const historyChapterId = computed(() =>
@@ -1083,17 +1088,40 @@ const onProgressInput = (page1Based: number) => {
 }
 
 // ---- 浏览历史 ----
-const recordBrowseHistory = () => {
+const recordBrowseHistory = (updateMetadata: ReaderMetadataUpdater) => {
   const aId = albumId.value
-  if (!aId) return
   const cId = historyChapterId.value
   const aTitle = albumTitle.value
   const aCover = coverUrl.value
   const aAuthors = authors.value
   const cTitle = displayTitle.value
+  const session = readerSession!
+  const saveCover = (cover: string) => {
+    if (cover) {
+      updateMetadata({ coverUrl: cover })
+      return
+    }
+    const renderer = runtime.resources.renderPdfPage
+    if (!renderer.available) return
+    // 章节逻辑第一页映射到对应分卷与物理页，小尺寸封面随快照保存。
+    void renderer.api.getUrl({
+      file: asFileRef(session.fileRefForPage(1)),
+      page: session.physicalPage(1),
+      targetWidth: 360,
+    }).then((thumbnailUrl) => {
+      updateMetadata({ thumbnailUrl })
+    }).catch((error) => {
+      console.warn('[PdfReaderPage] 读取快照封面失败', error)
+    })
+  }
+  if (!aId) {
+    saveCover(aCover)
+    return
+  }
 
   JmcomicService.getAlbum(aId)
     .then((album) => {
+      saveCover(aCover || album.image)
       HistoryService.recordBrowse({
         albumId: aId,
         albumTitle: album.title || aTitle,
@@ -1105,6 +1133,7 @@ const recordBrowseHistory = () => {
       })
     })
     .catch(() => {
+      saveCover(aCover)
       HistoryService.recordBrowse({
         albumId: aId,
         albumTitle: aTitle || cTitle,
@@ -1115,6 +1144,12 @@ const recordBrowseHistory = () => {
         ...(fileId.value > 0 ? { fileId: fileId.value } : {}),
       })
     })
+}
+
+const releasePdfDocuments = () => {
+  for (const document of pdfDocsByRef.values()) void document.destroy()
+  pdfDocsByRef.clear()
+  pdfDoc = null
 }
 
 const loadPdfDocument = async () => {
@@ -1128,17 +1163,21 @@ const loadPdfDocument = async () => {
   try {
     for (const volumeRef of volumeRefs) {
       const arrayBuffer = await fetchPdfArrayBuffer(volumeRef)
+      if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return 0
       const document = await pdfjsLib.getDocument(buildPdfDocumentParams(arrayBuffer)).promise
+      if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) {
+        void document.destroy()
+        return 0
+      }
       pdfDocsByRef.set(String(volumeRef), document)
     }
     pdfDoc = pdfDocsByRef.get(String(fileRef)) ?? pdfDocsByRef.values().next().value ?? null
     nativePdfMode = false
     return [...pdfDocsByRef.values()].reduce((total, document) => total + document.numPages, 0)
   } catch (e) {
+    if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return 0
     console.warn('[PdfReaderPage] pdf.js failed, using native renderer fallback', e)
-    for (const document of pdfDocsByRef.values()) document.destroy()
-    pdfDocsByRef.clear()
-    pdfDoc = null
+    releasePdfDocuments()
     const renderer = getRuntime().resources.renderPdfPage
     if (!renderer.available) {
       throw new RuntimeError('unavailable', '当前平台不支持原生 PDF 页面渲染')
@@ -1146,6 +1185,8 @@ const loadPdfDocument = async () => {
     const pageCounts = await Promise.all(
       volumeRefs.map((volumeRef) => JmcomicService.getPdfInfo(volumeRef)),
     )
+    if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return 0
+    fileTitle.value = pageCounts[0].fileName || ''
     nativePdfMode = true
     return pageCounts.reduce((total, info) => total + info.pageCount, 0)
   }
@@ -1161,26 +1202,33 @@ const goBack = () => {
 }
 
 // ---- 生命周期 ----
-onMounted(async () => {
-  if (!fileRef) {
-    await showToast('缺少文件路径', 'danger')
-    router.back()
-    return
-  }
-
-  activateReaderRuntime()
-  clearNativeImageFailures()
-  bindRenderResizeObserver()
-  activeRenderRange = null
-  pendingSeekIndex = null
-  if (dragPreviewTimer) {
-    clearTimeout(dragPreviewTimer)
-    dragPreviewTimer = null
-  }
-
+// 首次挂载和缓存页激活共用加载流程，同一会话只初始化一次。
+let loading = false
+const loadReader = async () => {
+  if (loading || readerSession) return
+  loading = true
   try {
     const total = await loadPdfDocument()
+    if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
     if (total <= 0) throw new Error('PDF 页数异常')
+    const updateMetadata = resetReaderMetadata()
+    if (route.query.title) updateMetadata({ title: route.query.title as string })
+    if (coverUrl.value) updateMetadata({ coverUrl: coverUrl.value })
+    if (!route.query.title) {
+      if (fileTitle.value) {
+        updateMetadata({ title: fileTitle.value })
+      } else {
+        void JmcomicService.getPdfInfo(fileRef).then((info) => {
+          if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
+          if (info.fileName) {
+            fileTitle.value = info.fileName
+            updateMetadata({ title: info.fileName })
+          }
+        }).catch((error) => {
+          console.warn('[PdfReaderPage] 读取文件名失败', error)
+        })
+      }
+    }
     // pdf.js 失败后可能切换到 native renderer；以实际 renderer 的限制重新建立基线。
     renderTargetWidth = getRenderTargetWidth()
     readerSession = createLocalReaderSession(route.query, total)
@@ -1203,8 +1251,9 @@ onMounted(async () => {
       }
     })
 
-    recordBrowseHistory()
+    recordBrowseHistory(updateMetadata)
   } catch (e: any) {
+    if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
     if (e instanceof PdfLoadError) {
       await showToast(sanitizeError(e, 'PDF 文件读取失败'), 'danger')
     } else if (e instanceof TypeError && e.message === 'Failed to fetch') {
@@ -1224,12 +1273,35 @@ onMounted(async () => {
       }
     }
     router.back()
+  } finally {
+    loading = false
+    // 中断的合订本可能已打开部分分卷，重试前释放这些文档。
+    if (!readerSession) releasePdfDocuments()
   }
+}
+
+onMounted(async () => {
+  if (!fileRef) {
+    await showToast('缺少文件路径', 'danger')
+    router.back()
+    return
+  }
+  activateReaderRuntime()
+  clearNativeImageFailures()
+  bindRenderResizeObserver()
+  activeRenderRange = null
+  pendingSeekIndex = null
+  if (dragPreviewTimer) {
+    clearTimeout(dragPreviewTimer)
+    dragPreviewTimer = null
+  }
+  await loadReader()
 })
 
 onActivated(() => {
   activateReaderRuntime()
   clearNativeImageFailures()
+  if (!readerSession && fileRef) return loadReader()
   nextTick(() => {
     refreshRenderTargetWidth()
     goToIndex(currentIndex.value, 'route')
@@ -1241,6 +1313,7 @@ onDeactivated(() => {
 })
 
 onUnmounted(() => {
+  disposed = true
   clearToolbarTapTimer()
   deactivateReaderRuntime()
   renderResizeObserver?.disconnect()
@@ -1255,9 +1328,7 @@ onUnmounted(() => {
   }
   renderedPages.clear()
 
-  for (const document of pdfDocsByRef.values()) document.destroy()
-  pdfDocsByRef.clear()
-  pdfDoc = null
+  releasePdfDocuments()
 })
 </script>
 

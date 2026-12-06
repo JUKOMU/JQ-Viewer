@@ -251,6 +251,7 @@ export const ChapterSourceService = {
         path: `/album/${metadata.albumId}/read/${metadata.chapterId}`,
         query: {
           title: metadata.chapterTitle || metadata.albumTitle,
+          coverUrl: metadata.coverUrl || (source.kind === 'download' ? source.task.coverUrl : ''),
           total: String(totalPages),
           ...(page ? { page: String(page) } : {}),
           ...(source.kind === 'download' ? { source: 'download' } : {}),

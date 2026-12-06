@@ -121,6 +121,7 @@ const route = useRoute()
 const router = useRouter()
 const albumId = computed(() => route.params.albumId as string)
 const albumTitle = ref('')
+const albumCoverUrl = ref('')
 const showMode = ref<'downloaded' | 'all'>('downloaded')
 const loadingAll = ref(false)
 const allChapters = ref<PhotoMeta[]>([])
@@ -171,6 +172,7 @@ const toggleMode = async () => {
   try {
     const album = await JmcomicService.getAlbum(albumId.value)
     albumTitle.value = album.title
+    albumCoverUrl.value = album.image
     allChapters.value = album.photoMetas ?? []
   } finally {
     loadingAll.value = false
@@ -191,7 +193,8 @@ const openLocalChapter = async (chapter: LocalChapter) => {
       chapterId: chapter.chapterId,
       chapterTitle: chapter.chapterTitle,
       authors: chapter.sources.cbz?.file.authors || chapter.sources.pdf?.file.authors || '',
-      coverUrl: chapterCover(chapter) || '',
+      // 列表可以展示章节首图，阅读入口传递作品封面。
+      coverUrl: chapter.coverUrl || albumCoverUrl.value,
       totalPages: chapter.totalPages,
     }),
   )
@@ -205,7 +208,7 @@ const onOpenChapter = async (chapter: PhotoMeta) => {
   }
   await router.push({
     path: `/album/${albumId.value}/read/${chapter.id}`,
-    query: { title: chapter.title ?? '', total: '0' },
+    query: { title: chapter.title || albumTitle.value, coverUrl: albumCoverUrl.value, total: '0' },
   })
 }
 
@@ -215,6 +218,7 @@ onMounted(async () => {
   try {
     const album = await JmcomicService.getAlbum(albumId.value)
     albumTitle.value = album.title
+    albumCoverUrl.value = album.image
     allChapters.value = album.photoMetas ?? []
   } catch {
     // 离线时仍显示本地来源。

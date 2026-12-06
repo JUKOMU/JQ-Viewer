@@ -54,8 +54,10 @@ public class ExportNotificationHelper {
     }
 
     public void showComplete(int notificationId, String exportId, String format, String chapterTitle,
-                             String fileName, String outputFileRef, String detail) {
-        PendingIntent pendingIntent = createOpenIntent(notificationId, exportId, format, outputFileRef);
+                             String fileName, String outputFileRef, String albumId, String coverUrl,
+                             String detail) {
+        PendingIntent pendingIntent = createOpenIntent(notificationId, exportId, format,
+            outputFileRef, fileName, albumId, coverUrl);
 
         String message = fileName;
         if (detail != null && !detail.isEmpty()) {
@@ -78,7 +80,8 @@ public class ExportNotificationHelper {
     }
 
     private PendingIntent createOpenIntent(int notificationId, String exportId, String format,
-                                           String outputFileRef) {
+                                           String outputFileRef, String title, String albumId,
+                                           String coverUrl) {
         try {
             Intent openIntent;
             if ("zip".equals(format)) {
@@ -99,7 +102,11 @@ public class ExportNotificationHelper {
                 }
             } else {
                 String reader = "cbz".equals(format) ? "/cbz-reader" : "/pdf-reader";
-                String route = reader + "?fileRef=" + Uri.encode(outputFileRef);
+                // 作品 ID 用于补封面；通知仍按整份导出文件阅读，不推断为章节。
+                String route = reader + "?fileRef=" + Uri.encode(outputFileRef)
+                    + "&title=" + Uri.encode(title)
+                    + "&readingContext=file&albumId=" + Uri.encode(albumId == null ? "" : albumId)
+                    + "&coverUrl=" + Uri.encode(coverUrl == null ? "" : coverUrl);
                 openIntent = new Intent(context, MainActivity.class);
                 openIntent.setAction(MainActivity.ACTION_OPEN_ROUTE);
                 openIntent.putExtra(MainActivity.EXTRA_ROUTE, route);

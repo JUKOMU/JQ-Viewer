@@ -7,6 +7,7 @@ import io.github.jukomu.bridge.PluginCallSession;
 import io.github.jukomu.feature.auth.data.CredentialStore;
 import io.github.jukomu.feature.catalog.ApiCallback;
 import io.github.jukomu.feature.catalog.ApiService;
+import io.github.jukomu.jmcomic.api.exception.NetworkException;
 import io.github.jukomu.jmcomic.api.exception.ResponseException;
 import io.github.jukomu.platform.persistence.SettingsStore;
 import okhttp3.Cookie;
@@ -16,6 +17,7 @@ import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
@@ -166,6 +168,15 @@ public final class AuthPluginHandler {
                             } catch (RuntimeException logoutError) {
                                 LOGGER.warn("直接登录认证失败后无法发起远端注销 errorType={}",
                                     errorType(logoutError));
+                            }
+                        } else if (error instanceof NetworkException || error instanceof IOException
+                            || error instanceof ResponseException response && response.getErrorCode() >= 500) {
+                            synchronized (AuthPluginHandler.this) {
+                                // 换号网络失败后，只有仍在使用且保有凭据的账号可以继续换线。
+                                if (sessionActive && loginGeneration == authGeneration && memoryUsername != null
+                                    && SettingsStore.getInstance(context).getString(AUTH_USERNAME_KEY) != null) {
+                                    readingSessionGeneration = loginGeneration;
+                                }
                             }
                         }
                         trackedCall.reject(
@@ -437,17 +448,17 @@ public final class AuthPluginHandler {
             throw new IllegalStateException("线路已切换，请重新登录");
         }
         try {
-            JSONObject user = apiService.restoreReadingLogin(credentials[0], credentials[1], () -> {
+            apiService.restoreReadingLogin(credentials[0], credentials[1], () -> {
                 synchronized (this) {
                     return sessionActive && generation == authGeneration;
                 }
-            });
-            synchronized (this) {
-                if (!sessionActive || generation != authGeneration) {
-                    throw new IllegalStateException("认证状态已变化");
+            }, user -> {
+                synchronized (this) {
+                    if (!sessionActive || generation != authGeneration) return false;
+                    saveAuthState(SettingsStore.getInstance(context), user);
+                    return true;
                 }
-                saveAuthState(SettingsStore.getInstance(context), user);
-            }
+            });
         } catch (JSONException error) {
             throw new IllegalStateException("无法保存换线后的登录状态", error);
         }

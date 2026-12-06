@@ -106,6 +106,7 @@ public class AuthPluginContractInstrumentedTest {
             assertEquals("/login", request.url().encodedPath());
             String username = ((FormBody) request.body()).value(0);
             accounts.add(username);
+            if ("offline".equals(username)) throw new IOException("network unavailable");
             if ("bob".equals(username)) {
                 bobStarted.countDown();
                 try {
@@ -149,10 +150,42 @@ public class AuthPluginContractInstrumentedTest {
             assertTrue(next.stream().anyMatch(c -> c.name().equals("AVS") && c.value().equals("bob")));
             assertFalse(next.stream().anyMatch(c -> c.value().equals("alice")));
             assertEquals("bob", credentialStore.getUsername());
+            var failed = call("login", "username", "offline", "password", "third");
+            auth.login(failed);
+            assertTrue(failed.awaitCompletion(5, TimeUnit.SECONDS));
+            assertEquals("network", failed.rejectionCode);
+            auth.restoreReadingSession();
+            assertEquals(List.of("alice", "bob", "bob", "offline", "bob"), accounts);
+            assertEquals("bob", settingsStore.getString("auth_username"));
         } finally {
             releaseBob.countDown();
             executor.shutdownNow();
             timers.shutdownNow();
+        }
+    }
+
+    @Test
+    public void rejectedReadingLoginRemovesSdkCookieBeforeReturning() throws Exception {
+        var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        var jar = new JavaNetCookieJar(cookies);
+        var http = new OkHttpClient.Builder().cookieJar(jar).addInterceptor(chain -> {
+            var request = chain.request();
+            String timestamp = request.header("tokenparam").split(",")[0];
+            String encrypted = encryptLoginResponse("alice", timestamp);
+            return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(ResponseBody.create("{\"code\":200,\"data\":\"" + encrypted + "\"}", null)).build();
+        }).build();
+        try (var client = new JmApiClient(new JmConfiguration.Builder().build(), http, cookies,
+            new JmDomainManager(List.of("b.test")))) {
+            client.useDomain("b.test");
+            var service = new ApiService(client, null, null);
+            var album = HttpUrl.get("https://b.test/album");
+            assertThrows(IllegalStateException.class, () -> service.restoreReadingLogin("alice", "first",
+                () -> true, user -> {
+                    assertTrue(jar.loadForRequest(album).stream().anyMatch(cookie -> cookie.value().equals("alice")));
+                    return false;
+                }));
+            assertTrue(jar.loadForRequest(album).isEmpty());
         }
     }
 

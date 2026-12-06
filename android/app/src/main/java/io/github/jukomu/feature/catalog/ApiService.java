@@ -208,12 +208,26 @@ public class ApiService {
         }
     }
 
+    /** 在应用层认证锁内校验代次并保存用户信息，返回是否接受本次登录。 */
+    @FunctionalInterface
+    public interface ReadingLoginCommit {
+        boolean publish(JSONObject user) throws JSONException;
+    }
+
     /** 在调用方的网络线程登录，使等待线路恢复的请求能直接取得认证结果。 */
-    public JSONObject restoreReadingLogin(String username, String password, BooleanSupplier current)
-        throws JSONException {
+    public synchronized void restoreReadingLogin(String username, String password, BooleanSupplier current,
+                                                 ReadingLoginCommit commit) throws JSONException {
         long attempt = authSequence.get();
-        return loginOnCurrentThread(username, password, attempt,
+        JSONObject user = loginOnCurrentThread(username, password, attempt,
             () -> attempt == authSequence.get() && current.getAsBoolean());
+        // 业务层提交时若已退出，必须在下一次 SDK 登录或阅读请求开始前撤销本次 Cookie。
+        boolean published = false;
+        try {
+            published = commit.publish(user);
+            if (!published) throw new IllegalStateException("认证状态已变化");
+        } finally {
+            if (!published) client.logout();
+        }
     }
 
     private synchronized JSONObject loginOnCurrentThread(String username, String password, long attempt,

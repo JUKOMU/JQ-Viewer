@@ -32,7 +32,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** 按章节可读性筛选 API 域名，为每个 JM 会话维护独立的自动选线范围。 */
@@ -43,15 +42,17 @@ public final class ReadingApiRoutes {
     private static final Map<JmApiClient, WeakReference<ReadingApiRoutes>> BY_CLIENT =
         Collections.synchronizedMap(new WeakHashMap<>());
 
-    private record Snapshot(Map<String, Integer> states, Interceptor automaticRetry) {}
+    // 界面和 SDK 使用原始候选值，HTTP 路由和失败计数使用 OkHttp 规范化后的主机名。
+    private record Snapshot(Map<String, Integer> states, Map<String, Integer> hostStates,
+                            Interceptor automaticRetry) {}
 
     private final OkHttpClient probeHttp;
     private final List<String> domains;
     private final Object sessionLock = new Object();
-    private volatile Function<String, String> sessionRecovery;
+    private volatile Runnable sessionRecovery;
     private Supplier<String> usedDomain;
     private final int retries;
-    private volatile Snapshot snapshot = new Snapshot(Map.of(), null);
+    private volatile Snapshot snapshot = new Snapshot(Map.of(), Map.of(), null);
     private volatile String manualDomain;
 
     ReadingApiRoutes(OkHttpClient probeHttp, int retries, List<String> domains) {
@@ -61,11 +62,12 @@ public final class ReadingApiRoutes {
     }
 
     public static ReadingApiRoutes of(JmApiClient client) {
-        return BY_CLIENT.get(client).get();
+        var reference = BY_CLIENT.get(client);
+        return reference == null ? null : reference.get();
     }
 
-    /** 恢复会话并返回实际登录域名，用于释放在旧域名上构造的业务请求。 */
-    public void setSessionRecovery(Supplier<String> usedDomain, Function<String, String> recovery) {
+    /** 绑定当前登录域名和重登操作，恢复后从客户端读取实际使用的新域名。 */
+    public void setSessionRecovery(Supplier<String> usedDomain, Runnable recovery) {
         this.usedDomain = usedDomain;
         sessionRecovery = recovery;
     }
@@ -132,8 +134,12 @@ public final class ReadingApiRoutes {
 
     private String restoreSession(String host, Snapshot current) throws IOException {
         if (sessionRecovery == null) throw new IOException("当前线路需要重新登录");
-        String restored = sessionRecovery.apply(host);
-        if (!Integer.valueOf(0).equals(current.states().get(restored))) {
+        String restored = canonicalHost(usedDomain.get());
+        if (host.equals(restored)) {
+            sessionRecovery.run();
+            restored = canonicalHost(usedDomain.get());
+        }
+        if (restored == null || !Integer.valueOf(0).equals(current.hostStates().get(restored))) {
             throw new IOException("可读线路的登录会话尚未恢复");
         }
         return restored;
@@ -141,14 +147,14 @@ public final class ReadingApiRoutes {
 
     private boolean requiresNewHost(String host, Snapshot current) {
         return host != null && current.automaticRetry() != null && !host.equals(manualDomain)
-            && Integer.valueOf(-1).equals(current.states().get(host));
+            && Integer.valueOf(-1).equals(current.hostStates().get(host));
     }
 
     public void select(JmApiClient client, String domain) {
         synchronized (sessionLock) {
             if (domain == null) client.useAutoDomain();
             else client.useDomain(domain);
-            manualDomain = domain;
+            manualDomain = canonicalHost(domain);
         }
     }
 
@@ -158,17 +164,24 @@ public final class ReadingApiRoutes {
 
     /** 并行检查各域名，两阶段均完成后一次发布整轮结果。 */
     public synchronized void refresh() {
-        var checks = new LinkedHashMap<String, CompletableFuture<Boolean>>();
+        var roots = new LinkedHashMap<String, HttpUrl>();
+        var checks = new LinkedHashMap<HttpUrl, CompletableFuture<Boolean>>();
         for (String domain : domains) {
-            checks.put(domain, CompletableFuture.supplyAsync(() -> isReadable(domain)));
+            HttpUrl root = domainRoot(domain);
+            roots.put(domain, root);
+            if (root != null) {
+                checks.computeIfAbsent(root, url -> CompletableFuture.supplyAsync(() -> isReadable(url)));
+            }
         }
-        var states = new LinkedHashMap<String, Integer>();
+        var hostStates = new LinkedHashMap<String, Integer>();
         List<String> available = new ArrayList<>();
-        checks.forEach((domain, check) -> {
+        checks.forEach((root, check) -> {
             boolean readable = check.join();
-            states.put(domain, readable ? 0 : -1);
-            if (readable) available.add(domain);
+            hostStates.put(root.host(), readable ? 0 : -1);
+            if (readable) available.add(root.host());
         });
+        var states = new LinkedHashMap<String, Integer>();
+        roots.forEach((domain, root) -> states.put(domain, root == null ? -1 : hostStates.get(root.host())));
         Interceptor automatic = null;
         if (!available.isEmpty()) {
             // 复用 JM 的失败计数、重试和请求头处理，每轮候选独立于上一轮的在途请求。
@@ -177,8 +190,8 @@ public final class ReadingApiRoutes {
             automatic = new RetryAndDomainRedirectInterceptor(retries, manager);
         }
         synchronized (sessionLock) {
-            snapshot = new Snapshot(Collections.unmodifiableMap(states), automatic);
-            String active = sessionRecovery == null ? null : usedDomain.get();
+            snapshot = new Snapshot(Collections.unmodifiableMap(states), Map.copyOf(hostStates), automatic);
+            String active = sessionRecovery == null ? null : canonicalHost(usedDomain.get());
             if (requiresNewHost(active, snapshot)) {
                 try {
                     restoreSession(active, snapshot);
@@ -190,18 +203,26 @@ public final class ReadingApiRoutes {
         }
     }
 
-    private boolean isReadable(String domain) {
-        HttpUrl root;
+    private static String canonicalHost(String domain) {
+        HttpUrl root = domain == null ? null : domainRoot(domain);
+        return root == null ? null : root.host();
+    }
+
+    private static HttpUrl domainRoot(String domain) {
         try {
-            root = new HttpUrl.Builder().scheme("https").host(domain).build();
+            return new HttpUrl.Builder().scheme("https").host(domain).build();
         } catch (IllegalArgumentException invalidHost) {
             LOGGER.debug("章节探活收到无效 API 域名", invalidHost);
-            return false;
+            return null;
         }
-        var request = new Request.Builder().header("Authority", domain)
-            .header("Origin", "https://" + domain).header("Referer", "https://" + domain)
-            .header("Accept-Encoding", "identity");
+    }
+
+    private boolean isReadable(HttpUrl root) {
         try {
+            String authority = root.uri().getRawAuthority();
+            String origin = root.scheme() + "://" + authority;
+            var request = new Request.Builder().header("Authority", authority)
+                .header("Origin", origin).header("Referer", origin).header("Accept-Encoding", "identity");
             try (Response response = probeHttp.newCall(request.url(root.newBuilder()
                 .addPathSegment(JmConstants.API_SETTING).build()).head().build()).execute()) {
                 if (response.isRedirect() || response.code() >= 500) return false;
@@ -222,8 +243,8 @@ public final class ReadingApiRoutes {
                 String json = JmCryptoTool.decryptApiResponse(data.getAsString(), timestamp, JmConstants.APP_DATA_SECRET);
                 return hasReadableImages(JsonParser.parseString(json).getAsJsonObject());
             }
-        } catch (IOException | JsonParseException | IllegalStateException | JmComicException error) {
-            LOGGER.debug("章节探活失败 domain={} error={}", domain, error.getClass().getSimpleName());
+        } catch (IOException | IllegalArgumentException | JsonParseException | IllegalStateException | JmComicException error) {
+            LOGGER.debug("章节探活失败 domain={} error={}", root.host(), error.getClass().getSimpleName());
             return false;
         }
     }
@@ -237,7 +258,9 @@ public final class ReadingApiRoutes {
         for (JsonElement item : images.getAsJsonArray()) {
             JsonElement name = item.isJsonObject() ? item.getAsJsonObject().get("image") : item;
             if (name == null || !name.isJsonPrimitive() || !name.getAsJsonPrimitive().isString()) return false;
-            if (!name.getAsString().isBlank()) readable = true;
+            String filename = name.getAsString().strip();
+            if (!filename.isEmpty() && filename.indexOf('/') < 0 && filename.indexOf('\\') < 0
+                && !filename.equals(".") && !filename.equals("..")) readable = true;
         }
         return readable;
     }

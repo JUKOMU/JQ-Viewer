@@ -69,7 +69,9 @@ public class ReadingApiRoutesTest {
             client.useDomain("b.test");
             var service = new ApiService(client, null, null);
             var recovery = CompletableFuture.supplyAsync(() -> assertThrows(IllegalStateException.class,
-                () -> service.restoreReadingLogin("alice", "test", current::get)));
+                () -> service.restoreReadingLogin("alice", "test", current::get, user -> {
+                    throw new AssertionError("退出后不应提交登录状态");
+                })));
             try {
                 assertTrue(loginEntered.await(5, TimeUnit.SECONDS));
                 current.set(false);
@@ -84,7 +86,8 @@ public class ReadingApiRoutesTest {
 
     @Test
     public void chapterMustMatchAndContainAReadableFilename() {
-        for (String images : List.of("null", "[]", "[\" \"]", "[{}]", "[12]", "[null]")) {
+        for (String images : List.of("null", "[]", "[\" \"]", "[{}]", "[12]", "[null]",
+            "[\"/\"]", "[{\"image\":\"..\"}]", "[\"001.webp\",null]")) {
             assertFalse(ReadingApiRoutes.hasReadableImages(JsonParser.parseString(
                 "{\"id\":1064000,\"images\":" + images + "}").getAsJsonObject()));
         }
@@ -98,11 +101,15 @@ public class ReadingApiRoutesTest {
 
     @Test
     public void onlyReadableDomainsReceiveAutomaticRequestsUntilNextProbe() throws Exception {
-        var images = new ConcurrentHashMap<>(Map.of("a.test", "[]", "b.test", "[\"001.webp\"]"));
+        String readableHost = "xn--bcher-kva.test";
+        var images = new ConcurrentHashMap<>(Map.of("a.test", "[]", readableHost, "[\"001.webp\"]"));
         var probes = new ConcurrentHashMap<String, List<String>>();
         var http = new OkHttpClient.Builder().addInterceptor(chain -> {
             var request = chain.request();
             String host = request.url().host();
+            assertEquals(host, request.header("Authority"));
+            assertEquals("https://" + host, request.header("Origin"));
+            assertEquals("https://" + host, request.header("Referer"));
             probes.computeIfAbsent(host, key -> new CopyOnWriteArrayList<>())
                 .add(request.method() + " " + request.url().encodedPath());
             if (request.method().equals("HEAD")) {
@@ -113,10 +120,10 @@ public class ReadingApiRoutesTest {
             String chapter = "{\"id\":1064000,\"images\":" + images.get(host) + "}";
             return response(request, 200, "{\"code\":200,\"data\":\"" + encrypt(chapter, timestamp) + "\"}");
         }).build();
-        var hosts = List.of("b.test", "https://invalid.test", "a.test", "c.test");
+        var hosts = List.of("bücher.test", "https://invalid.test", "A.TEST", "c.test");
         var routes = new ReadingApiRoutes(http, 0, hosts);
         routes.refresh();
-        assertEquals(Map.of("a.test", -1, "b.test", 0, "c.test", -1, "https://invalid.test", -1), routes.states());
+        assertEquals(Map.of("A.TEST", -1, "bücher.test", 0, "c.test", -1, "https://invalid.test", -1), routes.states());
         assertEquals(hosts, List.copyOf(routes.states().keySet()));
         assertEquals(List.of("HEAD /setting", "GET /chapter"), probes.get("a.test"));
         assertEquals(List.of("HEAD /setting"), probes.get("c.test"));
@@ -127,30 +134,36 @@ public class ReadingApiRoutesTest {
         var read = new Request.Builder().url("https://" + JmConstants.PLACEHOLDER_HOST + "/chapter?id=42")
             .header("token", "test").build();
         try (var result = business.newCall(read).execute()) {
-            assertEquals("b.test", result.request().url().host());
+            assertEquals(readableHost, result.request().url().host());
         }
         // 登录会话可能仍指向刚刚探活失败的域名。
         var pinned = read.newBuilder().url("https://a.test/chapter?id=42").build();
         assertThrows(java.io.IOException.class,
             () -> business.newCall(pinned).execute());
-        var loginHost = new AtomicReference<>("a.test");
+        try (var sdk = new JmApiClient(new JmConfiguration.Builder().build(), new OkHttpClient(), new CookieManager(),
+            new JmDomainManager(hosts))) {
+            routes.select(sdk, "A.TEST");
+            assertEquals("A.TEST", sdk.getUsedDomain());
+            try (var result = business.newCall(pinned).execute()) {
+                assertEquals("a.test", result.request().url().host());
+            }
+            routes.select(sdk, null);
+        }
+        var loginHost = new AtomicReference<>("A.TEST");
         var loginStarted = new CountDownLatch(1);
         var cookieReady = new CountDownLatch(1);
-        routes.setSessionRecovery(loginHost::get, previousHost -> {
-            if (loginHost.get().equals(previousHost)) {
-                Request login = pinned.newBuilder().url("https://" + previousHost + "/login").build();
-                try (var signedIn = business.newCall(login).execute()) {
-                    loginHost.set(signedIn.request().url().host());
-                    loginStarted.countDown();
-                    assertTrue(cookieReady.await(5, TimeUnit.SECONDS));
-                } catch (InterruptedException error) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(error);
-                } catch (java.io.IOException error) {
-                    throw new AssertionError(error);
-                }
+        routes.setSessionRecovery(loginHost::get, () -> {
+            Request login = pinned.newBuilder().url("https://" + loginHost.get() + "/login").build();
+            try (var signedIn = business.newCall(login).execute()) {
+                loginHost.set(signedIn.request().url().host());
+                loginStarted.countDown();
+                assertTrue(cookieReady.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(error);
+            } catch (java.io.IOException error) {
+                throw new AssertionError(error);
             }
-            return loginHost.get();
         });
         var recovery = CompletableFuture.runAsync(routes::refresh);
         assertTrue(loginStarted.await(5, TimeUnit.SECONDS));
@@ -166,17 +179,17 @@ public class ReadingApiRoutesTest {
             assertTrue(entered.await(5, TimeUnit.SECONDS));
             assertThrows(java.util.concurrent.TimeoutException.class, () -> queuedRead.get(100, TimeUnit.MILLISECONDS));
             cookieReady.countDown();
-            assertEquals("b.test", queuedRead.get(5, TimeUnit.SECONDS));
+            assertEquals(readableHost, queuedRead.get(5, TimeUnit.SECONDS));
         } finally {
             cookieReady.countDown();
             waiting.shutdownNow();
         }
         recovery.get(5, TimeUnit.SECONDS);
         try (var result = business.newCall(pinned).execute()) {
-            assertEquals("b.test", loginHost.get());
-            assertEquals("b.test", result.request().url().host());
+            assertEquals(readableHost, loginHost.get());
+            assertEquals(readableHost, result.request().url().host());
         }
-        images.put("b.test", "[]");
+        images.put(readableHost, "[]");
         routes.refresh();
         assertTrue(routes.states().values().stream().allMatch(state -> state == -1));
         images.put("a.test", "[{\"image\":\"002.jpg\"}]");
@@ -184,10 +197,10 @@ public class ReadingApiRoutesTest {
         try (var result = business.newCall(read).execute()) {
             assertEquals("a.test", result.request().url().host());
         }
-        images.put("b.test", "[\"003.jpg\"]");
+        images.put(readableHost, "[\"003.jpg\"]");
         routes.refresh();
         try (var result = business.newCall(read).execute()) {
-            assertEquals("b.test", result.request().url().host());
+            assertEquals(readableHost, result.request().url().host());
         }
     }
 

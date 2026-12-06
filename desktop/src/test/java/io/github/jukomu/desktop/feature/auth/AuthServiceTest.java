@@ -37,6 +37,7 @@ class AuthServiceTest {
                 case "login" -> {
                     String username = (String) args[0];
                     accounts.add(username);
+                    if (username.equals("offline")) throw new NetworkException("network unavailable");
                     if (username.equals("bob")) {
                         bobStarted.countDown();
                         assertTrue(releaseBob.await(5, TimeUnit.SECONDS));
@@ -66,6 +67,11 @@ class AuthServiceTest {
         assertEquals(List.of("alice", "bob", "bob"), accounts);
         assertEquals("AVS=bob", requestCookie.get());
         assertEquals("bob", service.state().username());
+        assertEquals("network", assertThrows(ApiException.class, () -> service.login("offline", "third")).code());
+        service.restoreReadingSession();
+        jm.getAlbum("42");
+        assertEquals(List.of("alice", "bob", "bob", "offline", "bob"), accounts);
+        assertEquals("AVS=bob", requestCookie.get());
     }
 
     @Test
@@ -291,6 +297,55 @@ class AuthServiceTest {
         assertNull(session.get());
         assertFalse(service.state().loggedIn());
         assertNull(credentials.loadDirectly());
+    }
+
+    @Test
+    void logoutAfterSdkLoginBeforePublicationRevokesCookie() throws Exception {
+        var credentials = new MemoryCredentialStore(true);
+        var session = new AtomicReference<String>();
+        var restoring = new AtomicBoolean();
+        var recoveryThread = new AtomicReference<Thread>();
+        var cookieWritten = new CountDownLatch(1);
+        var releaseResponse = new CountDownLatch(1);
+        var jm = client(null, null, () -> session.set(null), () -> {
+            session.set("alice");
+            if (!restoring.get()) return;
+            recoveryThread.set(Thread.currentThread());
+            cookieWritten.countDown();
+            try {
+                assertTrue(releaseResponse.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(error);
+            }
+        });
+        Queue<Runnable> remoteTasks = new ArrayDeque<>();
+        var service = new AuthService(() -> jm, credentials, remoteTasks::add);
+        service.login("alice", "secret");
+        restoring.set(true);
+        var recovery = CompletableFuture.supplyAsync(() ->
+            assertThrows(ApiException.class, service::restoreReadingSession));
+        try {
+            assertTrue(cookieWritten.await(5, TimeUnit.SECONDS));
+            synchronized (service) {
+                releaseResponse.countDown();
+                // 等恢复线程返回 SDK 并等待提交锁，再让退出先取得新代次。
+                var threads = java.lang.management.ManagementFactory.getThreadMXBean();
+                long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (threads.getThreadInfo(recoveryThread.get().threadId()).getLockOwnerId()
+                    != Thread.currentThread().threadId()) {
+                    assertTrue(System.nanoTime() < until, "恢复线程未等待认证状态提交");
+                    Thread.sleep(1);
+                }
+                service.logout();
+            }
+            assertEquals("cancelled", recovery.get(5, TimeUnit.SECONDS).code());
+            assertNull(session.get());
+            assertFalse(service.state().loggedIn());
+            assertEquals(1, remoteTasks.size());
+        } finally {
+            releaseResponse.countDown();
+        }
     }
 
     @Test

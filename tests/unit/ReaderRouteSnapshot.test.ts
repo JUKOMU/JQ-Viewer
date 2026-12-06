@@ -195,6 +195,19 @@ test('重复同步同一对象保留补齐字段，切章后拒绝旧结果', as
   expect(snapshot().coverUrl).toBeUndefined()
 })
 
+test.each([['?page=3', 3], ['', 0]])('切章后立即中断按目标章节恢复 %s', async (query, page) => {
+  const router = await openApp(chapterPath)
+  updatePage(40)
+  const target = '/album/album-1/read/chapter-2' + query
+  await router.replace(target)
+  expect(snapshot()).toMatchObject({ fullPath: target, currentPage: page })
+  wrapper.unmount()
+  const restarted = await openApp('/home')
+  await wrapper.get('button[aria-label="继续阅读 未命名作品"]').trigger('click')
+  await flushPromises()
+  expect(restarted.currentRoute.value.fullPath).toBe(target)
+})
+
 test('退出后再进相同路径也丢弃上次读取的结果', async () => {
   const router = await openApp(chapterPath)
   const update = createUpdater()
@@ -315,6 +328,25 @@ test.each([
   await flushPromises()
   await vi.advanceTimersByTimeAsync(3000)
   expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
+})
+
+test('恢复及返回首页导航均抛错后，继续阅读卡片可再次点击', async () => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    fullPath: chapterPath, fromPath: '/home', currentPage: 8, savedAt: Date.now(),
+  }))
+  const router = await openApp('/home')
+  const error = new Error('导航失败')
+  const onError = vi.fn()
+  wrapper.vm.$.appContext.config.errorHandler = onError
+  vi.spyOn(router, 'replace').mockRejectedValueOnce(error).mockRejectedValueOnce(error)
+  const button = 'button[aria-label="继续阅读 未命名作品"]'
+  await wrapper.get(button).trigger('click')
+  await flushPromises()
+  expect(onError.mock.calls[0][0]).toBe(error)
+  await wrapper.get(button).trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe(chapterPath)
+  expect(router.currentRoute.value.query.page).toBe('8')
 })
 
 test('关闭消费提示并在动画结束后撤下卡片，不导航', async () => {

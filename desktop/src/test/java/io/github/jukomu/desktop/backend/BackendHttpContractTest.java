@@ -157,6 +157,8 @@ class BackendHttpContractTest {
                 assertEquals(200, response.statusCode());
                 assertArrayEquals(image, response.body());
                 assertEquals("image/webp", response.headers().firstValue("Content-Type").orElseThrow());
+                assertEquals("sandbox", response.headers().firstValue("Content-Security-Policy").orElseThrow());
+                assertEquals("nosniff", response.headers().firstValue("X-Content-Type-Options").orElseThrow());
                 assertTrue(response.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
             }
             CompletableFuture<HttpResponse<String>> cancelled = http.sendAsync(HttpRequest.newBuilder(

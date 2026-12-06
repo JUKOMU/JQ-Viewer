@@ -642,6 +642,9 @@ public final class Backend implements AutoCloseable {
                     .handle((entry, failure) -> {
                         if (failure == null) {
                             context.header("Cache-Control", "no-store");
+                            // 封面作为文档打开时也应隔离远端内容。
+                            context.header("Content-Security-Policy", "sandbox");
+                            context.header("X-Content-Type-Options", "nosniff");
                             context.contentType(entry.mimeType()).result(entry.bytes());
                         } else {
                             sendImageError(context, unwrap(failure));

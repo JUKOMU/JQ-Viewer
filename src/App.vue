@@ -155,6 +155,8 @@ const saveReaderRoute = (fullPath: string, fromPath?: string) => {
   const objectKey = readerMetadataObjectKey(target)
   const previous = existing?.fullPath ? router.resolve(existing.fullPath) : null
   const sameReader = previous && readerMetadataObjectKey(previous) === objectKey
+  const routePage = Number(target.query.page)
+  const initialPage = Number.isSafeInteger(routePage) && routePage > 0 ? routePage : 0
   const metadata = pendingReaderMetadata?.route === router.currentRoute.value
     ? pendingReaderMetadata.metadata
     : undefined
@@ -164,7 +166,7 @@ const saveReaderRoute = (fullPath: string, fromPath?: string) => {
   const snapshot: ReaderRouteSnapshot = {
     fullPath,
     fromPath: fromPath ?? existing?.fromPath ?? '',
-    currentPage: existing?.currentPage ?? 0,
+    currentPage: (sameReader ? existing?.currentPage : undefined) ?? initialPage,
     savedAt: Date.now(),
     title: metadata?.title || (sameReader && existing?.title) || (target.query.title as string) || undefined,
     coverUrl,

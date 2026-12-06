@@ -412,6 +412,41 @@ test('文件切换后不再把旧文件加载结果写入目标文件', async ()
   wrapper.unmount()
 })
 
+test('缓存页首次加载分卷中断后释放文档，返回时重新加载', async () => {
+  const visible = ref(true)
+  const query = {
+    fileRef: '/books/1.pdf', readingContext: 'file', title: '合订本',
+    retainedVolumes: JSON.stringify([
+      { fileRef: '/books/1.pdf', pageCount: 3 }, { fileRef: '/books/2.pdf', pageCount: 3 },
+    ]),
+  }
+  mocks.setRouteQuery?.(query)
+  const firstVolume = createPdfDocument()
+  const secondVolume = createPdfDocument()
+  const pending = deferred<typeof secondVolume>()
+  mocks.getDocument
+    .mockReturnValueOnce({ promise: Promise.resolve(firstVolume) })
+    .mockReturnValueOnce({ promise: pending.promise })
+  const wrapper = mountPage(defineComponent({
+    setup: () => () => h(KeepAlive, null, () => visible.value ? h(PdfReaderPage) : null),
+  }))
+  await settle()
+  visible.value = false
+  mocks.setRouteQuery?.({})
+  await nextTick()
+  pending.resolve(secondVolume)
+  await settle()
+  expect(firstVolume.destroy).toHaveBeenCalledOnce()
+  expect(secondVolume.destroy).toHaveBeenCalledOnce()
+  expect(mocks.recordProgress).not.toHaveBeenCalled()
+  mocks.setRouteQuery?.(query)
+  visible.value = true
+  await settle()
+  expect(currentView(wrapper).props('totalCount')).toBe(6)
+  expect(mocks.getDocument).toHaveBeenCalledTimes(4)
+  wrapper.unmount()
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.runtimePlatform = 'windows'

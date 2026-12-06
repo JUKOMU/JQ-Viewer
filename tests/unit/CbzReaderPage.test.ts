@@ -1,6 +1,6 @@
 /* eslint-disable vue/one-component-per-file -- test-only reader fixtures */
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, nextTick, type PropType } from 'vue'
+import { defineComponent, h, KeepAlive, nextTick, ref, type Component, type PropType } from 'vue'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { createReaderMetadataUpdaterKey } from '@/composables/useReaderSnapshotMetadata'
 
@@ -132,8 +132,8 @@ const EmptyStub = defineComponent({
 
 import CbzReaderPage from '@/views/CbzReaderPage.vue'
 
-const mountPage = () =>
-  mount(CbzReaderPage, {
+const mountPage = (component: Component = CbzReaderPage) =>
+  mount(component, {
     global: {
       provide: { [createReaderMetadataUpdaterKey as symbol]: () => mocks.updateMetadata },
       stubs: {
@@ -173,6 +173,33 @@ beforeEach(() => {
 })
 
 describe('CbzReaderPage', () => {
+  test('缓存页首次读取中断后重新加载，已完成的会话可直接返回', async () => {
+    const visible = ref(true)
+    const query = mocks.route.query
+    let finishInfo!: (info: object) => void
+    mocks.getCbzInfo.mockImplementationOnce(() => new Promise((resolve) => { finishInfo = resolve }))
+    const wrapper = mountPage(defineComponent({
+      setup: () => () => h(KeepAlive, null, () => visible.value ? h(CbzReaderPage) : null),
+    }))
+    await settle()
+    visible.value = false
+    mocks.route.query = {}
+    await nextTick()
+    finishInfo({ pageCount: 9 })
+    await settle()
+    expect(mocks.recordProgress).not.toHaveBeenCalled()
+    mocks.route.query = query
+    visible.value = true
+    await settle()
+    expect(wrapper.getComponent(VerticalViewStub).props('totalCount')).toBe(4)
+    visible.value = false
+    await nextTick()
+    visible.value = true
+    await settle()
+    expect(mocks.getCbzInfo).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
   test('文件切换后丢弃旧文件返回的标题和封面', async () => {
     let finishInfo!: (info: object) => void
     mocks.getCbzInfo.mockImplementationOnce(() => new Promise((resolve) => { finishInfo = resolve }))

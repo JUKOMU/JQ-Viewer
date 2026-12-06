@@ -389,17 +389,11 @@ const recordHistory = () => {
 
 const goBack = () => (window.history.length > 1 ? router.back() : void router.push('/home'))
 
-onMounted(async () => {
-  const updateMetadata = resetReaderMetadata()
-  const query = { ...route.query }
-  updateMetadata({ title: displayTitle.value })
-  if (coverUrl.value) updateMetadata({ coverUrl: coverUrl.value })
-  if (!fileRef) {
-    await showToast('缺少 CBZ 文件引用', 'danger')
-    router.back()
-    return
-  }
-  activateReader()
+// 首次挂载和缓存页激活共用加载流程，同一会话只初始化一次。
+let loading = false
+const loadReader = async () => {
+  if (loading || readerSession) return
+  loading = true
   try {
     const retainedVolumes = JSON.parse(String(route.query.retainedVolumes ?? '[]')) as {
       fileRef: string
@@ -409,11 +403,15 @@ onMounted(async () => {
       volumes.map((volume) => JmcomicService.getCbzInfo(asFileRef(volume.fileRef))),
     )
     if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
+    const query = route.query
+    const updateMetadata = resetReaderMetadata()
     const pageCount = infos.reduce((total, info) => total + info.pageCount, 0)
     if (pageCount <= 0) throw new Error('CBZ 中没有可阅读图片')
     readerSession = createLocalReaderSession(route.query, pageCount)
     updateMetadata({ title: (query.title as string) || infos[0].title || displayTitle.value })
-    if (!query.coverUrl) {
+    if (coverUrl.value) {
+      updateMetadata({ coverUrl: coverUrl.value })
+    } else {
       // 整本使用声明封面，章节阅读使用章节起始页；翻页不参与封面选择。
       const coverPage = readerSession.scope === 'file' ? infos[0].coverPage || 1 : 1
       const pageCover = runtime.resources.cbzPageUrl({
@@ -440,10 +438,24 @@ onMounted(async () => {
     const failure = normalizeRuntimeError(error)
     await showToast(sanitizeError(failure, 'CBZ 文件无法打开'), 'danger')
     router.back()
+  } finally {
+    loading = false
   }
-})
+}
 
-onActivated(activateReader)
+onMounted(async () => {
+  if (!fileRef) {
+    await showToast('缺少 CBZ 文件引用', 'danger')
+    router.back()
+    return
+  }
+  activateReader()
+  await loadReader()
+})
+onActivated(() => {
+  activateReader()
+  if (fileRef) return loadReader()
+})
 onDeactivated(deactivateReader)
 onUnmounted(() => {
   disposed = true

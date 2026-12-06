@@ -81,8 +81,11 @@ const finishDismissResume = () => {
 const continueReading = async () => {
   // 进入阅读器时直接归位，只有主动关闭才播放反向动画。
   resumeCard.value = null
-  await readerResume.resume()
-  resumeCard.value = readerResume.snapshot.value
+  try {
+    await readerResume.resume()
+  } finally {
+    resumeCard.value = readerResume.snapshot.value
+  }
 }
 
 const TITLE = 'JQ Viewer'

@@ -1146,6 +1146,12 @@ const recordBrowseHistory = (updateMetadata: ReaderMetadataUpdater) => {
     })
 }
 
+const releasePdfDocuments = () => {
+  for (const document of pdfDocsByRef.values()) void document.destroy()
+  pdfDocsByRef.clear()
+  pdfDoc = null
+}
+
 const loadPdfDocument = async () => {
   clearNativeImageFailures()
   const retainedVolumes = JSON.parse(String(route.query.retainedVolumes ?? '[]')) as {
@@ -1171,9 +1177,7 @@ const loadPdfDocument = async () => {
   } catch (e) {
     if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return 0
     console.warn('[PdfReaderPage] pdf.js failed, using native renderer fallback', e)
-    for (const document of pdfDocsByRef.values()) document.destroy()
-    pdfDocsByRef.clear()
-    pdfDoc = null
+    releasePdfDocuments()
     const renderer = getRuntime().resources.renderPdfPage
     if (!renderer.available) {
       throw new RuntimeError('unavailable', '当前平台不支持原生 PDF 页面渲染')
@@ -1181,6 +1185,7 @@ const loadPdfDocument = async () => {
     const pageCounts = await Promise.all(
       volumeRefs.map((volumeRef) => JmcomicService.getPdfInfo(volumeRef)),
     )
+    if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return 0
     fileTitle.value = pageCounts[0].fileName || ''
     nativePdfMode = true
     return pageCounts.reduce((total, info) => total + info.pageCount, 0)
@@ -1197,30 +1202,18 @@ const goBack = () => {
 }
 
 // ---- 生命周期 ----
-onMounted(async () => {
-  const updateMetadata = resetReaderMetadata()
-  if (route.query.title) updateMetadata({ title: route.query.title as string })
-  if (coverUrl.value) updateMetadata({ coverUrl: coverUrl.value })
-  if (!fileRef) {
-    await showToast('缺少文件路径', 'danger')
-    router.back()
-    return
-  }
-
-  activateReaderRuntime()
-  clearNativeImageFailures()
-  bindRenderResizeObserver()
-  activeRenderRange = null
-  pendingSeekIndex = null
-  if (dragPreviewTimer) {
-    clearTimeout(dragPreviewTimer)
-    dragPreviewTimer = null
-  }
-
+// 首次挂载和缓存页激活共用加载流程，同一会话只初始化一次。
+let loading = false
+const loadReader = async () => {
+  if (loading || readerSession) return
+  loading = true
   try {
     const total = await loadPdfDocument()
     if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
     if (total <= 0) throw new Error('PDF 页数异常')
+    const updateMetadata = resetReaderMetadata()
+    if (route.query.title) updateMetadata({ title: route.query.title as string })
+    if (coverUrl.value) updateMetadata({ coverUrl: coverUrl.value })
     if (!route.query.title) {
       if (fileTitle.value) {
         updateMetadata({ title: fileTitle.value })
@@ -1280,12 +1273,35 @@ onMounted(async () => {
       }
     }
     router.back()
+  } finally {
+    loading = false
+    // 中断的合订本可能已打开部分分卷，重试前释放这些文档。
+    if (!readerSession) releasePdfDocuments()
   }
+}
+
+onMounted(async () => {
+  if (!fileRef) {
+    await showToast('缺少文件路径', 'danger')
+    router.back()
+    return
+  }
+  activateReaderRuntime()
+  clearNativeImageFailures()
+  bindRenderResizeObserver()
+  activeRenderRange = null
+  pendingSeekIndex = null
+  if (dragPreviewTimer) {
+    clearTimeout(dragPreviewTimer)
+    dragPreviewTimer = null
+  }
+  await loadReader()
 })
 
 onActivated(() => {
   activateReaderRuntime()
   clearNativeImageFailures()
+  if (!readerSession && fileRef) return loadReader()
   nextTick(() => {
     refreshRenderTargetWidth()
     goToIndex(currentIndex.value, 'route')
@@ -1312,9 +1328,7 @@ onUnmounted(() => {
   }
   renderedPages.clear()
 
-  for (const document of pdfDocsByRef.values()) document.destroy()
-  pdfDocsByRef.clear()
-  pdfDoc = null
+  releasePdfDocuments()
 })
 </script>
 

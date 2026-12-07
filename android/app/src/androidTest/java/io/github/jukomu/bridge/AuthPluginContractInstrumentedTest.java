@@ -527,6 +527,35 @@ public class AuthPluginContractInstrumentedTest {
     }
 
     @Test
+    public void failedCredentialDeletionStillClearsIdentityAndQueuesLogout() throws Exception {
+        saveCurrentAuthState();
+        Field prefs = CredentialStore.class.getDeclaredField("prefs");
+        prefs.setAccessible(true);
+        Object original = prefs.get(credentialStore);
+        apiService.autoComplete = false;
+        try {
+            prefs.set(credentialStore, java.lang.reflect.Proxy.newProxyInstance(SharedPreferences.class.getClassLoader(),
+                new Class<?>[]{SharedPreferences.class}, (proxy, method, arguments) -> {
+                    if (method.getName().equals("edit")) throw new IllegalStateException("credential clear failed");
+                    return method.invoke(original, arguments);
+                }));
+            var logout = call("logout");
+            plugin.logout(logout);
+            assertRejected(logout, "credential clear failed", true);
+            assertEquals("logout", apiService.method);
+            var state = call("checkLoginState");
+            plugin.checkLoginState(state);
+            assertFalse(state.resolvedData.getBoolean("loggedIn"));
+            assertNull(settingsStore.getString("auth_cookies_json"));
+            assertEquals("current", credentialStore.getUsername());
+            apiService.completeSuccess();
+            assertEquals(1, logout.completionCount);
+        } finally {
+            prefs.set(credentialStore, original);
+        }
+    }
+
+    @Test
     public void failedRemoteLogoutStillClearsCredentialsAndDisablesAutoLogin() {
         saveCurrentAuthState();
         apiService.failWith("network unavailable", new IOException("network unavailable"));
@@ -696,6 +725,20 @@ public class AuthPluginContractInstrumentedTest {
 
         assertRejected(autoLogin, PluginCallSession.SESSION_ENDED_MESSAGE, false);
         assertCurrentAuthState();
+    }
+
+    @Test
+    public void logoutPreventsPendingRouteCallbackFromSubmittingLogin() {
+        saveCurrentAuthState();
+        apiService.autoComplete = false;
+        authHandler.reauthenticateAfterRouteChange();
+        var routeLogout = apiService.pendingCallback;
+        plugin.logout(call("logout"));
+        var userLogout = apiService.pendingCallback;
+        routeLogout.onSuccess(new JSONObject());
+        assertSame(userLogout, apiService.pendingCallback);
+        assertEquals("logout", apiService.method);
+        assertAuthStateCleared();
     }
 
     @Test

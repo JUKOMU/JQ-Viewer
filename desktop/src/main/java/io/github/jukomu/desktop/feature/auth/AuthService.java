@@ -87,12 +87,8 @@ public final class AuthService {
             throw ApiException.network(message(failure, "登录网络请求失败"));
         } catch (ResponseException failure) {
             logFailure("login", responseError(failure), started, failure);
-            if (isAuthenticationFailure(failure)) {
-                if (expectedGeneration != authGeneration) {
-                    throw ApiException.cancelled("认证状态已变化");
-                }
-                userInfo = null;
-                logoutClientQuietly();
+            if (isAuthenticationFailure(failure) && expectedGeneration != authGeneration) {
+                throw ApiException.cancelled("认证状态已变化");
             }
             throw mapResponseFailure(failure, "用户名或密码错误");
         }
@@ -186,13 +182,8 @@ public final class AuthService {
             throw ApiException.network(message(failure, "自动登录网络请求失败"));
         } catch (ResponseException failure) {
             boolean authenticationFailure = isAuthenticationFailure(failure);
-            if (authenticationFailure) {
-                if (expectedGeneration == currentAuthGeneration()) {
-                    userInfo = null;
-                    logoutClientQuietly();
-                } else if (cancelStaleRejection) {
-                    throw ApiException.cancelled("认证状态已变化");
-                }
+            if (authenticationFailure && cancelStaleRejection && expectedGeneration != authGeneration) {
+                throw ApiException.cancelled("认证状态已变化");
             }
             throw mapResponseFailure(
                 failure,
@@ -391,16 +382,20 @@ public final class AuthService {
                     userInfo = result;
                 }
             } catch (RuntimeException failure) {
-                // JM 客户端登录成功后已替换旧会话；本地提交失败时须在放行下一次登录前撤销它。
-                if (clientLoggedIn) userInfo = null;
-                if (clientLoggedIn || expectedGeneration != authGeneration) {
-                    try {
-                        if (client != null) client.logout();
-                    } catch (RuntimeException logoutFailure) {
-                        failure.addSuppressed(logoutFailure);
-                    }
-                } else if (!(failure instanceof ResponseException response && isAuthenticationFailure(response))) {
+                if (clientLoggedIn) {
+                    userInfo = null;
+                } else if (failure instanceof ResponseException response && isAuthenticationFailure(response)) {
+                    // 拒绝只撤销当前尝试的会话，清理完成后才允许下一次远端登录。
+                    if (expectedGeneration != authGeneration) throw failure;
+                    userInfo = null;
+                } else if (expectedGeneration == authGeneration) {
                     allowRetainedSessionRecovery(expectedGeneration);
+                    throw failure;
+                }
+                try {
+                    if (client != null) client.logout();
+                } catch (RuntimeException logoutFailure) {
+                    failure.addSuppressed(logoutFailure);
                 }
                 throw failure;
             }

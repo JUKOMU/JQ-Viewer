@@ -1,10 +1,12 @@
 package io.github.jukomu.runtime;
 
 import com.google.gson.JsonParser;
+import io.github.jukomu.jmcomic.api.exception.ResponseException;
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.jmcomic.core.config.JmConfiguration;
 import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import io.github.jukomu.jmcomic.core.net.provider.JmDomainManager;
+import okhttp3.FormBody;
 import okhttp3.JavaNetCookieJar;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -125,6 +127,37 @@ public class ReadingApiRoutesTest {
         try (var result = business.newCall(read).execute()) {
             assertEquals(readableHost, result.request().url().host());
         }
+    }
+
+    @Test
+    public void redirectedLoginKeepsRejectedDomainAndPenalizesMalformedResponse() throws Exception {
+        var hosts = List.of("a.test", "b.test", "c.test");
+        var probe = new OkHttpClient.Builder().addInterceptor(chain -> {
+            var request = chain.request();
+            if (request.method().equals("HEAD")) {
+                return response(request, request.url().host().equals("a.test") ? 500 : 200, "");
+            }
+            String timestamp = request.header("tokenparam").split(",")[0];
+            String data = encrypt("{\"id\":1064000,\"images\":[\"01.webp\"]}", timestamp);
+            return response(request, 200, "{\"code\":200,\"data\":\"" + data + "\"}");
+        }).build();
+        var routes = new ReadingApiRoutes(probe, config, hosts);
+        routes.refresh();
+        var attempts = new ArrayList<String>();
+        var builder = new OkHttpClient.Builder();
+        routes.installRouting(builder, chain -> chain.proceed(chain.request()));
+        var business = builder.addInterceptor(chain -> {
+            var request = chain.request();
+            attempts.add(request.url().host());
+            return attempts.size() == 1 ? response(request, 403, "{\"code\":401}")
+                : response(request, 200, "{}");
+        }).build();
+        var login = new Request.Builder().url("https://a.test/login").header("token", "test")
+            .post(new FormBody.Builder().add("username", "alice").build()).build();
+        assertThrows(ResponseException.class, () -> business.newCall(login).execute());
+        assertThrows(IOException.class, () -> business.newCall(login).execute());
+        assertThrows(IOException.class, () -> business.newCall(login).execute());
+        assertEquals(List.of("b.test", "b.test", "c.test"), attempts);
     }
 
     @Test

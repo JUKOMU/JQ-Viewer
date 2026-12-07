@@ -193,33 +193,11 @@ public final class AuthPluginHandler {
             startAsync(call, trackedCall -> {
                 long attemptId = authAttemptSequence.incrementAndGet();
                 LOGGER.info("认证注销开始 attemptId={}", attemptId);
-                clearStoredLogin();
+                clearStoredLogin(attemptId);
                 JSObject result = new JSObject();
                 result.put("success", true);
                 trackedCall.resolve(result);
                 LOGGER.info("认证注销本地状态已清除 attemptId={}", attemptId);
-                try {
-                    apiService.logout(new ApiCallback() {
-                        @Override
-                        public void onSuccess(JSONObject result) {
-                            LOGGER.info("认证注销远端完成 attemptId={}", attemptId);
-                            // 本地登出已经完成，远端结果不再影响调用方。
-                        }
-
-                        @Override
-                        public void onError(String message, Exception error) {
-                            LOGGER.warn("认证注销远端失败 attemptId={} errorType={}",
-                                attemptId, errorType(error));
-                            LOGGER.warn("远端注销失败，本地登录态已清除 errorType={}",
-                                errorType(error));
-                        }
-                    });
-                } catch (RuntimeException error) {
-                    LOGGER.warn("认证注销远端启动失败 attemptId={} errorType={}",
-                        attemptId, errorType(error));
-                    LOGGER.warn("无法发起远端注销，本地登录态已清除 errorType={}",
-                        errorType(error));
-                }
             });
         } catch (Exception error) {
             call.reject(error.getMessage(), error);
@@ -427,14 +405,12 @@ public final class AuthPluginHandler {
         }
     }
 
-    private void loginAfterRoute(String username, String password, long expectedGeneration,
-                                 long attemptId) {
-        synchronized (this) {
-            if (!sessionActive || expectedGeneration != authGeneration) {
-                LOGGER.info("线路切换后认证登录跳过 reason=stale_generation generation={}",
-                    expectedGeneration);
-                return;
-            }
+    /** 在认证锁内核对代次并提交任务，网络登录由 ApiService 的执行器完成。 */
+    private synchronized void loginAfterRoute(String username, String password, long expectedGeneration,
+                                             long attemptId) {
+        if (!sessionActive || expectedGeneration != authGeneration) {
+            LOGGER.info("线路切换后认证登录跳过 reason=stale_generation generation={}", expectedGeneration);
+            return;
         }
         LOGGER.info("线路切换后认证登录发起 attemptId={} generation={}",
             attemptId, expectedGeneration);
@@ -618,15 +594,32 @@ public final class AuthPluginHandler {
         if (readingRoutes != null) readingRoutes.bindSession();
     }
 
-    private void clearStoredLogin() {
-        synchronized (this) {
-            advanceAuthGeneration();
-            memoryUsername = null;
-            memoryPassword = null;
-            credentialsLoaded = true;
-        }
-        CredentialStore.getInstance(context).clear();
+    /** 清除本地身份后即安排远端注销；安全存储的删除错误继续交给调用方。 */
+    private synchronized void clearStoredLogin(long attemptId) {
+        advanceAuthGeneration();
+        memoryUsername = null;
+        memoryPassword = null;
+        credentialsLoaded = true;
         clearAuthState(SettingsStore.getInstance(context));
+        try {
+            CredentialStore.getInstance(context).clear();
+        } finally {
+            try {
+                apiService.logout(new ApiCallback() {
+                    @Override
+                    public void onSuccess(JSONObject result) {
+                        LOGGER.info("认证注销远端完成 attemptId={}", attemptId);
+                    }
+
+                    @Override
+                    public void onError(String message, Exception error) {
+                        LOGGER.warn("认证注销远端失败 attemptId={} errorType={}", attemptId, errorType(error));
+                    }
+                });
+            } catch (RuntimeException error) {
+                LOGGER.warn("认证注销远端启动失败 attemptId={} errorType={}", attemptId, errorType(error));
+            }
+        }
     }
 
     private synchronized String[] loadCredentialsIfNeeded() {

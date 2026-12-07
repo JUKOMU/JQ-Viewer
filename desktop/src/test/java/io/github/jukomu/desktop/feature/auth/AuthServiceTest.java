@@ -138,6 +138,57 @@ class AuthServiceTest {
     }
 
     @Test
+    void rejectedAutoLoginFinishesCleanupBeforeTheNextLogin() throws Exception {
+        var credentials = new MemoryCredentialStore(true);
+        credentials.save("alice", "secret");
+        var rejectOnce = new AtomicBoolean(true);
+        var sessionActive = new AtomicBoolean();
+        var cleanupStarted = new CountDownLatch(1);
+        var releaseCleanup = new CountDownLatch(1);
+        var cleanupThread = new AtomicReference<Thread>();
+        var retryThread = new AtomicReference<Thread>();
+        var client = client(null, null, () -> {
+            cleanupThread.set(Thread.currentThread());
+            cleanupStarted.countDown();
+            try {
+                assertTrue(releaseCleanup.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException interrupted) {
+                throw new AssertionError(interrupted);
+            }
+            sessionActive.set(false);
+        }, () -> {
+            if (rejectOnce.getAndSet(false)) throw new ResponseException("unauthorized", 401);
+            sessionActive.set(true);
+        });
+        var service = new AuthService(client, credentials);
+        var rejected = CompletableFuture.supplyAsync(() -> assertThrows(ApiException.class, service::autoLogin));
+        assertTrue(cleanupStarted.await(5, TimeUnit.SECONDS));
+        var retry = CompletableFuture.supplyAsync(() -> {
+            retryThread.set(Thread.currentThread());
+            return service.login("alice", "new-password");
+        });
+        try {
+            // 等到重试被清理线程阻塞或已经完成，再放行旧响应的注销。
+            var threads = java.lang.management.ManagementFactory.getThreadMXBean();
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!retry.isDone()) {
+                var thread = retryThread.get();
+                var info = thread == null ? null : threads.getThreadInfo(thread.threadId());
+                if (info != null && info.getLockOwnerId() == cleanupThread.get().threadId()) break;
+                assertTrue(System.nanoTime() < until, "重试未进入远端认证");
+                Thread.sleep(1);
+            }
+            assertFalse(retry.isDone(), "旧登录清理期间提交了新会话");
+        } finally {
+            releaseCleanup.countDown();
+        }
+        assertEquals("alice", retry.get(5, TimeUnit.SECONDS).username());
+        rejected.get(5, TimeUnit.SECONDS);
+        assertTrue(service.state().loggedIn());
+        assertTrue(sessionActive.get());
+    }
+
+    @Test
     void failedManualLoginKeepsApplicationCredentials() {
         MemoryCredentialStore credentials = new MemoryCredentialStore(true);
         credentials.save("alice", "secret");

@@ -325,6 +325,37 @@ public class ReadingApiRoutesTest {
     }
 
     @Test
+    public void redirectedLoginKeepsRejectedDomainAndPenalizesMalformedResponse() throws Exception {
+        var hosts = List.of("a.test", "b.test", "c.test");
+        var probe = new OkHttpClient.Builder().addInterceptor(chain -> {
+            var request = chain.request();
+            if (request.method().equals("HEAD")) {
+                return response(request, request.url().host().equals("a.test") ? 500 : 200, "");
+            }
+            String timestamp = request.header("tokenparam").split(",")[0];
+            String data = encrypt("{\"id\":1064000,\"images\":[\"01.webp\"]}", timestamp);
+            return response(request, 200, "{\"code\":200,\"data\":\"" + data + "\"}");
+        }).build();
+        var routes = new ReadingApiRoutes(probe, config, hosts);
+        routes.refresh();
+        var attempts = new ArrayList<String>();
+        var builder = new OkHttpClient.Builder();
+        routes.installRouting(builder, chain -> chain.proceed(chain.request()));
+        var business = builder.addInterceptor(chain -> {
+            var request = chain.request();
+            attempts.add(request.url().host());
+            return attempts.size() == 1 ? response(request, 403, "{\"code\":401}")
+                : response(request, 200, "{}");
+        }).build();
+        var login = new Request.Builder().url("https://a.test/login").header("token", "test")
+            .post(new FormBody.Builder().add("username", "alice").build()).build();
+        assertThrows(ResponseException.class, () -> business.newCall(login).execute());
+        assertThrows(IOException.class, () -> business.newCall(login).execute());
+        assertThrows(IOException.class, () -> business.newCall(login).execute());
+        assertEquals(List.of("b.test", "b.test", "c.test"), attempts);
+    }
+
+    @Test
     public void firstRequestAfterRouteRecoveryUsesNewDomainsCookie() throws Exception {
         assertFirstRequestAfterRecovery(BackupLogin.SUCCESS);
     }

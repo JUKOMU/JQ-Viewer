@@ -36,6 +36,7 @@ import java.util.concurrent.CompletableFuture;
 public final class ReadingApiRoutes {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReadingApiRoutes.class);
     private static final String CHAPTER_ID = "1064000";
+    private enum LoginRoute { BACKUP }
     // 客户端的拦截器持有线路对象；索引不能通过认证回调反向保活客户端。
     private static final Map<JmApiClient, WeakReference<ReadingApiRoutes>> BY_CLIENT =
         Collections.synchronizedMap(new WeakHashMap<>());
@@ -203,18 +204,24 @@ public final class ReadingApiRoutes {
             var request = chain.request();
             String host = request.url().host();
             Snapshot current = snapshot;
+            var routed = request.newBuilder().tag(Snapshot.class, current);
             String path = request.url().encodedPath();
             if (request.header(JmConstants.APP_HEADER_TOKEN) != null) {
-                if (path.equals("/" + JmConstants.API_LOGIN) && requiresNewHost(host, current)) {
-                    request = request.newBuilder().url(request.url().newBuilder()
-                        .host(JmConstants.PLACEHOLDER_HOST).build()).build();
-                } else if (!path.equals("/" + JmConstants.API_LOGIN)
-                    && !path.equals("/" + JmConstants.API_MEMBER_LOGOUT)) {
+                if (path.equals("/" + JmConstants.API_LOGIN)) {
+                    boolean redirect = requiresNewHost(host, current);
+                    if (redirect) routed.url(request.url().newBuilder().host(JmConstants.PLACEHOLDER_HOST).build());
+                    // 显式续登可直接以备用域名发起；经占位主机重试时同样保留本次校验标记。
+                    if (manualDomain == null && (redirect || (client != null
+                        && Integer.valueOf(0).equals(current.hostStates().get(host))
+                        && requiresNewHost(canonicalHost(client.getUsedDomain()), current)))) {
+                        routed.tag(LoginRoute.class, LoginRoute.BACKUP);
+                    }
+                } else if (!path.equals("/" + JmConstants.API_MEMBER_LOGOUT)) {
                     // 已创建的请求持有原会话的 Cookie 容器，不能直接改发新域名。
                     if (requiresNewHost(host, current)) throw new IOException("请求创建后 API 线路已变化");
                 }
             }
-            return chain.proceed(request.newBuilder().tag(Snapshot.class, current).build());
+            return chain.proceed(routed.build());
         });
         business.addInterceptor(chain -> {
             var request = chain.request();
@@ -233,10 +240,7 @@ public final class ReadingApiRoutes {
             var request = chain.request();
             var response = chain.proceed(request);
             if ((response.isSuccessful() || response.code() == 403)
-                && request.url().encodedPath().equals("/" + JmConstants.API_LOGIN)
-                && request.url().host().equals(chain.call().request().url().host())
-                && manualDomain == null && client != null
-                && requiresNewHost(canonicalHost(client.getUsedDomain()), request.tag(Snapshot.class))) {
+                && request.tag(LoginRoute.class) == LoginRoute.BACKUP) {
                 try {
                     checkRecoveryResponse(response, request);
                 } catch (IOException | ResponseException invalid) {

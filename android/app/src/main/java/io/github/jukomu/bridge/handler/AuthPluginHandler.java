@@ -7,7 +7,7 @@ import io.github.jukomu.bridge.PluginCallSession;
 import io.github.jukomu.feature.auth.data.CredentialStore;
 import io.github.jukomu.feature.catalog.ApiCallback;
 import io.github.jukomu.feature.catalog.ApiService;
-import io.github.jukomu.jmcomic.api.exception.NetworkException;
+import io.github.jukomu.runtime.ReadingApiRoutes;
 import io.github.jukomu.jmcomic.api.exception.ResponseException;
 import io.github.jukomu.platform.persistence.SettingsStore;
 import okhttp3.Cookie;
@@ -17,7 +17,6 @@ import org.json.JSONObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
@@ -45,8 +44,7 @@ public final class AuthPluginHandler {
     private volatile boolean credentialsLoaded;
     private boolean sessionActive = true;
     private long authGeneration;
-    // 与账号及可恢复凭据在同一临界区发布，手动登录开始时旧凭据立即失效。
-    private long readingSessionGeneration;
+    private final ReadingApiRoutes readingRoutes;
     private final AtomicLong authAttemptSequence = new AtomicLong();
 
     public AuthPluginHandler(Context context, ApiService apiService,
@@ -62,6 +60,7 @@ public final class AuthPluginHandler {
                              Consumer<JSObject> authEventConsumer) {
         this.context = context;
         this.apiService = apiService;
+        this.readingRoutes = apiService.getReadingRoutes();
         this.cookieSupplier = cookieSupplier;
         this.callSession = callSession;
         this.authEventConsumer = authEventConsumer;
@@ -81,7 +80,13 @@ public final class AuthPluginHandler {
      */
     public synchronized void invalidateSession() {
         sessionActive = false;
-        authGeneration++;
+        advanceAuthGeneration();
+    }
+
+    /** 调用方持有认证锁，在业务层开始退出或换号时立即撤销原授权。 */
+    private long advanceAuthGeneration() {
+        if (readingRoutes != null) readingRoutes.closeBinding();
+        return ++authGeneration;
     }
 
     /**
@@ -101,42 +106,39 @@ public final class AuthPluginHandler {
             final long loginGeneration;
             final long attemptId = authAttemptSequence.incrementAndGet();
             synchronized (this) {
-                loginGeneration = ++authGeneration;
+                loginGeneration = advanceAuthGeneration();
             }
             LOGGER.info("认证登录开始 attemptId={} generation={}",
                 attemptId, loginGeneration);
             startAsync(call, trackedCall -> apiService.login(
-                username, password, new ApiCallback() {
+                username, password, new BridgeLoginCallback(trackedCall, loginGeneration) {
                     @Override
                     public void onSuccess(JSONObject userInfo) {
                         callSession.completeIfActive(trackedCall, activeCall -> {
-                            try {
-                                synchronized (AuthPluginHandler.this) {
-                                    if (loginGeneration != authGeneration) {
-                                        LOGGER.info("认证登录取消 attemptId={} reason=generation_changed",
-                                            attemptId);
-                                        activeCall.reject("认证状态已变化", "cancelled");
-                                        return;
-                                    }
-                                    SettingsStore settingsStore = SettingsStore.getInstance(context);
-                                    saveAuthState(settingsStore, userInfo);
-                                    if (rememberMe) {
-                                        memoryUsername = username;
-                                        memoryPassword = password;
-                                        credentialsLoaded = true;
-                                        CredentialStore.getInstance(context).save(username, password);
-                                    } else {
-                                        memoryUsername = null;
-                                        memoryPassword = null;
-                                        credentialsLoaded = true;
-                                        CredentialStore.getInstance(context).clear();
-                                    }
+                            JSObject result;
+                            synchronized (AuthPluginHandler.this) {
+                                if (loginGeneration != authGeneration) {
+                                    activeCall.reject("认证状态已变化", "cancelled");
+                                    return;
                                 }
-                                LOGGER.info("认证登录成功 attemptId={}", attemptId);
-                                activeCall.resolve(JSObject.fromJSONObject(userInfo));
-                            } catch (Exception error) {
-                                activeCall.reject(error.getMessage(), error);
+                                try {
+                                    result = JSObject.fromJSONObject(userInfo);
+                                    SettingsStore settingsStore = SettingsStore.getInstance(context);
+                                    saveAuthState(settingsStore, userInfo, () -> {
+                                        CredentialStore store = CredentialStore.getInstance(context);
+                                        if (rememberMe) store.save(username, password);
+                                        else store.clear();
+                                    });
+                                    memoryUsername = rememberMe ? username : null;
+                                    memoryPassword = rememberMe ? password : null;
+                                    credentialsLoaded = true;
+                                } catch (Exception error) {
+                                    rejectUnpublishedLogin(activeCall, loginGeneration, error);
+                                    return;
+                                }
                             }
+                            LOGGER.info("认证登录成功 attemptId={}", attemptId);
+                            activeCall.resolve(result);
                         });
                     }
 
@@ -169,15 +171,8 @@ public final class AuthPluginHandler {
                                 LOGGER.warn("直接登录认证失败后无法发起远端注销 errorType={}",
                                     errorType(logoutError));
                             }
-                        } else if (error instanceof NetworkException || error instanceof IOException
-                            || error instanceof ResponseException response && response.getErrorCode() >= 500) {
-                            synchronized (AuthPluginHandler.this) {
-                                // 换号网络失败后，只有仍在使用且保有凭据的账号可以继续换线。
-                                if (sessionActive && loginGeneration == authGeneration && memoryUsername != null
-                                    && SettingsStore.getInstance(context).getString(AUTH_USERNAME_KEY) != null) {
-                                    readingSessionGeneration = loginGeneration;
-                                }
-                            }
+                        } else {
+                            rebindRetainedSession(loginGeneration);
                         }
                         trackedCall.reject(
                             message == null ? "登录失败" : message,
@@ -310,37 +305,36 @@ public final class AuthPluginHandler {
         final long attemptId = authAttemptSequence.incrementAndGet();
         final long loginGeneration;
         synchronized (this) {
-            loginGeneration = authGeneration;
+            loginGeneration = advanceAuthGeneration();
         }
         LOGGER.info("自动登录开始 attemptId={} generation={}",
             attemptId, loginGeneration);
 
         startAsync(call, trackedCall -> apiService.login(
-            loginUsername, loginPassword, new ApiCallback() {
+            loginUsername, loginPassword, new BridgeLoginCallback(trackedCall, loginGeneration) {
                 @Override
                 public void onSuccess(JSONObject userInfo) {
                     callSession.completeIfActive(trackedCall, activeCall -> {
-                        try {
-                            synchronized (AuthPluginHandler.this) {
-                                if (loginGeneration != authGeneration) {
-                                    LOGGER.info("自动登录取消 attemptId={} reason=generation_changed",
-                                        attemptId);
-                                    activeCall.reject("认证状态已变化", "cancelled");
-                                    return;
-                                }
+                        JSObject result = new JSObject();
+                        synchronized (AuthPluginHandler.this) {
+                            if (loginGeneration != authGeneration) {
+                                activeCall.reject("认证状态已变化", "cancelled");
+                                return;
+                            }
+                            try {
+                                result.put("success", true);
+                                result.put("userInfo", JSObject.fromJSONObject(userInfo));
                                 SettingsStore settingsStore = SettingsStore.getInstance(context);
-                                saveAuthState(settingsStore, userInfo);
+                                saveAuthState(settingsStore, userInfo, null);
                                 memoryUsername = loginUsername;
                                 memoryPassword = loginPassword;
+                            } catch (Exception error) {
+                                rejectUnpublishedLogin(activeCall, loginGeneration, error);
+                                return;
                             }
-                            LOGGER.info("自动登录成功 attemptId={}", attemptId);
-                            JSObject result = new JSObject();
-                            result.put("success", true);
-                            result.put("userInfo", JSObject.fromJSONObject(userInfo));
-                            activeCall.resolve(result);
-                        } catch (Exception error) {
-                            activeCall.reject(error.getMessage(), error);
                         }
+                        LOGGER.info("自动登录成功 attemptId={}", attemptId);
+                        activeCall.resolve(result);
                     });
                 }
 
@@ -377,6 +371,7 @@ public final class AuthPluginHandler {
                             activeCall.reject(
                                 "自动登录失败：凭据无效或已过期", "permission-denied", error);
                         } else {
+                            rebindRetainedSession(loginGeneration);
                             activeCall.reject(
                                 message == null ? "自动登录失败" : message,
                                 errorCode(error), error);
@@ -399,7 +394,7 @@ public final class AuthPluginHandler {
             }
             clearAuthState(SettingsStore.getInstance(context));
             credentials = loadCredentialsIfNeeded();
-            routeGeneration = ++authGeneration;
+            routeGeneration = advanceAuthGeneration();
         }
         String username = credentials[0];
         String password = credentials[1];
@@ -434,36 +429,6 @@ public final class AuthPluginHandler {
         }
     }
 
-    /** 在等待换线的业务线程恢复当前账号，登录完成后才允许该请求继续。 */
-    public void restoreReadingSession() {
-        final long generation;
-        final String[] credentials;
-        synchronized (this) {
-            if (!sessionActive) throw new IllegalStateException("认证会话已失效");
-            generation = readingSessionGeneration;
-            if (generation != authGeneration) throw new IllegalStateException("认证状态已变化");
-            credentials = loadCredentialsIfNeeded();
-        }
-        if (credentials[0] == null || credentials[1] == null) {
-            throw new IllegalStateException("线路已切换，请重新登录");
-        }
-        try {
-            apiService.restoreReadingLogin(credentials[0], credentials[1], () -> {
-                synchronized (this) {
-                    return sessionActive && generation == authGeneration;
-                }
-            }, user -> {
-                synchronized (this) {
-                    if (!sessionActive || generation != authGeneration) return false;
-                    saveAuthState(SettingsStore.getInstance(context), user);
-                    return true;
-                }
-            });
-        } catch (JSONException error) {
-            throw new IllegalStateException("无法保存换线后的登录状态", error);
-        }
-    }
-
     private void loginAfterRoute(String username, String password, long expectedGeneration,
                                  long attemptId) {
         synchronized (this) {
@@ -476,17 +441,28 @@ public final class AuthPluginHandler {
         LOGGER.info("线路切换后认证登录发起 attemptId={} generation={}",
             attemptId, expectedGeneration);
         try {
-            apiService.login(username, password, new ApiCallback() {
+            apiService.login(username, password, new ApiService.LoginCallback() {
+                @Override
+                public void onTimeout(String message) {
+                    onError(message, null);
+                }
+
+                @Override
+                public void onResultAfterTimeout(Exception failure) {
+                    if (failure == null) discardUnpublishedLogin(expectedGeneration);
+                }
+
                 @Override
                 public void onSuccess(JSONObject userInfo) {
                     try {
                         synchronized (AuthPluginHandler.this) {
                             if (!sessionActive || expectedGeneration != authGeneration) return;
-                            saveAuthState(SettingsStore.getInstance(context), userInfo);
+                            saveAuthState(SettingsStore.getInstance(context), userInfo, null);
                             memoryUsername = username;
                             memoryPassword = password;
                         }
                     } catch (Exception error) {
+                        discardUnpublishedLogin(expectedGeneration);
                         LOGGER.warn("线路切换后保存认证态失败 errorType={}", errorType(error));
                         publishRouteAuthEvent("route_auth_failed", "线路切换后登录恢复失败");
                         return;
@@ -569,20 +545,84 @@ public final class AuthPluginHandler {
         }
     }
 
-    private void saveAuthState(SettingsStore settingsStore, JSONObject userInfo)
+    /** 登录失败且应用仍保留原账号时，由 JM 核对会话身份并恢复续登授权。 */
+    private synchronized void rebindRetainedSession(long generation) {
+        if (!sessionActive || generation != authGeneration || readingRoutes == null) return;
+        if (SettingsStore.getInstance(context).getString(AUTH_USERNAME_KEY) != null) {
+            readingRoutes.rebindSession();
+        }
+    }
+
+    /** 超时先结束桥接调用，JM 客户端返回后再按结果处理会话，不重复完成调用。 */
+    private abstract class BridgeLoginCallback implements ApiService.LoginCallback {
+        private final PluginCall call;
+        private final long generation;
+
+        BridgeLoginCallback(PluginCall call, long generation) {
+            this.call = call;
+            this.generation = generation;
+        }
+
+        @Override
+        public void onTimeout(String message) {
+            call.reject(message, "network");
+        }
+
+        @Override
+        public void onResultAfterTimeout(Exception failure) {
+            synchronized (AuthPluginHandler.this) {
+                if (!sessionActive || generation != authGeneration || callSession.isClosed()) return;
+                if (failure == null || failure instanceof ResponseException response && isAuthenticationFailure(response)) {
+                    discardUnpublishedLogin(generation);
+                } else {
+                    rebindRetainedSession(generation);
+                }
+            }
+        }
+    }
+
+    private void rejectUnpublishedLogin(PluginCall call, long generation, Exception failure) {
+        try {
+            discardUnpublishedLogin(generation);
+        } catch (RuntimeException cleanupFailure) {
+            failure.addSuppressed(cleanupFailure);
+        }
+        call.reject(failure.getMessage(), failure);
+    }
+
+    /** JM 客户端切换账号后，清除未发布的会话和旧身份；后续登录由自己的代次负责。 */
+    private synchronized void discardUnpublishedLogin(long generation) {
+        if (!sessionActive || generation != authGeneration) return;
+        advanceAuthGeneration();
+        apiService.discardLoginSession();
+        memoryUsername = null;
+        memoryPassword = null;
+        credentialsLoaded = false;
+        clearAuthState(SettingsStore.getInstance(context));
+    }
+
+    /** 身份字段写入成功后才处理记住账号的选择，事务提交后才授权续登。 */
+    private void saveAuthState(SettingsStore settingsStore, JSONObject userInfo, Runnable updateCredentials)
         throws JSONException {
-        settingsStore.putString(
-            AUTH_COOKIES_KEY,
-            cookiesToJson(cookieSupplier.get()).toString()
-        );
-        settingsStore.putString(AUTH_USERNAME_KEY, userInfo.getString("username"));
-        settingsStore.putString(AUTH_USER_INFO_KEY, userInfo.toString());
-        readingSessionGeneration = authGeneration;
+        var db = settingsStore.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (!settingsStore.putString(AUTH_COOKIES_KEY, cookiesToJson(cookieSupplier.get()).toString())
+                || !settingsStore.putString(AUTH_USERNAME_KEY, userInfo.getString("username"))
+                || !settingsStore.putString(AUTH_USER_INFO_KEY, userInfo.toString())) {
+                throw new IllegalStateException("无法保存登录状态");
+            }
+            if (updateCredentials != null) updateCredentials.run();
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        if (readingRoutes != null) readingRoutes.bindSession();
     }
 
     private void clearStoredLogin() {
         synchronized (this) {
-            authGeneration++;
+            advanceAuthGeneration();
             memoryUsername = null;
             memoryPassword = null;
             credentialsLoaded = true;

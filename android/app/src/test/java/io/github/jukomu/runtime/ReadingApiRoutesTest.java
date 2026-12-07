@@ -1,88 +1,51 @@
 package io.github.jukomu.runtime;
 
-import org.junit.Test;
 import com.google.gson.JsonParser;
-import io.github.jukomu.feature.catalog.ApiService;
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.jmcomic.core.config.JmConfiguration;
 import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import io.github.jukomu.jmcomic.core.net.provider.JmDomainManager;
-import okhttp3.HttpUrl;
 import okhttp3.JavaNetCookieJar;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import org.junit.Test;
 
-import javax.crypto.Cipher;
-import javax.crypto.spec.SecretKeySpec;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
+import java.net.InetAddress;
+import java.net.Proxy;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.crypto.Cipher;
+import javax.crypto.spec.SecretKeySpec;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 public class ReadingApiRoutesTest {
-    @Test
-    public void logoutDuringRouteLoginDiscardsLateCookie() throws Exception {
-        var loginEntered = new CountDownLatch(1);
-        var releaseLogin = new CountDownLatch(1);
-        var current = new AtomicBoolean(true);
-        var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-        var jar = new JavaNetCookieJar(cookies);
-        var http = new OkHttpClient.Builder().cookieJar(jar).addInterceptor(chain -> {
-            Request request = chain.request();
-            String path = request.url().encodedPath();
-            String data = "{}";
-            if (path.equals("/login")) {
-                loginEntered.countDown();
-                try {
-                    assertTrue(releaseLogin.await(5, TimeUnit.SECONDS));
-                } catch (InterruptedException error) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(error);
-                }
-                data = "{\"username\":\"alice\",\"s\":\"old-session\"}";
-            }
-            String timestamp = request.header("tokenparam").split(",")[0];
-            return response(request, 200, "{\"code\":200,\"data\":\"" + encrypt(data, timestamp) + "\"}");
-        }).build();
-        var config = new JmConfiguration.Builder().build();
-        var manager = new JmDomainManager(List.of("b.test"));
-        try (var client = new JmApiClient(config, http, cookies, manager)) {
-            client.useDomain("b.test");
-            var service = new ApiService(client, null, null);
-            var recovery = CompletableFuture.supplyAsync(() -> assertThrows(IllegalStateException.class,
-                () -> service.restoreReadingLogin("alice", "test", current::get, user -> {
-                    throw new AssertionError("退出后不应提交登录状态");
-                })));
-            try {
-                assertTrue(loginEntered.await(5, TimeUnit.SECONDS));
-                current.set(false);
-                client.logout();
-            } finally {
-                releaseLogin.countDown();
-            }
-            assertEquals("认证状态已变化", recovery.get(5, TimeUnit.SECONDS).getMessage());
-            assertTrue(jar.loadForRequest(HttpUrl.get("https://b.test/album")).isEmpty());
-        }
-    }
+    private final JmConfiguration config = new JmConfiguration.Builder().retryTimes(0).build();
 
     @Test
     public void chapterMustMatchAndContainAReadableFilename() {
@@ -121,7 +84,7 @@ public class ReadingApiRoutesTest {
             return response(request, 200, "{\"code\":200,\"data\":\"" + encrypt(chapter, timestamp) + "\"}");
         }).build();
         var hosts = List.of("bücher.test", "https://invalid.test", "A.TEST", "c.test");
-        var routes = new ReadingApiRoutes(http, 0, hosts);
+        var routes = new ReadingApiRoutes(http, config, hosts);
         routes.refresh();
         assertEquals(Map.of("A.TEST", -1, "bücher.test", 0, "c.test", -1, "https://invalid.test", -1), routes.states());
         assertEquals(hosts, List.copyOf(routes.states().keySet()));
@@ -138,56 +101,16 @@ public class ReadingApiRoutesTest {
         }
         // 登录会话可能仍指向刚刚探活失败的域名。
         var pinned = read.newBuilder().url("https://a.test/chapter?id=42").build();
-        assertThrows(java.io.IOException.class,
+        assertThrows(IOException.class,
             () -> business.newCall(pinned).execute());
-        try (var sdk = new JmApiClient(new JmConfiguration.Builder().build(), new OkHttpClient(), new CookieManager(),
+        try (var client = new JmApiClient(config, new OkHttpClient(), new CookieManager(),
             new JmDomainManager(hosts))) {
-            routes.select(sdk, "A.TEST");
-            assertEquals("A.TEST", sdk.getUsedDomain());
+            routes.select(client, "A.TEST");
+            assertEquals("A.TEST", client.getUsedDomain());
             try (var result = business.newCall(pinned).execute()) {
                 assertEquals("a.test", result.request().url().host());
             }
-            routes.select(sdk, null);
-        }
-        var loginHost = new AtomicReference<>("A.TEST");
-        var loginStarted = new CountDownLatch(1);
-        var cookieReady = new CountDownLatch(1);
-        routes.setSessionRecovery(loginHost::get, () -> {
-            Request login = pinned.newBuilder().url("https://" + loginHost.get() + "/login").build();
-            try (var signedIn = business.newCall(login).execute()) {
-                loginHost.set(signedIn.request().url().host());
-                loginStarted.countDown();
-                assertTrue(cookieReady.await(5, TimeUnit.SECONDS));
-            } catch (InterruptedException error) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError(error);
-            } catch (java.io.IOException error) {
-                throw new AssertionError(error);
-            }
-        });
-        var recovery = CompletableFuture.runAsync(routes::refresh);
-        assertTrue(loginStarted.await(5, TimeUnit.SECONDS));
-        var waiting = java.util.concurrent.Executors.newSingleThreadExecutor();
-        try {
-            var entered = new CountDownLatch(1);
-            var queuedRead = waiting.submit(() -> {
-                entered.countDown();
-                try (var result = business.newCall(pinned).execute()) {
-                    return result.request().url().host();
-                }
-            });
-            assertTrue(entered.await(5, TimeUnit.SECONDS));
-            assertThrows(java.util.concurrent.TimeoutException.class, () -> queuedRead.get(100, TimeUnit.MILLISECONDS));
-            cookieReady.countDown();
-            assertEquals(readableHost, queuedRead.get(5, TimeUnit.SECONDS));
-        } finally {
-            cookieReady.countDown();
-            waiting.shutdownNow();
-        }
-        recovery.get(5, TimeUnit.SECONDS);
-        try (var result = business.newCall(pinned).execute()) {
-            assertEquals(readableHost, loginHost.get());
-            assertEquals(readableHost, result.request().url().host());
+            routes.select(client, null);
         }
         images.put(readableHost, "[]");
         routes.refresh();
@@ -201,6 +124,159 @@ public class ReadingApiRoutesTest {
         routes.refresh();
         try (var result = business.newCall(read).execute()) {
             assertEquals(readableHost, result.request().url().host());
+        }
+    }
+
+    @Test
+    public void firstRequestAfterRouteRecoveryUsesNewDomainsCookie() throws Exception {
+        assertFirstRequestAfterRecovery(BackupLogin.SUCCESS);
+    }
+
+    @Test
+    public void failedBackupLoginMovesNextRecoveryToAnotherReadableDomain() throws Exception {
+        assertFirstRequestAfterRecovery(BackupLogin.SERVER_ERROR);
+    }
+
+    @Test
+    public void unreadableBackupLoginDataMovesNextRecoveryToAnotherDomain() throws Exception {
+        assertFirstRequestAfterRecovery(BackupLogin.INVALID_DATA);
+    }
+
+    @Test
+    public void accountRejectionDoesNotPenalizeReadableBackupDomain() throws Exception {
+        assertFirstRequestAfterRecovery(BackupLogin.ACCOUNT_REJECTION);
+    }
+
+    @Test
+    public void forbiddenCredentialsDoNotPenalizeReadableBackupDomain() throws Exception {
+        assertFirstRequestAfterRecovery(BackupLogin.FORBIDDEN);
+    }
+
+    private enum BackupLogin { SUCCESS, SERVER_ERROR, INVALID_DATA, ACCOUNT_REJECTION, FORBIDDEN }
+
+    private void assertFirstRequestAfterRecovery(BackupLogin backup) throws Exception {
+        boolean firstBackupFails = backup == BackupLogin.SERVER_ERROR || backup == BackupLogin.INVALID_DATA;
+        var rejectOnce = new AtomicBoolean(backup == BackupLogin.ACCOUNT_REJECTION || backup == BackupLogin.FORBIDDEN);
+        var aReadable = new AtomicBoolean(true);
+        var renewalStarted = new CountDownLatch(1);
+        var releaseRenewal = new CountDownLatch(1);
+        var probe = new OkHttpClient.Builder().addInterceptor(chain -> {
+            Request request = chain.request();
+            if (request.method().equals("HEAD")) {
+                return response(request, request.url().host().equals("a.test") && !aReadable.get() ? 500 : 200, "");
+            }
+            String timestamp = request.header("tokenparam").split(",")[0];
+            String chapter = "{\"id\":1064000,\"images\":[\"01.webp\"]}";
+            return response(request, 200, "{\"code\":200,\"data\":\"" + encrypt(chapter, timestamp) + "\"}");
+        }).build();
+        var domains = List.of("a.test", "b.test", "c.test");
+        var routes = new ReadingApiRoutes(probe, config, domains);
+        routes.refresh();
+        var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        var address = InetAddress.getByName("127.0.0.1");
+        var workers = Executors.newFixedThreadPool(3);
+        try (var server = new ServerSocket(0, 1, address)) {
+            server.setSoTimeout(5000);
+            var business = new OkHttpClient.Builder().cookieJar(new JavaNetCookieJar(cookies))
+                .proxy(Proxy.NO_PROXY).dns(host -> List.of(address));
+            routes.installRouting(business, chain -> chain.proceed(chain.request()));
+            var http = business.addInterceptor(chain -> {
+                Request request = chain.request();
+                if (request.url().encodedPath().equals("/login")) {
+                    String host = request.url().host();
+                    if (host.equals("b.test")) {
+                        renewalStarted.countDown();
+                        try {
+                            assertTrue(releaseRenewal.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException error) {
+                            Thread.currentThread().interrupt();
+                            throw new AssertionError(error);
+                        }
+                        if (backup == BackupLogin.SERVER_ERROR) return response(request, 503, "");
+                        if (backup == BackupLogin.INVALID_DATA) return response(request, 200, "{\"code\":200,\"data\":\"!\"}");
+                        if (rejectOnce.getAndSet(false)) {
+                            return response(request, backup == BackupLogin.FORBIDDEN ? 403 : 200,
+                                "{\"code\":401,\"msg\":\"invalid credentials\"}");
+                        }
+                    }
+                    String timestamp = request.header("tokenparam").split(",")[0];
+                    String user = "{\"username\":\"alice\",\"s\":\"" + host + "\"}";
+                    return response(request, 200, "{\"code\":200,\"data\":\"" + encrypt(user, timestamp) + "\"}");
+                }
+                // 业务请求经过真实 CookieJar；只在测试传输层将目标接到本地监听端口。
+                if ("42".equals(request.url().queryParameter("id"))) {
+                    assertTrue(aReadable.get());
+                    if (request.url().encodedPath().equals("/chapter_view_template")) {
+                        return response(request, 200, "var scramble_id = 1;");
+                    }
+                    String timestamp = request.header("tokenparam").split(",")[0];
+                    String data = encrypt("{\"id\":\"42\",\"name\":\"cached\",\"images\":[\"01.webp\"]}", timestamp);
+                    return response(request, 200, "{\"code\":200,\"data\":\"" + data + "\"}");
+                }
+                return chain.proceed(request.newBuilder().url(request.url().newBuilder()
+                    .scheme("http").port(server.getLocalPort()).build()).build());
+            }).build();
+            try (var client = new JmApiClient(config, http, cookies,
+                new JmDomainManager(domains))) {
+                routes.manage(client);
+                client.login("alice", "secret");
+                routes.bindSession();
+                assertEquals("a.test", client.getUsedDomain());
+                var album = ReadingApiRoutes.getAlbum(client, "42");
+                var photo = ReadingApiRoutes.getPhoto(client, "42");
+                aReadable.set(false);
+                var refresh = CompletableFuture.runAsync(routes::refresh, workers);
+                assertTrue(renewalStarted.await(5, TimeUnit.SECONDS));
+                if (firstBackupFails) {
+                    releaseRenewal.countDown();
+                    refresh.get(5, TimeUnit.SECONDS);
+                    assertEquals("a.test", client.getUsedDomain());
+                }
+                assertEquals(album, ReadingApiRoutes.getAlbum(client, "42"));
+                assertEquals(photo, ReadingApiRoutes.getPhoto(client, "42"));
+                var headers = CompletableFuture.supplyAsync(() -> {
+                    try (var socket = server.accept()) {
+                        socket.setSoTimeout(5000);
+                        var reader = new BufferedReader(new InputStreamReader(
+                            socket.getInputStream(), StandardCharsets.US_ASCII));
+                        var received = new ArrayList<String>();
+                        String line;
+                        while ((line = reader.readLine()) != null && !line.isEmpty()) received.add(line);
+                        String tokenParam = received.stream().filter(h -> h.regionMatches(true, 0, "tokenparam:", 0, 11))
+                            .findFirst().orElseThrow();
+                        String timestamp = tokenParam.substring(11).trim().split(",")[0];
+                        String data = encrypt("{\"id\":\"43\",\"name\":\"fresh\"}", timestamp);
+                        String body = "{\"code\":200,\"data\":\"" + data + "\"}";
+                        socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: " + body.length()
+                            + "\r\nConnection: close\r\n\r\n" + body).getBytes(StandardCharsets.US_ASCII));
+                        return received;
+                    } catch (IOException error) {
+                        throw new AssertionError(error);
+                    }
+                }, workers);
+                var entered = new CountDownLatch(1);
+                var read = CompletableFuture.runAsync(() -> {
+                    entered.countDown();
+                    assertEquals("43", ReadingApiRoutes.getAlbum(client, "43").getId());
+                }, workers);
+                try {
+                    assertTrue(entered.await(5, TimeUnit.SECONDS));
+                    if (!firstBackupFails) assertThrows(TimeoutException.class, () -> read.get(100, TimeUnit.MILLISECONDS));
+                } finally {
+                    releaseRenewal.countDown();
+                }
+                refresh.get(5, TimeUnit.SECONDS);
+                read.get(5, TimeUnit.SECONDS);
+                String recoveredHost = firstBackupFails ? "c.test" : "b.test";
+                assertEquals(recoveredHost, client.getUsedDomain());
+                var received = headers.get(6, TimeUnit.SECONDS);
+                assertTrue(received.get(0).startsWith("GET /album?id=43 "));
+                assertTrue(received.stream().anyMatch(h -> h.startsWith("Host: " + recoveredHost + ":")));
+                assertTrue(received.contains("Cookie: AVS=" + recoveredHost));
+            }
+        } finally {
+            releaseRenewal.countDown();
+            workers.shutdownNow();
         }
     }
 

@@ -9,6 +9,7 @@ import io.github.jukomu.desktop.feature.download.data.StoredDownloadPage;
 import io.github.jukomu.desktop.feature.download.data.StoredDownloadTask;
 import io.github.jukomu.desktop.feature.download.model.*;
 import io.github.jukomu.desktop.feature.export.ExportStore;
+import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
 import io.github.jukomu.desktop.feature.download.validation.ChapterManifestValidator;
 import io.github.jukomu.desktop.util.JsonUtils;
 import io.github.jukomu.jmcomic.api.client.JmClient;
@@ -452,7 +453,7 @@ public final class DownloadService implements AutoCloseable {
         try {
             StoredDownloadTask task = store.findTask(taskId);
             if (task == null || cancelledTaskIds.contains(taskId) || closing) return;
-            JmPhoto photo = requireClient().getPhoto(task.chapterId());
+            JmPhoto photo = ReadingApiRoutes.getPhoto(requireClient(), task.chapterId());
             if (photo == null || isBlank(photo.getId()) || isBlank(photo.getTitle())
                 || isBlank(photo.getAlbumId()) || photo.getSortOrder() <= 0
                 || photo.getImages() == null || photo.getImages().isEmpty()
@@ -465,7 +466,7 @@ public final class DownloadService implements AutoCloseable {
             if (images.isEmpty()) throw new IllegalStateException("章节没有可下载的图片");
             JmAlbum album = null;
             try {
-                JmAlbum candidate = requireClient().getAlbum(task.albumId());
+                JmAlbum candidate = ReadingApiRoutes.getAlbum(requireClient(), task.albumId());
                 if (candidate != null && task.albumId().equals(candidate.getId())) {
                     album = candidate;
                 }
@@ -623,11 +624,11 @@ public final class DownloadService implements AutoCloseable {
         List<String> authors = JsonUtils.parseJsonStringListOrEmpty(task.authorsJson());
         List<String> metadataTags = JsonUtils.parseJsonStringListOrEmpty(task.tagsJson());
         if (!chapterMissing && !text(task.albumTitle()).isBlank() && !authors.isEmpty()) return task;
-        JmClient client = clientSupplier.get();
         JmPhoto photo = null;
         if (chapterMissing) {
+            JmClient client = clientSupplier.get();
             if (client == null) throw new IllegalStateException("下载记录缺少章节信息，需要联网补全");
-            photo = client.getPhoto(task.chapterId());
+            photo = ReadingApiRoutes.getPhoto(client, task.chapterId());
             if (photo == null || isBlank(photo.getId()) || isBlank(photo.getTitle())
                 || isBlank(photo.getAlbumId()) || photo.getSortOrder() <= 0
                 || photo.getImages() == null || photo.getImages().isEmpty()
@@ -638,19 +639,20 @@ public final class DownloadService implements AutoCloseable {
             }
         }
         JmAlbum album = null;
-        if (client != null) {
-            try {
-                JmAlbum candidate = client.getAlbum(task.albumId());
+        try {
+            JmClient client = clientSupplier.get();
+            if (client != null) {
+                JmAlbum candidate = ReadingApiRoutes.getAlbum(client, task.albumId());
                 if (candidate != null && task.albumId().equals(candidate.getId())) {
                     album = candidate;
                 } else {
                     LOGGER.debug("读取作品元数据失败，使用已有下载记录");
                 }
-            } catch (RuntimeException exception) {
-                LOGGER.debug("读取作品元数据失败，使用已有下载记录", exception);
             }
-            if (album != null && isBlank(album.getTitle())) throw new IllegalStateException("远端作品标题为空");
+        } catch (RuntimeException exception) {
+            LOGGER.debug("读取作品元数据失败，使用已有下载记录", exception);
         }
+        if (album != null && isBlank(album.getTitle())) throw new IllegalStateException("远端作品标题为空");
         String albumTitle = text(task.albumTitle());
         if (albumTitle.isBlank() && album != null && !isBlank(album.getTitle())) albumTitle = text(album.getTitle());
         String chapterTitle = photo == null ? text(task.chapterTitle()) : text(photo.getTitle());

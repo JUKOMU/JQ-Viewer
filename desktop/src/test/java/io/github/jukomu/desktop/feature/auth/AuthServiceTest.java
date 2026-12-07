@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
@@ -25,55 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthServiceTest {
-    @Test
-    void routeRecoveryCannotUseAliceCredentialsWhileBobIsSigningIn() throws Exception {
-        var accounts = new ArrayList<String>();
-        var cookie = new AtomicReference<String>();
-        var requestCookie = new AtomicReference<String>();
-        var bobStarted = new CountDownLatch(1);
-        var releaseBob = new CountDownLatch(1);
-        var jm = (JmClient) Proxy.newProxyInstance(JmClient.class.getClassLoader(),
-            new Class<?>[]{JmClient.class}, (proxy, method, args) -> switch (method.getName()) {
-                case "login" -> {
-                    String username = (String) args[0];
-                    accounts.add(username);
-                    if (username.equals("offline")) throw new NetworkException("network unavailable");
-                    if (username.equals("bob")) {
-                        bobStarted.countDown();
-                        assertTrue(releaseBob.await(5, TimeUnit.SECONDS));
-                    }
-                    cookie.set("AVS=" + username);
-                    yield userInfo(username);
-                }
-                case "getAlbum" -> {
-                    requestCookie.set(cookie.get());
-                    yield null;
-                }
-                default -> throw new AssertionError(method.getName());
-            });
-        var service = new AuthService(jm, new MemoryCredentialStore(true));
-        service.login("alice", "first");
-        var bob = CompletableFuture.supplyAsync(() -> service.login("bob", "second"));
-        try {
-            assertTrue(bobStarted.await(5, TimeUnit.SECONDS));
-            assertEquals("cancelled", assertThrows(ApiException.class, service::restoreReadingSession).code());
-        } finally {
-            releaseBob.countDown();
-        }
-        assertEquals("bob", bob.get(5, TimeUnit.SECONDS).username());
-        assertEquals(List.of("alice", "bob"), accounts);
-        service.restoreReadingSession();
-        jm.getAlbum("42");
-        assertEquals(List.of("alice", "bob", "bob"), accounts);
-        assertEquals("AVS=bob", requestCookie.get());
-        assertEquals("bob", service.state().username());
-        assertEquals("network", assertThrows(ApiException.class, () -> service.login("offline", "third")).code());
-        service.restoreReadingSession();
-        jm.getAlbum("42");
-        assertEquals(List.of("alice", "bob", "bob", "offline", "bob"), accounts);
-        assertEquals("AVS=bob", requestCookie.get());
-    }
-
     @Test
     void restoresSessionFromSavedCredentialsAfterRestart() {
         MemoryCredentialStore credentials = new MemoryCredentialStore(true);
@@ -136,11 +86,11 @@ class AuthServiceTest {
     }
 
     @Test
-    void failedCredentialClearRevokesSdkSessionBeforeReturning() {
+    void failedCredentialClearRevokesJmClientSessionBeforeReturning() {
         var credentials = new MemoryCredentialStore(true);
-        var sdkLoggedIn = new AtomicBoolean();
+        var clientLoggedIn = new AtomicBoolean();
         var logoutFailure = new NetworkException("remote logout failed");
-        var jm = client(null, logoutFailure, () -> sdkLoggedIn.set(false), () -> sdkLoggedIn.set(true));
+        var jm = client(null, logoutFailure, () -> clientLoggedIn.set(false), () -> clientLoggedIn.set(true));
         var service = new AuthService(jm, credentials);
         service.login("alice", "first");
         credentials.failClear = true;
@@ -150,7 +100,7 @@ class AuthServiceTest {
         assertEquals("unavailable", failure.code());
         assertEquals("未勾选自动登录时无法清除旧凭据", failure.getMessage());
         assertEquals(List.of(logoutFailure), List.of(failure.getSuppressed()));
-        assertFalse(sdkLoggedIn.get());
+        assertFalse(clientLoggedIn.get());
         assertFalse(service.state().loggedIn());
         assertEquals("alice", credentials.loadDirectly().username());
     }
@@ -321,7 +271,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void logoutAfterSdkLoginBeforePublicationRevokesCookie() throws Exception {
+    void logoutAfterJmClientLoginBeforePublicationRevokesCookie() throws Exception {
         var credentials = new MemoryCredentialStore(true);
         var session = new AtomicReference<String>();
         var restoring = new AtomicBoolean();
@@ -345,12 +295,12 @@ class AuthServiceTest {
         service.login("alice", "secret");
         restoring.set(true);
         var recovery = CompletableFuture.supplyAsync(() ->
-            assertThrows(ApiException.class, service::restoreReadingSession));
+            assertThrows(ApiException.class, service::autoLogin));
         try {
             assertTrue(cookieWritten.await(5, TimeUnit.SECONDS));
             synchronized (service) {
                 releaseResponse.countDown();
-                // 等恢复线程返回 SDK 并等待提交锁，再让退出先取得新代次。
+                // 等待 JM 客户端登录返回、恢复线程开始等待提交锁，再让退出先取得新代次。
                 var threads = java.lang.management.ManagementFactory.getThreadMXBean();
                 long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
                 while (threads.getThreadInfo(recoveryThread.get().threadId()).getLockOwnerId()

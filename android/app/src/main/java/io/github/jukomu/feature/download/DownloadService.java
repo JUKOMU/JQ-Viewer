@@ -17,6 +17,7 @@ import io.github.jukomu.jmcomic.api.model.JmPhoto;
 import io.github.jukomu.jmcomic.core.client.AbstractJmClient;
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.platform.notification.NotificationIds;
+import io.github.jukomu.runtime.ReadingApiRoutes;
 import io.github.jukomu.util.JsonUtils;
 import io.github.jukomu.util.LogFields;
 import org.json.JSONArray;
@@ -125,7 +126,7 @@ public class DownloadService {
                     cancelNotification(taskId);
                     return;
                 }
-                JmPhoto photo = client.getPhoto(chapterId);
+                JmPhoto photo = ReadingApiRoutes.getPhoto(client, chapterId);
                 if (photo == null || isBlank(photo.getId()) || isBlank(photo.getTitle())
                     || isBlank(photo.getAlbumId()) || photo.getSortOrder() <= 0
                     || photo.getImages() == null || photo.getImages().isEmpty()
@@ -136,7 +137,7 @@ public class DownloadService {
                 }
                 JmAlbum album = null;
                 try {
-                    JmAlbum candidate = client.getAlbum(albumId);
+                    JmAlbum candidate = ReadingApiRoutes.getAlbum(client, albumId);
                     if (candidate != null && albumId.equals(candidate.getId())) {
                         album = candidate;
                     }
@@ -379,11 +380,11 @@ public class DownloadService {
         if (!chapterMissing && !task.optString("albumTitle").isBlank()
             && authors != null && authors.length() > 0) return task;
         try {
-            JmApiClient client = clientSupplier.get();
             JmPhoto photo = null;
             if (chapterMissing) {
+                JmApiClient client = clientSupplier.get();
                 if (client == null) throw new IllegalStateException("下载记录缺少章节信息，需要联网补全");
-                photo = client.getPhoto(task.optString("chapterId"));
+                photo = ReadingApiRoutes.getPhoto(client, task.optString("chapterId"));
                 if (photo == null || isBlank(photo.getId()) || isBlank(photo.getTitle())
                     || isBlank(photo.getAlbumId()) || photo.getSortOrder() <= 0
                     || photo.getImages() == null || photo.getImages().isEmpty()
@@ -394,15 +395,16 @@ public class DownloadService {
                 }
             }
             JmAlbum album = null;
-            if (client != null) {
-                try {
-                    JmAlbum candidate = client.getAlbum(task.optString("albumId"));
+            try {
+                JmApiClient client = clientSupplier.get();
+                if (client != null) {
+                    JmAlbum candidate = ReadingApiRoutes.getAlbum(client, task.optString("albumId"));
                     if (candidate != null && task.optString("albumId").equals(candidate.getId())) {
                         album = candidate;
                     }
-                } catch (RuntimeException exception) {
-                    LOGGER.debug("读取作品元数据失败，使用已有下载记录", exception);
                 }
+            } catch (RuntimeException exception) {
+                LOGGER.debug("读取作品元数据失败，使用已有下载记录", exception);
             }
             if (album != null && isBlank(album.getTitle())) throw new IllegalStateException("远端作品标题为空");
             String albumTitle = task.optString("albumTitle");

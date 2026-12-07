@@ -255,6 +255,25 @@ class DownloadServiceTest {
     }
 
     @Test
+    void exportUsesLocalAuthorWhenRouteRecoveryFailsButRequiresMissingChapter() throws Exception {
+        try (Fixture fixture = fixture(Mode.COMPLETE)) {
+            fixture.service.downloadChapter(request());
+            var recoveryFailure = new IllegalStateException("线路续登失败");
+            try (var service = new DownloadService(fixture.store, fixture.files, fixture.exports,
+                () -> { throw recoveryFailure; }, () -> fixture.downloadClient, Runnable::run, fixture.events);
+                 var update = fixture.database.connection().createStatement()) {
+                update.executeUpdate("UPDATE download_tasks SET authors_json='[]'");
+                var restored = service.prepareExportMetadata(fixture.store.findTask("album-1_photo-1"));
+                assertEquals("[\"Alice\"]", restored.authorsJson());
+                update.executeUpdate("UPDATE download_tasks SET chapter_title=''");
+                assertEquals(recoveryFailure, assertThrows(IllegalStateException.class,
+                    () -> service.prepareExportMetadata(fixture.store.findTask("album-1_photo-1"))));
+                assertEquals("", fixture.store.findTask("album-1_photo-1").chapterTitle());
+            }
+        }
+    }
+
+    @Test
     void clearRetainsFailedDirectoryAndContinuesOtherTasks() throws Exception {
         try (Fixture fixture = fixture(Mode.COMPLETE)) {
             fixture.service.downloadChapter(request());

@@ -7,6 +7,7 @@ import io.github.jukomu.desktop.feature.download.validation.ImageFileValidator;
 import io.github.jukomu.desktop.feature.image.model.ImageEvent;
 import io.github.jukomu.desktop.feature.image.model.PreloadImagesResponse;
 import io.github.jukomu.jmcomic.api.client.JmClient;
+import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
 import io.github.jukomu.jmcomic.api.model.JmImage;
 import io.github.jukomu.jmcomic.api.model.JmPhoto;
 import io.github.jukomu.jmcomic.core.crypto.JmImageTool;
@@ -174,7 +175,8 @@ public final class ImageService {
         JmImage image = images.getOrDefault(photoId, Map.of()).get(sortOrder);
         if (image == null) {
             try {
-                JmPhoto photo = client().getPhoto(photoId);
+                JmClient client = client();
+                JmPhoto photo = ReadingApiRoutes.getPhoto(client, photoId);
                 register(photo);
             } catch (RuntimeException exception) {
                 LOGGER.warn("image.read event=failed photoId={} sortOrder={} type={} elapsedMs={} errorClass={}",

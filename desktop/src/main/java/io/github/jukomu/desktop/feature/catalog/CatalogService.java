@@ -4,6 +4,7 @@ import io.github.jukomu.desktop.bridge.ApiException;
 import io.github.jukomu.desktop.bridge.model.SuccessResponse;
 import io.github.jukomu.desktop.feature.catalog.model.*;
 import io.github.jukomu.desktop.feature.image.ImageService;
+import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
 import io.github.jukomu.jmcomic.api.client.JmClient;
 import io.github.jukomu.jmcomic.api.enums.*;
 import io.github.jukomu.jmcomic.api.model.*;
@@ -56,12 +57,12 @@ public final class CatalogService {
     }
 
     public AlbumResponse getAlbum(String id) {
-        return request("getAlbum", () -> toAlbumResponse(client().getAlbum(id)));
+        return request("getAlbum", () -> toAlbumResponse(ReadingApiRoutes.getAlbum(requireClient(), id)));
     }
 
     public PhotoResponse getPhoto(String id) {
         return request("getPhoto", () -> {
-            JmPhoto photo = client().getPhoto(id);
+            JmPhoto photo = ReadingApiRoutes.getPhoto(requireClient(), id);
             imageService.register(photo);
             return toPhotoResponse(photo);
         });
@@ -283,6 +284,12 @@ public final class CatalogService {
     }
 
     private JmClient client() {
+        JmClient client = requireClient();
+        ReadingApiRoutes.prepareForRequest(client);
+        return client;
+    }
+
+    private JmClient requireClient() {
         JmClient client = clientSupplier.get();
         if (client == null) throw ApiException.unavailable("在线客户端不可用");
         return client;

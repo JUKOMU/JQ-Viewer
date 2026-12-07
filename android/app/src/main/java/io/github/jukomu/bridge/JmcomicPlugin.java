@@ -170,8 +170,6 @@ public class JmcomicPlugin extends Plugin {
             getContext(), apiService, client::getCookies, callSession,
             event -> notifyListeners("networkProbe", event));
         authHandler.clearAuthState(SettingsStore.getInstance(getContext()));
-        AuthPluginHandler sessionAuth = authHandler;
-        ReadingApiRoutes.of(client).setSessionRecovery(client::getUsedDomain, sessionAuth::restoreReadingSession);
         boundClient = client;
     }
 

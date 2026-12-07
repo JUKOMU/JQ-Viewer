@@ -79,8 +79,8 @@ public final class AuthService {
                     credentialsLoaded = true;
                     saveCredentials(username, password);
                 } else {
-                    clearMemoryCredentials();
                     clearCredentials("未勾选自动登录时无法清除旧凭据");
+                    clearMemoryCredentials();
                 }
             });
         } catch (NetworkException failure) {
@@ -375,29 +375,39 @@ public final class AuthService {
         synchronized (remoteAuthLock) {
             if (expectedGeneration != authGeneration) throw ApiException.cancelled("认证状态已变化");
             var client = requireClient();
-            boolean published = false;
+            UserInfoResponse result;
+            boolean sdkLoggedIn = false;
             try {
-                UserInfoResponse result = toUserInfoResponse(client.login(username, password));
+                JmUserInfo user = client.login(username, password);
+                sdkLoggedIn = true;
+                result = toUserInfoResponse(user);
                 synchronized (this) {
                     if (expectedGeneration != authGeneration) throw ApiException.cancelled("认证状态已变化");
-                    userInfo = result;
                     publishCredentials.run();
                     readingSessionGeneration = expectedGeneration;
                     successfulLoginGeneration = expectedGeneration;
-                    published = true;
+                    userInfo = result;
                 }
-                if (client instanceof JmApiClient api) {
-                    var routes = ReadingApiRoutes.of(api);
-                    if (routes != null) routes.setSessionRecovery(api::getUsedDomain, () -> {
-                        if (requireClient() != api) throw ApiException.cancelled("认证会话已失效");
-                        restoreReadingSession();
-                    });
+            } catch (RuntimeException failure) {
+                // SDK 登录成功后已替换旧会话；本地提交失败时须在放行下一次登录前撤销它。
+                if (sdkLoggedIn) userInfo = null;
+                if (sdkLoggedIn || expectedGeneration != authGeneration) {
+                    try {
+                        client.logout();
+                    } catch (RuntimeException logoutFailure) {
+                        failure.addSuppressed(logoutFailure);
+                    }
                 }
-                return result;
-            } finally {
-                // 远端写入与应用层提交共用认证锁，撤销期间后来的账号不能写入 Cookie。
-                if (!published && expectedGeneration != authGeneration) client.logout();
+                throw failure;
             }
+            if (client instanceof JmApiClient api) {
+                var routes = ReadingApiRoutes.of(api);
+                if (routes != null) routes.setSessionRecovery(api::getUsedDomain, () -> {
+                    if (requireClient() != api) throw ApiException.cancelled("认证会话已失效");
+                    restoreReadingSession();
+                });
+            }
+            return result;
         }
     }
 

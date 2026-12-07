@@ -136,6 +136,26 @@ class AuthServiceTest {
     }
 
     @Test
+    void failedCredentialClearRevokesSdkSessionBeforeReturning() {
+        var credentials = new MemoryCredentialStore(true);
+        var sdkLoggedIn = new AtomicBoolean();
+        var logoutFailure = new NetworkException("remote logout failed");
+        var jm = client(null, logoutFailure, () -> sdkLoggedIn.set(false), () -> sdkLoggedIn.set(true));
+        var service = new AuthService(jm, credentials);
+        service.login("alice", "first");
+        credentials.failClear = true;
+
+        var failure = assertThrows(ApiException.class, () -> service.login("bob", "second", false));
+
+        assertEquals("unavailable", failure.code());
+        assertEquals("未勾选自动登录时无法清除旧凭据", failure.getMessage());
+        assertEquals(List.of(logoutFailure), List.of(failure.getSuppressed()));
+        assertFalse(sdkLoggedIn.get());
+        assertFalse(service.state().loggedIn());
+        assertEquals("alice", credentials.loadDirectly().username());
+    }
+
+    @Test
     void clearsOnlyConfirmedInvalidCredentials() {
         MemoryCredentialStore credentials = new MemoryCredentialStore(true);
         credentials.save("alice", "secret");
@@ -255,12 +275,13 @@ class AuthServiceTest {
         service.login("alice", "old-secret", true);
         service.logout();
 
-        service.login("alice", "new-secret", true);
+        service.login("bob", "new-secret", false);
         remoteTasks.remove().run();
 
         assertFalse(remoteLogoutCalled.get());
         assertTrue(service.state().loggedIn());
-        assertEquals("new-secret", credentials.loadDirectly().password());
+        assertEquals("bob", service.state().username());
+        assertNull(credentials.loadDirectly());
     }
 
     @Test
@@ -455,6 +476,7 @@ class AuthServiceTest {
     private static final class MemoryCredentialStore implements CredentialStore {
         private final boolean available;
         private final RuntimeException loadFailure;
+        private boolean failClear;
         private LoginCredentials credentials;
         private int loadCalls;
         private CountDownLatch loadEntered;
@@ -510,6 +532,7 @@ class AuthServiceTest {
         @Override
         public void clear() {
             if (!available) throw new IllegalStateException("unavailable");
+            if (failClear) throw new IllegalStateException("secure storage clear failed");
             credentials = null;
         }
 

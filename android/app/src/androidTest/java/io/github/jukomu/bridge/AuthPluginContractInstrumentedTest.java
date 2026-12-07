@@ -104,14 +104,11 @@ public class AuthPluginContractInstrumentedTest {
     }
 
     @Test
-    public void routeRecoveryCannotUseAliceCredentialsWhileBobIsSigningIn() throws Exception {
-        var accounts = new ArrayList<String>();
-        var bobStarted = new CountDownLatch(1);
-        var releaseBob = new CountDownLatch(1);
+    public void logoutRevokesInFlightSameDomainRecovery() throws Exception {
         var renewalStarted = new CountDownLatch(1);
-        var releaseRenewal = new CountDownLatch(1);
-        var pauseRenewal = new java.util.concurrent.atomic.AtomicBoolean();
-        var expireNext = new java.util.concurrent.atomic.AtomicBoolean();
+        var releaseRenewal = new CompletableFuture<Void>();
+        var pauseRenewal = new AtomicBoolean();
+        var expireNext = new AtomicBoolean();
         var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         var jar = new JavaNetCookieJar(cookies);
         var http = new OkHttpClient.Builder().cookieJar(jar).addInterceptor(chain -> {
@@ -119,30 +116,14 @@ public class AuthPluginContractInstrumentedTest {
             String timestamp = request.header("tokenparam").split(",")[0];
             if (!request.url().encodedPath().equals("/login")) {
                 String body = expireNext.getAndSet(false) ? "{\"code\":401,\"msg\":\"請先登入會員\"}"
-                    : "{\"code\":200,\"data\":\"" + encryptLoginResponse("bob", timestamp) + "\"}";
+                    : "{\"code\":200,\"data\":\"" + encryptLoginResponse("alice", timestamp) + "\"}";
                 return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
                     .message("OK").body(ResponseBody.create(body, null)).build();
             }
             String username = ((FormBody) request.body()).value(0);
-            accounts.add(username);
-            if ("offline".equals(username)) throw new IOException("network unavailable");
-            if ("bob".equals(username)) {
-                if ("rejected".equals(((FormBody) request.body()).value(1))) {
-                    return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
-                        .message("OK").body(ResponseBody.create("{\"code\":400,\"msg\":\"invalid request\"}", null)).build();
-                }
-                bobStarted.countDown();
-                try {
-                    if (pauseRenewal.get()) {
-                        renewalStarted.countDown();
-                        assertTrue(releaseRenewal.await(5, TimeUnit.SECONDS));
-                    } else {
-                        assertTrue(releaseBob.await(5, TimeUnit.SECONDS));
-                    }
-                } catch (InterruptedException error) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(error);
-                }
+            if (pauseRenewal.get()) {
+                renewalStarted.countDown();
+                releaseRenewal.join();
             }
             String data = encryptLoginResponse(username, timestamp);
             return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
@@ -156,49 +137,13 @@ public class AuthPluginContractInstrumentedTest {
             manageTestClient(client, http, domain);
             var auth = new AuthPluginHandler(context, new ApiService(client, executor, timers),
                 client::getCookies, callSession);
-            var alice = call("login", "username", "alice", "password", "first");
+            var alice = call("login", "username", "alice", "password", "first", "rememberMe", false);
             auth.login(alice);
             assertTrue(alice.awaitCompletion(5, TimeUnit.SECONDS));
             assertEquals("alice", alice.resolvedData.getString("username"));
-            var rejectedBob = call("login", "username", "bob", "password", "rejected");
-            auth.login(rejectedBob);
-            assertTrue(rejectedBob.awaitCompletion(5, TimeUnit.SECONDS));
-            assertEquals("internal", rejectedBob.rejectionCode);
-            expireNext.set(true);
-            client.getTagsFavorite();
-            assertEquals(List.of("alice", "bob", "alice"), accounts);
-            assertEquals("alice", settingsStore.getString("auth_username"));
-            var bob = call("login", "username", "bob", "password", "second", "rememberMe", false);
-            auth.login(bob);
-            try {
-                assertTrue(bobStarted.await(5, TimeUnit.SECONDS));
-                expireNext.set(true);
-                assertThrows(ResponseException.class, client::getTagsFavorite);
-            } finally {
-                releaseBob.countDown();
-            }
-            assertTrue(bob.awaitCompletion(5, TimeUnit.SECONDS));
-            assertEquals("bob", bob.resolvedData.getString("username"));
-            assertEquals(List.of("alice", "bob", "alice", "bob"), accounts);
-            expireNext.set(true);
-            client.getTagsFavorite();
-            assertEquals(List.of("alice", "bob", "alice", "bob", "bob"), accounts);
-            var next = client.getCookies();
-            assertTrue(next.stream().anyMatch(c -> c.name().equals("AVS") && c.value().equals("bob")));
-            assertFalse(next.stream().anyMatch(c -> c.value().equals("alice")));
-            assertNull(credentialStore.getUsername());
-            var failed = call("login", "username", "offline", "password", "third");
-            auth.login(failed);
-            assertTrue(failed.awaitCompletion(5, TimeUnit.SECONDS));
-            assertEquals("network", failed.rejectionCode);
-            expireNext.set(true);
-            client.getTagsFavorite();
-            assertEquals(List.of("alice", "bob", "alice", "bob", "bob", "offline", "bob"), accounts);
-            assertEquals("bob", settingsStore.getString("auth_username"));
-
             pauseRenewal.set(true);
             expireNext.set(true);
-            var late = java.util.concurrent.CompletableFuture.runAsync(() ->
+            var late = CompletableFuture.runAsync(() ->
                 assertThrows(ResponseException.class, client::getTagsFavorite));
             try {
                 assertTrue(renewalStarted.await(5, TimeUnit.SECONDS));
@@ -206,14 +151,14 @@ public class AuthPluginContractInstrumentedTest {
                 auth.logout(logout);
                 assertTrue(logout.awaitCompletion(5, TimeUnit.SECONDS));
             } finally {
-                releaseRenewal.countDown();
+                releaseRenewal.complete(null);
             }
             late.get(5, TimeUnit.SECONDS);
             executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
             assertTrue(client.getCookies().isEmpty());
             assertNull(settingsStore.getString("auth_username"));
         } finally {
-            releaseBob.countDown();
+            releaseRenewal.complete(null);
             executor.shutdownNow();
             timers.shutdownNow();
         }
@@ -272,17 +217,12 @@ public class AuthPluginContractInstrumentedTest {
             new JmDomainManager(List.of("a.test")))) {
             manageTestClient(client, http, "a.test");
             var auth = new AuthPluginHandler(context, new ApiService(client, executor, timers), client::getCookies, callSession);
-            var alice = call("login", "username", "alice", "password", "first");
-            auth.login(alice);
-            assertTrue(alice.awaitCompletion(5, TimeUnit.SECONDS));
-            assertEquals("alice", alice.resolvedData.getString("username"));
-            client.getTagsFavorite();
-            assertEquals(List.of("AVS=alice"), requestCookies);
+            credentialStore.save("alice", "saved-password");
 
             if (failSettingsWrite) {
                 // 第二项写入触发 SQLite 异常，SettingsStore.putString() 将它报告为 false。
-                settingsStore.getWritableDatabase().execSQL("CREATE TRIGGER reject_bob BEFORE INSERT ON settings "
-                    + "WHEN NEW.key='auth_username' AND NEW.value='bob' BEGIN SELECT RAISE(ABORT,'reject bob'); END");
+                settingsStore.getWritableDatabase().execSQL("CREATE TRIGGER reject_username BEFORE INSERT ON settings "
+                    + "WHEN NEW.key='auth_username' BEGIN SELECT RAISE(ABORT,'reject username'); END");
             } else {
                 prefs.set(credentialStore, java.lang.reflect.Proxy.newProxyInstance(SharedPreferences.class.getClassLoader(),
                     new Class<?>[]{SharedPreferences.class}, (proxy, method, arguments) -> {
@@ -290,11 +230,11 @@ public class AuthPluginContractInstrumentedTest {
                         return method.invoke(original, arguments);
                     }));
             }
-            var bob = call("login", "username", "bob", "password", "second", "rememberMe", rememberMe);
-            auth.login(bob);
-            assertTrue(bob.awaitCompletion(5, TimeUnit.SECONDS));
-            assertRejected(bob, failSettingsWrite ? "无法保存登录状态" : "credential write failed", true);
-            if (failSettingsWrite) assertEquals("alice", credentialStore.getUsername());
+            var login = call("login", "username", "alice", "password", "new-password", "rememberMe", rememberMe);
+            auth.login(login);
+            assertTrue(login.awaitCompletion(5, TimeUnit.SECONDS));
+            assertRejected(login, failSettingsWrite ? "无法保存登录状态" : "credential write failed", true);
+            if (failSettingsWrite) assertEquals("saved-password", credentialStore.getPassword());
             var state = call("checkLoginState");
             auth.checkLoginState(state);
             assertFalse(state.resolvedData.getBoolean("loggedIn"));
@@ -302,8 +242,8 @@ public class AuthPluginContractInstrumentedTest {
             assertNull(settingsStore.getString("auth_username"));
             assertNull(settingsStore.getString("auth_user_info_json"));
             client.getTagsFavorite();
-            assertEquals(2, requestCookies.size());
-            assertNull(requestCookies.get(1));
+            assertEquals(1, requestCookies.size());
+            assertNull(requestCookies.get(0));
         } finally {
             prefs.set(credentialStore, original);
             executor.shutdownNow();
@@ -312,26 +252,21 @@ public class AuthPluginContractInstrumentedTest {
     }
 
     @Test
-    public void timedOutLoginRestoresAliceOnlyAfterJmClientFailure() throws Exception {
-        assertTimedOutLogin(AfterTimeout.KEEP_ALICE);
+    public void timedOutAutoLoginRestoresSessionAfterNetworkFailure() throws Exception {
+        assertTimedOutLogin(AfterTimeout.NETWORK_FAILURE);
     }
 
     @Test
-    public void logoutDuringTimedOutLoginKeepsAliceUnbound() throws Exception {
+    public void logoutDuringTimedOutAutoLoginKeepsSessionClosed() throws Exception {
         assertTimedOutLogin(AfterTimeout.LOG_OUT);
     }
 
     @Test
-    public void accountSwitchDuringTimedOutLoginOnlyAuthorizesNewAccount() throws Exception {
-        assertTimedOutLogin(AfterTimeout.SWITCH_ACCOUNT);
-    }
-
-    @Test
     public void lateSuccessfulLoginIsDiscardedAfterTimeout() throws Exception {
-        assertTimedOutLogin(AfterTimeout.BOB_SUCCEEDS);
+        assertTimedOutLogin(AfterTimeout.LATE_SUCCESS);
     }
 
-    private enum AfterTimeout { KEEP_ALICE, LOG_OUT, SWITCH_ACCOUNT, BOB_SUCCEEDS }
+    private enum AfterTimeout { NETWORK_FAILURE, LOG_OUT, LATE_SUCCESS }
 
     @Test
     public void timedOutRouteLogoutOnlyStartsOneLoginAfterLateSuccess() throws Exception {
@@ -403,8 +338,8 @@ public class AuthPluginContractInstrumentedTest {
     }
 
     private void assertTimedOutLogin(AfterTimeout outcome) throws Exception {
-        var bobStarted = new CountDownLatch(1);
-        var releaseBob = new CompletableFuture<Void>();
+        var loginStarted = new CountDownLatch(1);
+        var releaseLogin = new CompletableFuture<Void>();
         var expireNext = new AtomicBoolean();
         var accounts = Collections.synchronizedList(new ArrayList<String>());
         var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
@@ -415,10 +350,10 @@ public class AuthPluginContractInstrumentedTest {
             if (request.url().encodedPath().equals("/login")) {
                 username = ((FormBody) request.body()).value(0);
                 accounts.add(username);
-                if (username.equals("bob")) {
-                    bobStarted.countDown();
-                    releaseBob.join();
-                    if (outcome != AfterTimeout.BOB_SUCCEEDS) throw new IOException("login failed after timeout");
+                if (accounts.size() == 2) {
+                    loginStarted.countDown();
+                    releaseLogin.join();
+                    if (outcome != AfterTimeout.LATE_SUCCESS) throw new IOException("login failed after timeout");
                 }
             } else if (expireNext.getAndSet(false)) {
                 return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -439,43 +374,35 @@ public class AuthPluginContractInstrumentedTest {
             auth.login(alice);
             assertTrue(alice.awaitCompletion(5, TimeUnit.SECONDS));
             assertEquals("alice", alice.resolvedData.getString("username"));
-            var bob = call("login", "username", "bob", "password", "second");
-            auth.login(bob);
-            assertTrue(bobStarted.await(5, TimeUnit.SECONDS));
+            var retryLogin = call("autoLogin");
+            auth.autoLogin(retryLogin);
+            assertTrue(loginStarted.await(5, TimeUnit.SECONDS));
             deadline.get().run();
-            assertEquals("network", bob.rejectionCode);
+            assertEquals("network", retryLogin.rejectionCode);
             expireNext.set(true);
             assertThrows(ResponseException.class, client::getTagsFavorite);
-            assertEquals(List.of("alice", "bob"), accounts);
+            assertEquals(List.of("alice", "alice"), accounts);
 
             if (outcome == AfterTimeout.LOG_OUT) {
                 var logout = call("logout");
                 auth.logout(logout);
                 assertTrue(logout.resolvedData.getBoolean("success"));
-            } else if (outcome == AfterTimeout.SWITCH_ACCOUNT) {
-                var carol = call("login", "username", "carol", "password", "third");
-                auth.login(carol);
-                releaseBob.complete(null);
-                assertTrue(carol.awaitCompletion(5, TimeUnit.SECONDS));
-                assertEquals("carol", carol.resolvedData.getString("username"));
             }
-            releaseBob.complete(null);
+            releaseLogin.complete(null);
             executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
             expireNext.set(true);
-            if (outcome == AfterTimeout.KEEP_ALICE || outcome == AfterTimeout.SWITCH_ACCOUNT) {
-                String accepted = outcome == AfterTimeout.KEEP_ALICE ? "alice" : "carol";
-                assertEquals(accepted, settingsStore.getString("auth_username"));
+            if (outcome == AfterTimeout.NETWORK_FAILURE) {
+                assertEquals("alice", settingsStore.getString("auth_username"));
                 client.getTagsFavorite();
-                assertEquals(outcome == AfterTimeout.KEEP_ALICE ? List.of("alice", "bob", "alice")
-                    : List.of("alice", "bob", "carol", "carol"), accounts);
+                assertEquals(List.of("alice", "alice", "alice"), accounts);
             } else {
                 assertNull(settingsStore.getString("auth_username"));
                 assertTrue(client.getCookies().isEmpty());
                 assertThrows(ResponseException.class, client::getTagsFavorite);
-                assertEquals(List.of("alice", "bob"), accounts);
+                assertEquals(List.of("alice", "alice"), accounts);
                 var state = call("checkLoginState");
                 auth.checkLoginState(state);
-                boolean aliceRemembered = outcome == AfterTimeout.BOB_SUCCEEDS;
+                boolean aliceRemembered = outcome == AfterTimeout.LATE_SUCCESS;
                 assertEquals(aliceRemembered, state.resolvedData.getBoolean("hasSavedCredentials"));
                 if (aliceRemembered) {
                     var retry = call("autoLogin");
@@ -483,12 +410,12 @@ public class AuthPluginContractInstrumentedTest {
                     assertTrue(retry.awaitCompletion(5, TimeUnit.SECONDS));
                     assertTrue(retry.resolvedData.getBoolean("success"));
                     assertEquals("alice", settingsStore.getString("auth_username"));
-                    assertEquals(List.of("alice", "bob", "alice"), accounts);
+                    assertEquals(List.of("alice", "alice", "alice"), accounts);
                 }
             }
-            assertEquals(1, bob.completionCount);
+            assertEquals(1, retryLogin.completionCount);
         } finally {
-            releaseBob.complete(null);
+            releaseLogin.complete(null);
             executor.shutdownNow();
             timers.shutdownNow();
         }

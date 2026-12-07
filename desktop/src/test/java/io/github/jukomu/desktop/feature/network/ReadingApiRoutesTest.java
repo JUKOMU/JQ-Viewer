@@ -22,8 +22,6 @@ import okhttp3.ResponseBody;
 import okhttp3.internal.connection.RealCall;
 import okhttp3.internal.http.BridgeInterceptor;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -55,6 +53,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -79,9 +78,8 @@ public class ReadingApiRoutesTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void failedCredentialDeletionStillLogsOutOnlyTheOriginalSession(boolean bobLogsInBeforeCleanup) {
+    @Test
+    void failedCredentialDeletionStillLogsOutTheSession() {
         var credentials = new CredentialStore() {
             private LoginCredentials saved;
 
@@ -144,17 +142,16 @@ public class ReadingApiRoutesTest {
             assertFalse(auth.state().loggedIn());
             assertEquals(1, pending.size());
 
-            if (bobLogsInBeforeCleanup) auth.login("bob", "second", true);
             pending.remove().run();
             client.getTagsFavorite();
             assertEquals(2, requestCookies.size());
-            assertEquals(bobLogsInBeforeCleanup ? "AVS=bob" : null, requestCookies.get(1));
-            assertEquals(bobLogsInBeforeCleanup ? "bob" : null, auth.state().username());
+            assertNull(requestCookies.get(1));
+            assertFalse(auth.state().loggedIn());
         }
     }
 
     @Test
-    public void unreadableAccountSwitchResponsePreservesAliceSessionRecovery() {
+    public void unreadableAutoLoginResponsePreservesSameAccountRecovery() {
         var logins = new ArrayList<String>();
         var reads = new AtomicInteger();
         var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
@@ -165,7 +162,7 @@ public class ReadingApiRoutesTest {
             if (request.url().encodedPath().equals("/login")) {
                 String username = ((FormBody) request.body()).value(0);
                 logins.add(username);
-                if (username.equals("bob")) return response(request, 200, "{\"code\":200,\"data\":\"!\"}");
+                if (logins.size() == 2) return response(request, 200, "{\"code\":200,\"data\":\"!\"}");
                 payload = "{\"username\":\"alice\",\"s\":\"alice-" + logins.size() + "\"}";
             } else {
                 if (reads.incrementAndGet() == 1) return response(request, 200, "{\"code\":401,\"msg\":\"請先登入會員\"}");
@@ -179,20 +176,20 @@ public class ReadingApiRoutesTest {
             routes.manage(client);
             routes.select(client, "a.test");
             var auth = new AuthService(client, CredentialStores.unavailable());
-            auth.login("alice", "first", false);
-            var failure = assertThrows(JmComicException.class, () -> auth.login("bob", "second", false));
+            auth.login("alice", "first", true);
+            var failure = assertThrows(JmComicException.class, auth::autoLogin);
             assertTrue(failure.getCause() instanceof IllegalArgumentException);
             assertEquals("alice", auth.state().username());
 
             assertTrue(client.getTagsFavorite().isEmpty());
-            assertEquals(List.of("alice", "bob", "alice"), logins);
+            assertEquals(List.of("alice", "alice", "alice"), logins);
             assertEquals(2, reads.get());
             assertTrue(client.getCookies().stream().anyMatch(c -> c.name().equals("AVS") && c.value().equals("alice-3")));
         }
     }
 
     @Test
-    public void logoutAndAccountSwitchRevokeInFlightSameDomainRecovery() throws Exception {
+    public void logoutRevokesInFlightSameDomainRecovery() throws Exception {
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var expire = new AtomicBoolean();
@@ -200,6 +197,10 @@ public class ReadingApiRoutesTest {
         var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         var http = new OkHttpClient.Builder().cookieJar(new JavaNetCookieJar(cookies)).addInterceptor(chain -> {
             Request request = chain.request();
+            if (request.url().encodedPath().equals("/logout")) {
+                String timestamp = request.header("tokenparam").split(",")[0];
+                return response(request, 200, "{\"code\":200,\"data\":\"" + encrypt("{}", timestamp) + "\"}");
+            }
             if (!request.url().encodedPath().equals("/login")) {
                 reads.incrementAndGet();
                 return response(request, 200, "{\"code\":401,\"msg\":\"請先登入會員\"}");
@@ -232,15 +233,14 @@ public class ReadingApiRoutesTest {
             try {
                 assertTrue(started.await(5, TimeUnit.SECONDS));
                 auth.logout();
-                auth.login("bob", "second", false);
             } finally {
                 release.countDown();
             }
             read.get(5, TimeUnit.SECONDS);
             pending.remove().run();
             assertEquals(1, reads.get());
-            assertEquals("bob", auth.state().username());
-            assertTrue(client.getCookies().stream().anyMatch(c -> c.name().equals("AVS") && c.value().equals("bob")));
+            assertFalse(auth.state().loggedIn());
+            assertTrue(client.getCookies().isEmpty());
         }
     }
 
@@ -396,11 +396,7 @@ public class ReadingApiRoutesTest {
                                 "{\"code\":401,\"msg\":\"invalid credentials\"}");
                         }
                     }
-                    if (request.body() instanceof FormBody form && form.value(0).equals("offline")) {
-                        throw new IOException("网络不可用");
-                    }
                     String username = ((FormBody) request.body()).value(0);
-                    if (username.equals("bob")) return response(request, 200, "{\"code\":400,\"msg\":\"invalid request\"}");
                     assertEquals("alice", username);
                     String timestamp = request.header("tokenparam").split(",")[0];
                     String user = "{\"username\":\"alice\",\"s\":\"" + host + "\"}";
@@ -425,11 +421,6 @@ public class ReadingApiRoutesTest {
                 var auth = new AuthService(client, CredentialStores.unavailable());
                 auth.login("alice", "secret", false);
                 assertEquals("a.test", client.getUsedDomain());
-                String rejectedAccount = firstBackupFails ? "bob" : "offline";
-                ApiException rejected = assertThrows(ApiException.class,
-                    () -> auth.login(rejectedAccount, "other", false));
-                assertEquals(firstBackupFails ? "internal" : "network", rejected.code());
-                assertEquals("alice", auth.state().username());
                 var album = ReadingApiRoutes.getAlbum(client, "42");
                 var photo = ReadingApiRoutes.getPhoto(client, "42");
                 aReadable.set(false);

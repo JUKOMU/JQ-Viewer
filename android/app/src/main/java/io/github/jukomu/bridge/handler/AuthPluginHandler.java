@@ -171,8 +171,6 @@ public final class AuthPluginHandler {
                                 LOGGER.warn("直接登录认证失败后无法发起远端注销 errorType={}",
                                     errorType(logoutError));
                             }
-                        } else {
-                            rebindRetainedSession(loginGeneration);
                         }
                         trackedCall.reject(
                             message == null ? "登录失败" : message,

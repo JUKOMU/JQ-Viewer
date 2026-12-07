@@ -92,10 +92,10 @@ class AuthServiceTest {
         var logoutFailure = new NetworkException("remote logout failed");
         var jm = client(null, logoutFailure, () -> clientLoggedIn.set(false), () -> clientLoggedIn.set(true));
         var service = new AuthService(jm, credentials);
-        service.login("alice", "first");
+        credentials.save("alice", "saved-password");
         credentials.failClear = true;
 
-        var failure = assertThrows(ApiException.class, () -> service.login("bob", "second", false));
+        var failure = assertThrows(ApiException.class, () -> service.login("alice", "new-password", false));
 
         assertEquals("unavailable", failure.code());
         assertEquals("未勾选自动登录时无法清除旧凭据", failure.getMessage());

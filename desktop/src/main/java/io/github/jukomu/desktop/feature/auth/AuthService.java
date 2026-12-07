@@ -131,39 +131,18 @@ public final class AuthService {
     public AutoLoginResponse autoLogin() {
         long started = System.nanoTime();
         long expectedGeneration = currentAuthGeneration();
-        LoginCredentials saved = loadCredentialsOnce();
-        if (saved == null || saved.username() == null || saved.username().isBlank()
-            || saved.password() == null || saved.password().isEmpty()) {
-            LOGGER.warn("auth_request operation=autoLogin status=failed error=credentials_missing elapsedMs={}",
-                elapsedMs(started));
-            throw ApiException.notFound("没有保存的自动登录凭据");
-        }
-
-        synchronized (this) {
-            if (expectedGeneration != authGeneration) throw ApiException.cancelled("认证状态已变化");
-            expectedGeneration = nextAuthGeneration();
-        }
         try {
-            UserInfoResponse result = remoteLogin(saved.username(), saved.password(), expectedGeneration,
-                () -> memoryCredentials = saved);
-            LOGGER.info("auth_request operation=autoLogin status=success elapsedMs={}", elapsedMs(started));
-            return new AutoLoginResponse(true, result);
-        } catch (NetworkException failure) {
-            logFailure("autoLogin", "network", started, failure);
-            throw ApiException.network(message(failure, "自动登录网络请求失败"));
-        } catch (ResponseException failure) {
-            logFailure("autoLogin", responseError(failure), started, failure);
-            boolean authenticationFailure = isAuthenticationFailure(failure);
-            if (authenticationFailure) {
-                if (expectedGeneration != authGeneration) {
-                    throw ApiException.cancelled("认证状态已变化");
-                }
-                userInfo = null;
-                logoutClientQuietly();
+            LoginCredentials saved = requireSavedCredentials();
+            synchronized (this) {
+                if (expectedGeneration != authGeneration) throw ApiException.cancelled("认证状态已变化");
+                expectedGeneration = nextAuthGeneration();
             }
-            throw mapResponseFailure(
-                failure,
-                authenticationFailure ? "自动登录失败：凭据无效或已过期" : "自动登录失败");
+            AutoLoginResponse result = loginWithSavedCredentials(saved, expectedGeneration, true);
+            LOGGER.info("auth_request operation=autoLogin status=success elapsedMs={}", elapsedMs(started));
+            return result;
+        } catch (ApiException failure) {
+            logFailure("autoLogin", failure.code(), started, failure);
+            throw failure;
         }
     }
 
@@ -177,7 +156,7 @@ public final class AuthService {
         userInfo = null;
         logoutClientQuietly();
         try {
-            AutoLoginResponse result = autoLogin(expectedGeneration);
+            AutoLoginResponse result = loginWithSavedCredentials(requireSavedCredentials(), expectedGeneration, false);
             LOGGER.info("auth_request operation=reauthenticate status=success elapsedMs={}", elapsedMs(started));
             return result;
         } catch (RuntimeException failure) {
@@ -187,12 +166,18 @@ public final class AuthService {
         }
     }
 
-    private AutoLoginResponse autoLogin(long expectedGeneration) {
+    private LoginCredentials requireSavedCredentials() {
         LoginCredentials saved = loadCredentialsOnce();
         if (saved == null || saved.username() == null || saved.username().isBlank()
             || saved.password() == null || saved.password().isEmpty()) {
             throw ApiException.notFound("没有保存的自动登录凭据");
         }
+        return saved;
+    }
+
+    /** 普通自动登录将过期的认证拒绝报告为取消，换线恢复保留服务端的拒绝原因。 */
+    private AutoLoginResponse loginWithSavedCredentials(LoginCredentials saved, long expectedGeneration,
+                                                       boolean cancelStaleRejection) {
         try {
             UserInfoResponse result = remoteLogin(saved.username(), saved.password(), expectedGeneration,
                 () -> memoryCredentials = saved);
@@ -201,9 +186,13 @@ public final class AuthService {
             throw ApiException.network(message(failure, "自动登录网络请求失败"));
         } catch (ResponseException failure) {
             boolean authenticationFailure = isAuthenticationFailure(failure);
-            if (authenticationFailure && expectedGeneration == currentAuthGeneration()) {
-                userInfo = null;
-                logoutClientQuietly();
+            if (authenticationFailure) {
+                if (expectedGeneration == currentAuthGeneration()) {
+                    userInfo = null;
+                    logoutClientQuietly();
+                } else if (cancelStaleRejection) {
+                    throw ApiException.cancelled("认证状态已变化");
+                }
             }
             throw mapResponseFailure(
                 failure,

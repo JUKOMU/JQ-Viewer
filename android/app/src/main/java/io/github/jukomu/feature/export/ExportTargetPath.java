@@ -33,7 +33,9 @@ final class ExportTargetPath {
         return Collections.unmodifiableList(result);
     }
 
-    /** 已生成或持久化的卷名只校验相对路径，保留各段的原始拼写。 */
+    /**
+     * 已生成或持久化的卷名只校验相对路径，保留各段的原始拼写。
+     */
     static String[] validatedSegments(String targetName) {
         if (targetName == null || targetName.isEmpty()) {
             throw new IllegalArgumentException("targetName 不能为空");

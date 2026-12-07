@@ -954,7 +954,9 @@ public final class LocalFilePluginHandler {
         });
     }
 
-    /** 只有预检返回的具体目标可匹配本次覆盖授权。 */
+    /**
+     * 只有预检返回的具体目标可匹配本次覆盖授权。
+     */
     private static Set<String> exportOverwriteTargets(JSONArray request) throws JSONException {
         if (request == null) return Collections.emptySet();
         Set<String> targets = new HashSet<>();

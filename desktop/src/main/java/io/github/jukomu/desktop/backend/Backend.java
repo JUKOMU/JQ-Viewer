@@ -551,11 +551,11 @@ public final class Backend implements AutoCloseable {
         String host = settingsService.imageRouteHost();
         if (ImageHostOptimizer.contains(host)) return;
         ImageHostOptimizer.INSTANCE.optimizeAsync(executor, progress ->
-            eventHub.publish("networkProbe", NetworkProbeEvent.imageRouteProgress(
-                progress.currentHost() == null && progress.hosts().isEmpty()
-                    ? "image_route_probing" : "image_route_progress",
-                progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
-                    ? "开始图片线路测速" : "", progress)))
+                eventHub.publish("networkProbe", NetworkProbeEvent.imageRouteProgress(
+                    progress.currentHost() == null && progress.hosts().isEmpty()
+                        ? "image_route_probing" : "image_route_progress",
+                    progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                        ? "开始图片线路测速" : "", progress)))
             .thenAccept(result -> {
                 if (result.selectedHost() != null
                     && "auto".equals(settingsService.imageRouteMode())) {

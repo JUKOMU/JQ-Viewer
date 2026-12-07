@@ -12,11 +12,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -178,14 +174,14 @@ public final class JmcomicSessionManager {
             || ImageHostOptimizer.contains(settingsStore.getString("image_route_host"))) return;
         if (!imageHostOptimizationStarted.compareAndSet(false, true)) return;
         ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(), progress -> publishImageRouteEvent(
-            !progress.running() && progress.error() != null
-                ? "image_route_error"
-                : progress.currentHost() == null && progress.hosts().isEmpty()
-                  ? "image_route_probing"
-                  : "image_route_progress",
-            progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
-                ? "开始图片线路测速" : "",
-            progress, null))
+                !progress.running() && progress.error() != null
+                    ? "image_route_error"
+                    : progress.currentHost() == null && progress.hosts().isEmpty()
+                      ? "image_route_probing"
+                      : "image_route_progress",
+                progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                    ? "开始图片线路测速" : "",
+                progress, null))
             .thenAccept(result -> {
                 if (result.selectedHost() != null
                     && "auto".equals(settingsStore.getString("image_route_mode"))) {

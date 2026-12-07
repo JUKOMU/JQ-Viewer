@@ -116,7 +116,9 @@ public final class ExportStore {
         }
     }
 
-    /** 查找章节最近一次完整且可用的保留导出分卷。 */
+    /**
+     * 查找章节最近一次完整且可用的保留导出分卷。
+     */
     public synchronized List<RetainedExport> findRetainedExportsForChapter(String albumId, String chapterId) {
         String sql = "SELECT t.export_id,t.format,f.id AS file_id,f.file_ref,c.start_page,c.page_count "
             + "FROM export_tasks t JOIN export_task_chapters ec ON ec.export_id=t.export_id "
@@ -152,7 +154,9 @@ public final class ExportStore {
         }
     }
 
-    /** 从导出快照还原章节与分卷交集，不依赖仍存在的文件库记录。 */
+    /**
+     * 从导出快照还原章节与分卷交集，不依赖仍存在的文件库记录。
+     */
     public synchronized List<io.github.jukomu.desktop.feature.download.model.RetainedExportCandidate>
     retainedExportCandidates(String albumId, String chapterId) {
         String sql = "WITH chapters AS (SELECT ec.*,(SELECT COALESCE(SUM(p.expected_page_count),0) "
@@ -189,13 +193,17 @@ public final class ExportStore {
         }
     }
 
-    /** 查找章节当前使用的第一个可用保留导出分卷。 */
+    /**
+     * 查找章节当前使用的第一个可用保留导出分卷。
+     */
     public synchronized RetainedExport findRetainedExportForChapter(String albumId, String chapterId) {
         List<RetainedExport> exports = findRetainedExportsForChapter(albumId, chapterId);
         return exports.isEmpty() ? null : exports.get(0);
     }
 
-    /** 根据最近已完成的保留导出判断原图清理状态，失败和活动任务不覆盖该状态。 */
+    /**
+     * 根据最近已完成的保留导出判断原图清理状态，失败和活动任务不覆盖该状态。
+     */
     public synchronized boolean isSourceDeletedAfterExport(String albumId, String chapterId) {
         String sql = "SELECT t.delete_source_after_export,t.retain_download_entry,t.status,"
             + "ec.source_cleanup_status "
@@ -217,7 +225,9 @@ public final class ExportStore {
         }
     }
 
-    /** 判断导出任务是否仍关联可用的保留下载文件。 */
+    /**
+     * 判断导出任务是否仍关联可用的保留下载文件。
+     */
     public synchronized boolean hasRetainedExportForTask(String exportId) {
         String sql = "SELECT 1 FROM export_tasks t JOIN export_task_volumes v ON v.export_id=t.export_id "
             + "JOIN local_files f ON f.file_ref=v.output_file_ref "
@@ -233,9 +243,11 @@ public final class ExportStore {
         }
     }
 
-    /** 更新导出章节对应原下载目录的清理结果。 */
+    /**
+     * 更新导出章节对应原下载目录的清理结果。
+     */
     public synchronized void updateSourceCleanup(String exportId, String albumId, String chapterId,
-                                                  String status) {
+                                                 String status) {
         try (PreparedStatement statement = connection.prepareStatement(
             "UPDATE export_task_chapters SET source_cleanup_status=? "
                 + "WHERE export_id=? AND album_id=? AND chapter_id=?")) {
@@ -249,7 +261,9 @@ public final class ExportStore {
         }
     }
 
-    /** 下载重新建立后清除该章节之前的原文件清理状态。 */
+    /**
+     * 下载重新建立后清除该章节之前的原文件清理状态。
+     */
     public synchronized void invalidateSourceCleanup(String albumId, String chapterId) {
         try (PreparedStatement statement = connection.prepareStatement(
             "UPDATE export_task_chapters SET source_cleanup_status='not_attempted' "
@@ -673,7 +687,9 @@ public final class ExportStore {
         }, "准备导出重试失败");
     }
 
-    /** 成品已登记的清理中断任务可在不重读原图的情况下恢复。 */
+    /**
+     * 成品已登记的清理中断任务可在不重读原图的情况下恢复。
+     */
     public synchronized List<ExportTaskResponse> sourceCleanupCandidates() {
         List<ExportTaskResponse> tasks = new ArrayList<>();
         try (PreparedStatement statement = connection.prepareStatement(taskSelect()

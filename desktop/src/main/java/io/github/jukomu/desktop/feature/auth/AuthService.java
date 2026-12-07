@@ -2,17 +2,17 @@ package io.github.jukomu.desktop.feature.auth;
 
 import io.github.jukomu.desktop.bridge.ApiException;
 import io.github.jukomu.desktop.bridge.model.SuccessResponse;
-import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
-import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.desktop.feature.auth.model.AutoLoginResponse;
 import io.github.jukomu.desktop.feature.auth.model.LoginStateResponse;
 import io.github.jukomu.desktop.feature.auth.model.UserInfoResponse;
 import io.github.jukomu.desktop.feature.auth.model.UserProfileResponse;
+import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
 import io.github.jukomu.jmcomic.api.client.JmClient;
 import io.github.jukomu.jmcomic.api.exception.NetworkException;
 import io.github.jukomu.jmcomic.api.exception.ResponseException;
 import io.github.jukomu.jmcomic.api.model.JmUserInfo;
 import io.github.jukomu.jmcomic.api.model.JmUserProfile;
+import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -171,9 +171,11 @@ public final class AuthService {
         return saved;
     }
 
-    /** 普通自动登录将过期的认证拒绝报告为取消，换线恢复保留服务端的拒绝原因。 */
+    /**
+     * 普通自动登录将过期的认证拒绝报告为取消，换线恢复保留服务端的拒绝原因。
+     */
     private AutoLoginResponse loginWithSavedCredentials(LoginCredentials saved, long expectedGeneration,
-                                                       boolean cancelStaleRejection) {
+                                                        boolean cancelStaleRejection) {
         try {
             UserInfoResponse result = remoteLogin(saved.username(), saved.password(), expectedGeneration,
                 () -> memoryCredentials = saved);
@@ -354,7 +356,9 @@ public final class AuthService {
         }
     }
 
-    /** 登录失败且应用仍保留原账号时，由 JM 核对会话身份并恢复续登授权。 */
+    /**
+     * 登录失败且应用仍保留原账号时，由 JM 核对会话身份并恢复续登授权。
+     */
     private synchronized void allowRetainedSessionRecovery(long generation) {
         if (authGeneration == generation && userInfo != null && readingRoutes != null) {
             readingRoutes.rebindSession();

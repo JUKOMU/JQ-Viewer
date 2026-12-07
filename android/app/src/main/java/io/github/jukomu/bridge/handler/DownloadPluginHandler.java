@@ -194,7 +194,9 @@ public final class DownloadPluginHandler {
         }
     }
 
-    /** 只移除已清理原图的保留下载记录，不删除导出文件。 */
+    /**
+     * 只移除已清理原图的保留下载记录，不删除导出文件。
+     */
     public void removeRetainedDownload(PluginCall call) {
         try {
             String albumId = call.getString("albumId");
@@ -210,7 +212,9 @@ public final class DownloadPluginHandler {
         }
     }
 
-    /** 返回已完成章节的本地图片信息。 */
+    /**
+     * 返回已完成章节的本地图片信息。
+     */
     public void getDownloadedPhoto(PluginCall call) {
         try {
             String albumId = call.getString("albumId");

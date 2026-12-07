@@ -54,7 +54,9 @@ public final class ExportTargetResolver {
         }
     }
 
-    /** 成品尚未创建时，仍需解析已存在的上级目录及符号链接。 */
+    /**
+     * 成品尚未创建时，仍需解析已存在的上级目录及符号链接。
+     */
     private static Path resolveExistingAncestors(Path path) throws IOException {
         Path ancestor = path;
         while (Files.notExists(ancestor, LinkOption.NOFOLLOW_LINKS)) {

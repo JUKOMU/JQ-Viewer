@@ -87,7 +87,9 @@ public final class ReaderPluginHandler {
         }
     }
 
-    /** 保存阅读器显示宽度，空值表示恢复自动适配。 */
+    /**
+     * 保存阅读器显示宽度，空值表示恢复自动适配。
+     */
     public void setReaderWidthPercent(PluginCall call) {
         Integer value = call.getInt("value");
         if (value == null && !call.getData().isNull("value")) {
@@ -224,7 +226,9 @@ public final class ReaderPluginHandler {
         call.resolve(successResult());
     }
 
-    /** 保存自动播放间隔设置。 */
+    /**
+     * 保存自动播放间隔设置。
+     */
     public void setReaderAutoPlayInterval(PluginCall call) {
         try {
             Double seconds = call.getDouble("seconds");
@@ -239,7 +243,9 @@ public final class ReaderPluginHandler {
         }
     }
 
-    /** 临时接管当前阅读会话的音量键，不修改音量键翻页偏好。 */
+    /**
+     * 临时接管当前阅读会话的音量键，不修改音量键翻页偏好。
+     */
     public void setReaderAutoPlayActive(PluginCall call) {
         Boolean enabled = call.getBoolean("enabled");
         if (enabled == null) {

@@ -7,9 +7,9 @@ import io.github.jukomu.bridge.PluginCallSession;
 import io.github.jukomu.feature.auth.data.CredentialStore;
 import io.github.jukomu.feature.catalog.ApiCallback;
 import io.github.jukomu.feature.catalog.ApiService;
-import io.github.jukomu.runtime.ReadingApiRoutes;
 import io.github.jukomu.jmcomic.api.exception.ResponseException;
 import io.github.jukomu.platform.persistence.SettingsStore;
+import io.github.jukomu.runtime.ReadingApiRoutes;
 import okhttp3.Cookie;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -83,7 +83,9 @@ public final class AuthPluginHandler {
         advanceAuthGeneration();
     }
 
-    /** 调用方持有认证锁，在业务层开始退出或换号时立即撤销原授权。 */
+    /**
+     * 调用方持有认证锁，在业务层开始退出或换号时立即撤销原授权。
+     */
     private long advanceAuthGeneration() {
         if (readingRoutes != null) readingRoutes.closeBinding();
         return ++authGeneration;
@@ -405,9 +407,11 @@ public final class AuthPluginHandler {
         }
     }
 
-    /** 在认证锁内核对代次并提交任务，网络登录由 ApiService 的执行器完成。 */
+    /**
+     * 在认证锁内核对代次并提交任务，网络登录由 ApiService 的执行器完成。
+     */
     private synchronized void loginAfterRoute(String username, String password, long expectedGeneration,
-                                             long attemptId) {
+                                              long attemptId) {
         if (!sessionActive || expectedGeneration != authGeneration) {
             LOGGER.info("线路切换后认证登录跳过 reason=stale_generation generation={}", expectedGeneration);
             return;
@@ -519,7 +523,9 @@ public final class AuthPluginHandler {
         }
     }
 
-    /** 登录失败且应用仍保留原账号时，由 JM 核对会话身份并恢复续登授权。 */
+    /**
+     * 登录失败且应用仍保留原账号时，由 JM 核对会话身份并恢复续登授权。
+     */
     private synchronized void rebindRetainedSession(long generation) {
         if (!sessionActive || generation != authGeneration || readingRoutes == null) return;
         if (SettingsStore.getInstance(context).getString(AUTH_USERNAME_KEY) != null) {
@@ -527,7 +533,9 @@ public final class AuthPluginHandler {
         }
     }
 
-    /** 超时先结束桥接调用，JM 客户端返回后再按结果处理会话，不重复完成调用。 */
+    /**
+     * 超时先结束桥接调用，JM 客户端返回后再按结果处理会话，不重复完成调用。
+     */
     private abstract class BridgeLoginCallback implements ApiService.LoginCallback {
         private final PluginCall call;
         private final long generation;
@@ -564,7 +572,9 @@ public final class AuthPluginHandler {
         call.reject(failure.getMessage(), failure);
     }
 
-    /** JM 客户端切换账号后，清除未发布的会话和旧身份；后续登录由自己的代次负责。 */
+    /**
+     * JM 客户端切换账号后，清除未发布的会话和旧身份；后续登录由自己的代次负责。
+     */
     private synchronized void discardUnpublishedLogin(long generation) {
         if (!sessionActive || generation != authGeneration) return;
         advanceAuthGeneration();
@@ -575,7 +585,9 @@ public final class AuthPluginHandler {
         clearAuthState(SettingsStore.getInstance(context));
     }
 
-    /** 身份字段写入成功后才处理记住账号的选择，事务提交后才授权续登。 */
+    /**
+     * 身份字段写入成功后才处理记住账号的选择，事务提交后才授权续登。
+     */
     private void saveAuthState(SettingsStore settingsStore, JSONObject userInfo, Runnable updateCredentials)
         throws JSONException {
         var db = settingsStore.getWritableDatabase();
@@ -594,7 +606,9 @@ public final class AuthPluginHandler {
         if (readingRoutes != null) readingRoutes.bindSession();
     }
 
-    /** 清除本地身份后即安排远端注销；安全存储的删除错误继续交给调用方。 */
+    /**
+     * 清除本地身份后即安排远端注销；安全存储的删除错误继续交给调用方。
+     */
     private synchronized void clearStoredLogin(long attemptId) {
         advanceAuthGeneration();
         memoryUsername = null;

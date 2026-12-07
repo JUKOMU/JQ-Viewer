@@ -196,7 +196,9 @@ public class SettingsService {
         return raw == null || raw.isEmpty() ? null : Integer.valueOf(raw);
     }
 
-    /** 空字符串表示自动适配，0 表示隐藏图片。 */
+    /**
+     * 空字符串表示自动适配，0 表示隐藏图片。
+     */
     public void setReaderWidthPercent(Integer value) {
         if (value != null && (value < 0 || value > 100)) {
             throw new IllegalArgumentException("value must be between 0 and 100");
@@ -264,7 +266,9 @@ public class SettingsService {
         return raw == null ? 10 : Double.parseDouble(raw);
     }
 
-    /** 保存自动播放间隔；符号同时表示正常或反向播放。 */
+    /**
+     * 保存自动播放间隔；符号同时表示正常或反向播放。
+     */
     public void setReaderAutoPlayInterval(double seconds) {
         if (!Double.isFinite(seconds) || Math.abs(seconds) < 0.1 || Math.abs(seconds) > 30) {
             throw new IllegalArgumentException("seconds must be between 0.1 and 30, excluding zero");

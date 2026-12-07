@@ -12,11 +12,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -45,7 +41,9 @@ public class ApiService {
         this.timeoutExecutor = timeoutExecutor;
     }
 
-    /** 当前客户端的阅读线路管理器，外部提供的普通客户端可为空。 */
+    /**
+     * 当前客户端的阅读线路管理器，外部提供的普通客户端可为空。
+     */
     public ReadingApiRoutes getReadingRoutes() {
         return readingRoutes;
     }
@@ -57,14 +55,19 @@ public class ApiService {
         JSONObject execute() throws Exception;
     }
 
-    /** 桥接登录的截止时间只结束调用；已启动的 JM 客户端登录仍须报告最终会话状态。 */
+    /**
+     * 桥接登录的截止时间只结束调用；已启动的 JM 客户端登录仍须报告最终会话状态。
+     */
     public interface LoginCallback extends ApiCallback {
         void onTimeout(String message);
-        /** JM 客户端登录成功时 failure 为 null；此通知只用于处理会话。 */
+
+        /**
+         * JM 客户端登录成功时 failure 为 null；此通知只用于处理会话。
+         */
         void onResultAfterTimeout(Exception failure);
     }
 
-    private enum TaskState { QUEUED, RUNNING, FINISHED, TIMED_OUT }
+    private enum TaskState {QUEUED, RUNNING, FINISHED, TIMED_OUT}
 
     private void runAsync(String operation, ApiTask task, ApiCallback callback) {
         runAsync(operation, task, callback, true);
@@ -254,7 +257,9 @@ public class ApiService {
 
     // ---- 用户认证 ----
 
-    /** 应用放弃已提交的登录时立即撤销本地 JM 会话，后续请求使用空 Cookie 容器。 */
+    /**
+     * 应用放弃已提交的登录时立即撤销本地 JM 会话，后续请求使用空 Cookie 容器。
+     */
     public void discardLoginSession() {
         client.setCookies(List.of());
     }

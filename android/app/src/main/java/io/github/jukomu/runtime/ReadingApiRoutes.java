@@ -18,13 +18,7 @@ import io.github.jukomu.jmcomic.core.crypto.JmCryptoTool;
 import io.github.jukomu.jmcomic.core.net.OkHttpBuilder;
 import io.github.jukomu.jmcomic.core.net.interceptor.RetryAndDomainRedirectInterceptor;
 import io.github.jukomu.jmcomic.core.net.provider.JmDomainManager;
-import okhttp3.CookieJar;
-import okhttp3.FormBody;
-import okhttp3.HttpUrl;
-import okhttp3.Interceptor;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
+import okhttp3.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,26 +26,26 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** 按章节可读性筛选 API 域名，为每个 JM 会话维护独立的自动选线范围。 */
+/**
+ * 按章节可读性筛选 API 域名，为每个 JM 会话维护独立的自动选线范围。
+ */
 public final class ReadingApiRoutes {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReadingApiRoutes.class);
     private static final String CHAPTER_ID = "1064000";
-    private enum LoginRoute { BACKUP }
+
+    private enum LoginRoute {BACKUP}
+
     // 客户端的拦截器持有线路对象；索引不能通过认证回调反向保活客户端。
     private static final Map<JmApiClient, WeakReference<ReadingApiRoutes>> BY_CLIENT =
         Collections.synchronizedMap(new WeakHashMap<>());
 
     // 界面和 JM 客户端 使用原始候选值，HTTP 路由和失败计数使用 OkHttp 规范化后的主机名。
     private record Snapshot(Map<String, Integer> states, Map<String, Integer> hostStates,
-                            Interceptor automaticRetry, JmDomainManager available) {}
+                            Interceptor automaticRetry, JmDomainManager available) {
+    }
 
     private final OkHttpClient probeHttp;
     private final List<String> domains;
@@ -76,7 +70,9 @@ public final class ReadingApiRoutes {
         return reference == null ? null : reference.get();
     }
 
-    /** 应用确认登录成功后，授权 JM 使用本次会话的内存凭据续登。 */
+    /**
+     * 应用确认登录成功后，授权 JM 使用本次会话的内存凭据续登。
+     */
     public void bindSession() {
         // 新登录不能继承上一账号的详情缓存，同一账号的受控续登保留缓存。
         cache.clear();
@@ -84,7 +80,9 @@ public final class ReadingApiRoutes {
         previousBinding = null;
     }
 
-    /** 换号或退出时撤销续登授权，保留句柄以核对换号失败后的会话身份。 */
+    /**
+     * 换号或退出时撤销续登授权，保留句柄以核对换号失败后的会话身份。
+     */
     public void closeBinding() {
         if (binding != null) {
             binding.close();
@@ -93,7 +91,9 @@ public final class ReadingApiRoutes {
         }
     }
 
-    /** 应用决定保留原账号后，仅为同一次登录重新授权。 */
+    /**
+     * 应用决定保留原账号后，仅为同一次登录重新授权。
+     */
     public void rebindSession() {
         if (previousBinding != null) {
             binding = client.tryRebindSessionRecovery(previousBinding, this::recoveryDomain);
@@ -113,7 +113,9 @@ public final class ReadingApiRoutes {
         return cached != null ? cached : client.getPhoto(id);
     }
 
-    /** 登录域名被淘汰时优先使用本次会话的详情缓存，只有缺失才等待续登。 */
+    /**
+     * 登录域名被淘汰时优先使用本次会话的详情缓存，只有缺失才等待续登。
+     */
     private <T> T detailBeforeRecovery(Class<T> type, String id) {
         SessionRecovery original = binding;
         if (!requiresNewHost(canonicalHost(client.getUsedDomain()), snapshot)) return null;
@@ -135,7 +137,9 @@ public final class ReadingApiRoutes {
         return current.available() == null ? null : current.available().getBestDomain();
     }
 
-    /** 等待当前账号在可读域名上的续登。 */
+    /**
+     * 等待当前账号在可读域名上的续登。
+     */
     public void prepareForRequest() {
         prepareForRequest(binding);
     }
@@ -176,14 +180,18 @@ public final class ReadingApiRoutes {
         });
     }
 
-    /** 在客户端发布前启用受控续登，未绑定的请求不能借用后来的登录。 */
+    /**
+     * 在客户端发布前启用受控续登，未绑定的请求不能借用后来的登录。
+     */
     void manage(JmApiClient client) {
         client.requireSessionRecoveryBinding();
         this.client = client;
         BY_CLIENT.put(client, new WeakReference<>(this));
     }
 
-    /** 保留手动域名以及健康的登录域名，自动请求仅在本轮合格的线路间重试。 */
+    /**
+     * 保留手动域名以及健康的登录域名，自动请求仅在本轮合格的线路间重试。
+     */
     void installRouting(OkHttpClient.Builder business, Interceptor defaultRetry) {
         business.addInterceptor(chain -> {
             var request = chain.request();
@@ -237,7 +245,9 @@ public final class ReadingApiRoutes {
         });
     }
 
-    /** 核对备用线路返回的登录身份。凭据拒绝不计为线路故障。 */
+    /**
+     * 核对备用线路返回的登录身份。凭据拒绝不计为线路故障。
+     */
     private static void checkRecoveryResponse(Response response, Request request) throws IOException {
         try (var body = response.peekBody(Long.MAX_VALUE)) {
             var envelope = JsonParser.parseString(body.string()).getAsJsonObject();
@@ -284,7 +294,9 @@ public final class ReadingApiRoutes {
         return snapshot.states();
     }
 
-    /** 并行检查各域名，两阶段均完成后一次发布整轮结果。 */
+    /**
+     * 并行检查各域名，两阶段均完成后一次发布整轮结果。
+     */
     public synchronized void refresh() {
         var roots = new LinkedHashMap<String, HttpUrl>();
         var checks = new LinkedHashMap<HttpUrl, CompletableFuture<Boolean>>();
@@ -349,7 +361,7 @@ public final class ReadingApiRoutes {
             String timestamp = String.valueOf(Instant.now().getEpochSecond());
             String[] token = JmCryptoTool.generateToken(timestamp, JmConstants.APP_TOKEN_SECRET, "");
             Request chapter = request.url(root.newBuilder().addPathSegment(JmConstants.API_CHAPTER)
-                .addQueryParameter("id", CHAPTER_ID).build()).get()
+                    .addQueryParameter("id", CHAPTER_ID).build()).get()
                 .header(JmConstants.APP_HEADER_TOKEN, token[0])
                 .header(JmConstants.APP_HEADER_TOKEN_PARAM, token[1]).build();
             try (Response response = probeHttp.newCall(chapter).execute()) {
@@ -362,7 +374,8 @@ public final class ReadingApiRoutes {
                 String json = JmCryptoTool.decryptApiResponse(data.getAsString(), timestamp, JmConstants.APP_DATA_SECRET);
                 return hasReadableImages(JsonParser.parseString(json).getAsJsonObject());
             }
-        } catch (IOException | IllegalArgumentException | JsonParseException | IllegalStateException | JmComicException error) {
+        } catch (IOException | IllegalArgumentException | JsonParseException | IllegalStateException |
+                 JmComicException error) {
             LOGGER.debug("章节探活失败 domain={} error={}", root.host(), error.getClass().getSimpleName());
             return false;
         }

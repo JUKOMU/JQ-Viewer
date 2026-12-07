@@ -7,9 +7,9 @@ import io.github.jukomu.feature.download.data.DownloadStore;
 import io.github.jukomu.feature.download.model.DownloadProgressData;
 import io.github.jukomu.feature.download.notification.DownloadForegroundService;
 import io.github.jukomu.feature.download.notification.DownloadNotificationHelper;
-import io.github.jukomu.feature.localfile.data.LocalFileStore;
 import io.github.jukomu.feature.download.storage.FileStore;
 import io.github.jukomu.feature.download.validation.ImageFileValidator;
+import io.github.jukomu.feature.localfile.data.LocalFileStore;
 import io.github.jukomu.jmcomic.api.download.task.BaseDownloadTask;
 import io.github.jukomu.jmcomic.api.model.JmAlbum;
 import io.github.jukomu.jmcomic.api.model.JmImage;
@@ -545,7 +545,9 @@ public class DownloadService {
             STATUS_DOWNLOADING, null);
     }
 
-    /** 仅移除已清理原图的保留项，普通下载不能通过此入口丢弃记录。 */
+    /**
+     * 仅移除已清理原图的保留项，普通下载不能通过此入口丢弃记录。
+     */
     public void removeRetainedDownload(String albumId, String chapterId) {
         String taskId = albumId + "_" + chapterId;
         JSONObject task = downloadDb.getTask(taskId);
@@ -597,9 +599,9 @@ public class DownloadService {
         List<JSONObject> images = downloadDb.getImages(taskId);
         if (images.isEmpty() || images.size() != task.optInt("totalPages")
             || images.stream().anyMatch(image -> {
-                File file = fileStore.getExpectedImageFile(albumId, chapterId, image.optString("filename"));
-                return file == null || !file.isFile();
-            })) {
+            File file = fileStore.getExpectedImageFile(albumId, chapterId, image.optString("filename"));
+            return file == null || !file.isFile();
+        })) {
             throw new IllegalStateException("已下载章节文件不完整");
         }
         JSONObject ret = new JSONObject();

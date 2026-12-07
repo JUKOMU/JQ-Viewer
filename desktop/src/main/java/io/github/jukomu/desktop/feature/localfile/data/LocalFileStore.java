@@ -282,12 +282,16 @@ public final class LocalFileStore {
         }
     }
 
-    /** 判断章节是否仍关联可用的保留导出文件。 */
+    /**
+     * 判断章节是否仍关联可用的保留导出文件。
+     */
     public synchronized boolean hasRetainedExportForChapter(String albumId, String chapterId) {
         return hasRetainedExportForChapter(albumId, chapterId, -1L);
     }
 
-    /** 排除待移除文件后，按整章页数判断是否仍有完整导出。 */
+    /**
+     * 排除待移除文件后，按整章页数判断是否仍有完整导出。
+     */
     public synchronized boolean hasRetainedExportForChapter(String albumId, String chapterId, long excludedFileId) {
         String sql = "SELECT 1 FROM export_tasks t JOIN export_task_chapters ec "
             + "ON ec.export_id=t.export_id JOIN export_task_volumes v ON v.export_id=t.export_id "
@@ -314,7 +318,9 @@ public final class LocalFileStore {
         }
     }
 
-    /** 返回指定文件仍保留在下载列表中的章节。 */
+    /**
+     * 返回指定文件仍保留在下载列表中的章节。
+     */
     public synchronized List<StoredLocalFileChapter> retainedChapters(long fileId) {
         String sql = "SELECT DISTINCT c.album_id,c.chapter_id,c.chapter_title,c.sort_order,"
             + "c.start_page,c.end_page,c.page_count FROM local_file_chapters c "

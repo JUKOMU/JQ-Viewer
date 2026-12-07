@@ -457,7 +457,7 @@ public class DownloadStore extends SQLiteOpenHelper implements DownloadTaskReade
     }
 
     private JSONObject completedPage(String sort, String direction, String queryDirection,
-                                      CursorBoundary boundary, int limit, String search) throws org.json.JSONException {
+                                     CursorBoundary boundary, int limit, String search) throws org.json.JSONException {
         boolean filtered = !search.isEmpty();
         String value = switch (sort) {
             case "title" -> "g.album_title";

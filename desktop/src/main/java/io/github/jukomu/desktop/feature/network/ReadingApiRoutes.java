@@ -36,7 +36,9 @@ import java.util.concurrent.CompletableFuture;
 public final class ReadingApiRoutes {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReadingApiRoutes.class);
     private static final String CHAPTER_ID = "1064000";
-    private enum LoginRoute { BACKUP }
+
+    private enum LoginRoute {BACKUP}
+
     // 客户端的拦截器持有线路对象；索引不能通过认证回调反向保活客户端。
     private static final Map<JmApiClient, WeakReference<ReadingApiRoutes>> BY_CLIENT =
         Collections.synchronizedMap(new WeakHashMap<>());
@@ -112,7 +114,9 @@ public final class ReadingApiRoutes {
         return cached != null ? cached : client.getPhoto(id);
     }
 
-    /** 登录域名被淘汰时优先使用本次会话的详情缓存，只有缺失才等待续登。 */
+    /**
+     * 登录域名被淘汰时优先使用本次会话的详情缓存，只有缺失才等待续登。
+     */
     private <T> T detailBeforeRecovery(Class<T> type, String id) {
         SessionRecovery original = binding;
         if (!requiresNewHost(canonicalHost(client.getUsedDomain()), snapshot)) return null;
@@ -252,7 +256,9 @@ public final class ReadingApiRoutes {
         });
     }
 
-    /** 核对备用线路返回的登录身份。凭据拒绝不计为线路故障。 */
+    /**
+     * 核对备用线路返回的登录身份。凭据拒绝不计为线路故障。
+     */
     private static void checkRecoveryResponse(Response response, Request request) throws IOException {
         try (var body = response.peekBody(Long.MAX_VALUE)) {
             var envelope = JsonParser.parseString(body.string()).getAsJsonObject();

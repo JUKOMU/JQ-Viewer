@@ -156,7 +156,9 @@ public final class LocalFileRefResolver {
         return findChild(context, folder, name, false);
     }
 
-    /** 导出目标只允许一个同名文档，避免在多个文档间误选覆盖对象。 */
+    /**
+     * 导出目标只允许一个同名文档，避免在多个文档间误选覆盖对象。
+     */
     public static DocumentFile findChild(Context context, DocumentFile folder, String name,
                                          boolean requireUnique) throws IOException {
         Uri parent = folder.getUri();

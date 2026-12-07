@@ -12,13 +12,11 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
-/** 为阅读快照取得远程封面字节；缩略图生成和持久化由前端负责。 */
+/**
+ * 为阅读快照取得远程封面字节；缩略图生成和持久化由前端负责。
+ */
 public final class ReaderSnapshotCoverService implements AutoCloseable {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReaderSnapshotCoverService.class);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);

@@ -4,8 +4,8 @@ import io.github.jukomu.desktop.bridge.ApiException;
 import io.github.jukomu.desktop.bridge.Request;
 import io.github.jukomu.desktop.bridge.model.SuccessResponse;
 import io.github.jukomu.desktop.feature.cbz.CbzDocumentService;
-import io.github.jukomu.desktop.feature.download.data.DownloadStore;
 import io.github.jukomu.desktop.feature.download.DownloadFiles;
+import io.github.jukomu.desktop.feature.download.data.DownloadStore;
 import io.github.jukomu.desktop.feature.files.FileReferences;
 import io.github.jukomu.desktop.feature.files.FileService;
 import io.github.jukomu.desktop.feature.localfile.data.LocalFileStore;
@@ -340,14 +340,16 @@ public final class LocalFileManagementService {
             record.fileRef(), record.displayPath(), record.fileName());
     }
 
-    /** 保留完整原图的章节不随导出文件删除而丢失。 */
+    /**
+     * 保留完整原图的章节不随导出文件删除而丢失。
+     */
     private boolean hasCompleteDownload(String albumId, String chapterId) {
         var task = downloads.findTask(albumId, chapterId);
         if (task == null || !"completed".equals(task.status())) return false;
         var pages = downloads.pages(task.taskId());
         return !pages.isEmpty() && pages.size() == task.totalPages()
             && pages.stream().allMatch(page -> page.completed()
-                && Files.isRegularFile(downloadFiles.resolvePage(page)));
+            && Files.isRegularFile(downloadFiles.resolvePage(page)));
     }
 
     public SuccessResponse openLocalFile(String fileRef) {

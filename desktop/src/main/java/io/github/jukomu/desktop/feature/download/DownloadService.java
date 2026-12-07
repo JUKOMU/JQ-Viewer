@@ -8,9 +8,9 @@ import io.github.jukomu.desktop.feature.download.data.DownloadStore;
 import io.github.jukomu.desktop.feature.download.data.StoredDownloadPage;
 import io.github.jukomu.desktop.feature.download.data.StoredDownloadTask;
 import io.github.jukomu.desktop.feature.download.model.*;
+import io.github.jukomu.desktop.feature.download.validation.ChapterManifestValidator;
 import io.github.jukomu.desktop.feature.export.ExportStore;
 import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
-import io.github.jukomu.desktop.feature.download.validation.ChapterManifestValidator;
 import io.github.jukomu.desktop.util.JsonUtils;
 import io.github.jukomu.jmcomic.api.client.JmClient;
 import io.github.jukomu.jmcomic.api.client.JmDownloadClient;
@@ -280,7 +280,9 @@ public final class DownloadService implements AutoCloseable {
         completeCancellation(taskId, null);
     }
 
-    /** 仅移除已清理原图的保留项，不触碰导出文件。 */
+    /**
+     * 仅移除已清理原图的保留项，不触碰导出文件。
+     */
     public void removeRetainedDownload(String albumId, String chapterId) {
         StoredDownloadTask task = store.findTask(requiredText(albumId, "albumId"),
             requiredText(chapterId, "chapterId"));

@@ -1,0 +1,235 @@
+<template>
+  <span ref="container" class="loadable-image" :data-state="state"
+    :aria-busy="visible && state === 'pending' && !!src">
+    <img v-if="frame" :key="frame.id" :src="frame.url" :alt="alt"
+      :class="{ pending: state !== 'loaded' }" :referrerpolicy="referrerpolicy"
+      v-on="{ load: frame.loaded, error: frame.failed }" />
+    <button v-if="state === 'failed'" type="button" class="image-retry"
+      :aria-label="alt ? `重新加载：${alt}` : '重新加载图片'" title="重新加载图片"
+      @pointerdown.stop @pointerup.stop @click.stop="retry++">重试</button>
+  </span>
+</template>
+
+<script lang="ts">
+// 所有实例共同观察实际占位元素，滚动容器的裁剪也计入可见范围。
+const visibilityHandlers = new WeakMap<Element, (visible: boolean) => void>()
+let observer: IntersectionObserver
+</script>
+
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { getRuntime } from '@/runtime/runtimeContext'
+import { checkImageRequest, imageAbortReason } from '@/runtime/imageRequest'
+import { JmcomicService } from '@/services/JmcomicService'
+import { readSharedImage } from '@/services/SharedImageRead'
+import { forgetImageHost, getImageRouteHosts, nextImageHost, onImageRoute, rememberImageHost } from '@/services/ImageRoutePreference'
+
+const props = defineProps<{
+  src: string
+  alt: string
+  albumCover?: boolean
+  referrerpolicy?: ReferrerPolicy
+}>()
+const emit = defineEmits<{ loaded: [url: string] }>()
+const container = ref<HTMLElement>()
+const visible = ref(false)
+const retry = ref(0)
+const state = ref<'pending' | 'loaded' | 'failed'>('pending')
+const frame = shallowRef<{ id: number; url: string; loaded: () => void; failed: () => void }>()
+const tried = new Set<string>()
+let address: URL
+let hosts: Promise<string[]> | undefined
+let frameId = 0
+let objectUrl: string | undefined
+let manualRound = false
+const timeoutMs = 10_000
+
+function clearFrame() {
+  frame.value = undefined
+  if (objectUrl) URL.revokeObjectURL(objectUrl)
+  objectUrl = undefined
+}
+
+/** 用展示元素的加载结果判定成功，能返回 HTTP 200 的损坏图片仍会换线。 */
+async function display(url: string, signal: AbortSignal) {
+  checkImageRequest(signal)
+  let cancel: () => void
+  try {
+    await new Promise<void>((resolve, reject) => {
+      cancel = () => reject(imageAbortReason(signal))
+      signal.addEventListener('abort', cancel, { once: true })
+      frame.value = {
+        id: ++frameId, url, loaded: resolve,
+        failed: () => reject(new Error('图片加载失败')),
+      }
+    })
+  } finally {
+    signal.removeEventListener('abort', cancel!)
+  }
+}
+
+async function load(signal: AbortSignal) {
+  const remote = ['http:', 'https:'].includes(address.protocol) &&
+    address.origin !== window.location.origin && address.hostname !== 'jqviewer.local'
+  const routed = remote && props.albumCover && address.pathname.startsWith('/media/albums/')
+  if (routed && !hosts) {
+    // 首张图片立即开始传输。同屏封面共享候选查询，读取原图不必等待候选返回。
+    hosts = getImageRouteHosts().catch(error => {
+      console.warn('获取图片线路失败', error)
+      return []
+    })
+  }
+  if (routed && manualRound) {
+    try {
+      const { imageRouteHost } = await JmcomicService.getAllSettings()
+      if (signal.aborted) return
+      if (imageRouteHost) {
+        address = onImageRoute(address, imageRouteHost)
+      }
+    } catch (error) {
+      if (signal.aborted) return
+      console.warn('读取当前图片线路失败，使用传入的封面地址', error)
+    }
+    manualRound = false
+  }
+
+  while (!signal.aborted) {
+    if (routed && tried.has(address.origin)) {
+      const next = nextImageHost([], tried) ?? nextImageHost(await hosts!, tried)
+      if (signal.aborted) return
+      if (!next) {
+        state.value = 'failed'
+        return
+      }
+      address = onImageRoute(address, next)
+    }
+    const request = new AbortController()
+    const cancel = () => request.abort()
+    signal.addEventListener('abort', cancel, { once: true })
+    const timer = setTimeout(() => request.abort(new DOMException('图片加载超时', 'TimeoutError')), timeoutMs)
+    try {
+      let url = address.href
+      const reader = remote && getRuntime().resources.readRemoteImage
+      let blob: Blob | undefined
+      if (reader && reader.available) {
+        blob = await readSharedImage(url, request.signal, sharedSignal =>
+          reader.api.getBlob(url, { signal: sharedSignal, timeoutMs }))
+      } else if (!remote && ['http:', 'https:'].includes(address.protocol)) {
+        const response = await fetch(url, { signal: request.signal })
+        if (!response.ok) throw new Error(`读取图片失败：HTTP ${response.status}`)
+        blob = await response.blob()
+      }
+      if (blob) {
+        checkImageRequest(request.signal)
+        objectUrl = URL.createObjectURL(blob)
+        url = objectUrl
+      }
+      await display(url, request.signal)
+      if (signal.aborted) return
+      checkImageRequest(request.signal)
+      state.value = 'loaded'
+      if (routed) {
+        rememberImageHost(address.origin, tried.size ? undefined : hosts)
+      }
+      emit('loaded', url)
+      return
+    } catch (error) {
+      if (signal.aborted) return
+      clearFrame()
+      console.warn('图片加载失败', address.host, error)
+      if (routed) {
+        tried.add(address.origin)
+        forgetImageHost(address.origin)
+        continue
+      }
+      state.value = 'failed'
+      return
+    } finally {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', cancel)
+    }
+  }
+}
+
+watch([() => props.src, visible, retry], ([src, shown, round], previous, onCleanup) => {
+  if (src !== previous[0] || round !== previous[2]) {
+    clearFrame()
+    state.value = 'pending'
+    tried.clear()
+    hosts = undefined
+    manualRound = src === previous[0] && round !== previous[2]
+    if (src) {
+      try {
+        address = new URL(src, window.location.href)
+      } catch (error) {
+        state.value = 'failed'
+        console.warn('图片地址无效', error)
+      }
+    }
+  }
+  if (!src || !shown || state.value !== 'pending') return
+  const controller = new AbortController()
+  onCleanup(() => {
+    controller.abort()
+    if (state.value === 'pending') clearFrame()
+  })
+  void load(controller.signal)
+}, { immediate: true, flush: 'sync' })
+
+onMounted(() => {
+  observer ??= new IntersectionObserver(entries => {
+    for (const entry of entries) visibilityHandlers.get(entry.target)?.(entry.isIntersecting)
+  })
+  visibilityHandlers.set(container.value!, shown => { visible.value = shown })
+  observer.observe(container.value!)
+})
+onBeforeUnmount(() => {
+  visible.value = false
+  observer.unobserve(container.value!)
+  visibilityHandlers.delete(container.value!)
+  clearFrame()
+})
+</script>
+
+<style scoped>
+.loadable-image {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: middle;
+}
+.loadable-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: inherit;
+  object-position: inherit;
+}
+.pending { visibility: hidden; }
+.loadable-image[aria-busy="true"]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgb(150 120 100 / 8%);
+  pointer-events: none;
+}
+.image-retry {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: var(--ion-color-light, #f4f4f4);
+  color: var(--ion-color-dark, #333);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+</style>

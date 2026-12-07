@@ -208,3 +208,28 @@ test('Android 已取消的任务不会启动原生读取，完成后移除取消
   finished.abort()
   expect(cancelNativeCover).not.toHaveBeenCalled()
 })
+
+test('旧 WebView 缺少取消检查和 UUID 方法时仍可通过 Android 原生入口读取和取消', async () => {
+  resources = createAndroidResourceResolver(nativeClient)
+  const nativeSignal = new AbortController().signal
+  Object.defineProperty(nativeSignal, 'throwIfAborted', { value: undefined })
+  const original = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+  Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined })
+  try {
+    readNativeCover.mockResolvedValue({ mimeType: 'image/jpeg', data: 'YQ==' })
+    if (!resources.readRemoteImage.available) throw new Error('缺少 Android 图片读取入口')
+    const reader = resources.readRemoteImage.api
+    expect((await reader.getBlob(source, { signal: nativeSignal, timeoutMs: 10000 })).size).toBe(1)
+    const stopped = new AbortController()
+    stopped.abort()
+    Object.defineProperties(stopped.signal, {
+      throwIfAborted: { value: undefined }, reason: { value: undefined },
+    })
+    await expect(reader.getBlob(source, { signal: stopped.signal, timeoutMs: 3000 }))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(readNativeCover).toHaveBeenCalledOnce()
+  } finally {
+    if (original) Object.defineProperty(crypto, 'randomUUID', original)
+    else Reflect.deleteProperty(crypto, 'randomUUID')
+  }
+})

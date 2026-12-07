@@ -1,6 +1,8 @@
 package io.github.jukomu.feature.reader;
 
 import org.junit.Test;
+import org.junit.Rule;
+import org.junit.rules.TemporaryFolder;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -24,10 +26,13 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class ReaderSnapshotCoverServiceTest {
+    @Rule
+    public final TemporaryFolder cache = new TemporaryFolder();
+
     @Test
     public void readsImageBytesWithoutCorsHeaders() throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
-             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
+             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService(cache.getRoot())) {
             CompletableFuture<ReaderSnapshotCoverService.Cover> result = service.read(
                 "image", "http://localhost:" + server.getLocalPort() + "/cover", 2000);
             try (Socket socket = server.accept()) {
@@ -46,7 +51,7 @@ public class ReaderSnapshotCoverServiceTest {
     @Test
     public void rejectsJsonEvenWhenHttpStatusIsSuccessful() throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
-             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
+             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService(cache.getRoot())) {
             CompletableFuture<ReaderSnapshotCoverService.Cover> result = service.read(
                 "json", "http://localhost:" + server.getLocalPort() + "/cover", 2000);
             try (Socket socket = server.accept()) {
@@ -61,7 +66,7 @@ public class ReaderSnapshotCoverServiceTest {
 
     @Test
     public void rejectsInvalidUrlsBeforeStartingNetworkRequests() {
-        try (ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
+        try (ReaderSnapshotCoverService service = new ReaderSnapshotCoverService(cache.getRoot())) {
             for (String url : new String[] { "file:///cover.jpg", "http://user:password@localhost/cover", "https://" }) {
                 assertThrows(IllegalArgumentException.class, () -> service.read("invalid", url, 3000));
             }
@@ -71,7 +76,7 @@ public class ReaderSnapshotCoverServiceTest {
     @Test
     public void rejectsInvalidHeadersWithoutWaitingForTheResponseBody() throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
-             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
+             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService(cache.getRoot())) {
             for (String headers : new String[] {
                 "200 OK\r\nContent-Type: application/json", "404 Not Found\r\nContent-Type: image/jpeg"
             }) {
@@ -98,7 +103,7 @@ public class ReaderSnapshotCoverServiceTest {
     @Test
     public void cancellingAnOlderRequestDoesNotCancelTheNextCover() throws Exception {
         try (ServerSocket server = new ServerSocket(0, 2, InetAddress.getLoopbackAddress());
-             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
+             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService(cache.getRoot())) {
             String url = "http://localhost:" + server.getLocalPort() + "/cover";
             CompletableFuture<ReaderSnapshotCoverService.Cover> previous = service.read("previous", url, 3000);
             try (Socket oldSocket = server.accept()) {
@@ -129,7 +134,7 @@ public class ReaderSnapshotCoverServiceTest {
     private void assertDisconnects(int timeoutMs, Consumer<ReaderSnapshotCoverService> stop, boolean cancelled) throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
-             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService()) {
+             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService(cache.getRoot())) {
             CountDownLatch headersSent = new CountDownLatch(1);
             Future<Integer> disconnected = executor.submit(() -> {
                 try (Socket socket = server.accept()) {
@@ -154,6 +159,24 @@ public class ReaderSnapshotCoverServiceTest {
             assertEquals(-1, disconnected.get(2, TimeUnit.SECONDS).intValue());
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    @Test
+    public void reusesFreshCoverWithDifferentRequestIdAndTimeout() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+             ReaderSnapshotCoverService service = new ReaderSnapshotCoverService(cache.getRoot())) {
+            String url = "http://localhost:" + server.getLocalPort() + "/cached";
+            var first = service.read("component", url, 10000);
+            try (Socket socket = server.accept()) {
+                readHeaders(socket);
+                socket.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
+                    + "Cache-Control: max-age=3600\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx")
+                    .getBytes(StandardCharsets.US_ASCII));
+            }
+            byte[] expected = first.get(2, TimeUnit.SECONDS).bytes();
+            // 没有第二次 accept；需要重新下载时，这次读取会超时。
+            assertArrayEquals(expected, service.read("snapshot", url, 3000).get(2, TimeUnit.SECONDS).bytes());
         }
     }
 

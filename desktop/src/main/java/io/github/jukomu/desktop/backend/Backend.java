@@ -104,7 +104,7 @@ public final class Backend implements AutoCloseable {
     private final CredentialStore providedCredentialStore;
     private final NetworkService.Operations providedNetworkOperations;
     private final JmcomicSessionManager.Factory providedClientFactory;
-    private final ReaderSnapshotCoverService readerSnapshotCovers = new ReaderSnapshotCoverService();
+    private final ReaderSnapshotCoverService readerSnapshotCovers;
 
     private Javalin app;
     private JmcomicSessionManager clientSession;
@@ -209,6 +209,7 @@ public final class Backend implements AutoCloseable {
         JmcomicSessionManager.Factory providedClientFactory
     ) {
         this.paths = Objects.requireNonNull(paths, "paths");
+        this.readerSnapshotCovers = new ReaderSnapshotCoverService(paths.cacheDirectory().resolve("cover-http").toFile());
         this.database = Objects.requireNonNull(database, "database");
         this.executors = Objects.requireNonNull(executors, "executors");
         this.fileService = Objects.requireNonNull(fileService, "fileService");
@@ -641,6 +642,7 @@ public final class Backend implements AutoCloseable {
                 CompletableFuture<?> response = readerSnapshotCovers.read(requestId, url, timeoutMs)
                     .handle((entry, failure) -> {
                         if (failure == null) {
+                            // 缓存以源站 URL 为键；携带一次性取消标识的桥接地址无需再缓存。
                             context.header("Cache-Control", "no-store");
                             // 封面作为文档打开时也应隔离远端内容。
                             context.header("Content-Security-Policy", "sandbox");

@@ -3,7 +3,9 @@ package io.github.jukomu.feature.reader;
 import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import okhttp3.*;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Map;
@@ -12,28 +14,35 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 阅读快照专用的远程封面读取；请求标识用于取消底层网络传输。
+ * 按上游 HTTP 缓存规则读取封面；每次调用使用调用方的完整请求时限。
  */
 public final class ReaderSnapshotCoverService implements AutoCloseable {
     public record Cover(byte[] bytes, String mimeType) {
     }
 
-    private final OkHttpClient http = new OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .addNetworkInterceptor(chain -> {
-            Response response = chain.proceed(chain.request());
-            // 允许 HTTP 升级到 HTTPS，但每次重定向都禁止降级到明文传输。
-            if (response.isRedirect() && chain.request().url().isHttps()) {
-                String location = response.header("Location");
-                HttpUrl target = location == null ? null : chain.request().url().resolve(location);
-                if (target != null && !target.isHttps()) {
-                    response.close();
-                    throw new IOException("封面地址不允许从 HTTPS 重定向到 HTTP");
-                }
-            }
-            return response;
-        }).build();
+    private static final long HTTP_CACHE_BYTES = 32L * 1024 * 1024;
+    private final OkHttpClient http;
     private final Map<String, CompletableFuture<Cover>> requests = new ConcurrentHashMap<>();
+
+    public ReaderSnapshotCoverService(File cacheDirectory) {
+        http = new OkHttpClient.Builder()
+            .cache(new Cache(cacheDirectory, HTTP_CACHE_BYTES))
+            .connectTimeout(0, TimeUnit.MILLISECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .addNetworkInterceptor(chain -> {
+                Response response = chain.proceed(chain.request());
+                // 允许 HTTP 升级到 HTTPS，但每次重定向都禁止降级到明文传输。
+                if (response.isRedirect() && chain.request().url().isHttps()) {
+                    String location = response.header("Location");
+                    HttpUrl target = location == null ? null : chain.request().url().resolve(location);
+                    if (target != null && !target.isHttps()) {
+                        response.close();
+                        throw new IOException("封面地址不允许从 HTTPS 重定向到 HTTP");
+                    }
+                }
+                return response;
+            }).build();
+    }
 
     public CompletableFuture<Cover> read(String requestId, String url, int timeoutMs) {
         if (requestId == null || requestId.isEmpty() || timeoutMs <= 0) {
@@ -97,5 +106,10 @@ public final class ReaderSnapshotCoverService implements AutoCloseable {
         requests.values().forEach(request -> request.cancel(false));
         http.dispatcher().executorService().shutdownNow();
         http.connectionPool().evictAll();
+        try {
+            http.cache().close();
+        } catch (IOException error) {
+            throw new UncheckedIOException("关闭封面 HTTP 缓存失败", error);
+        }
     }
 }

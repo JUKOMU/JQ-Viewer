@@ -1,10 +1,11 @@
 import { JmcomicService } from './JmcomicService'
 import { getRuntime } from '@/runtime/runtimeContext'
+import { checkImageRequest, imageAbortReason } from '@/runtime/imageRequest'
 
 const COVER_REQUEST_TIMEOUT_MS = 3_000
 
 async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal): Promise<string> {
-  signal.throwIfAborted()
+  checkImageRequest(signal)
   // 单条线路的时限覆盖响应体下载；任务取消则中止当前线路和后续重试。
   const request = new AbortController()
   const cancel = () => request.abort(signal.reason)
@@ -33,7 +34,7 @@ async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal)
     clearTimeout(timeout)
     signal.removeEventListener('abort', cancel)
   }
-  signal.throwIfAborted()
+  checkImageRequest(signal)
   if (isThumbnail) {
     // 漫画首图和 PDF 页面在阅读器中已生成缩略图，直接保留原编码。
     return new Promise((resolve, reject) => {
@@ -42,7 +43,7 @@ async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal)
       signal.addEventListener('abort', abort, { once: true })
       reader.onloadend = () => {
         signal.removeEventListener('abort', abort)
-        if (signal.aborted || reader.error) reject(signal.reason || reader.error)
+        if (signal.aborted || reader.error) reject(signal.aborted ? imageAbortReason(signal) : reader.error)
         else resolve(reader.result as string)
       }
       reader.readAsDataURL(blob)
@@ -51,7 +52,7 @@ async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal)
 
   const bitmap = await createImageBitmap(blob)
   try {
-    signal.throwIfAborted()
+    checkImageRequest(signal)
     const scale = Math.min(1, 360 / Math.max(bitmap.width, bitmap.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(bitmap.width * scale))
@@ -71,14 +72,14 @@ export async function loadReaderSnapshotCover(url: string, isThumbnail: boolean,
   try {
     return await readCover(url, isThumbnail, signal)
   } catch (error) {
-    signal.throwIfAborted()
+    checkImageRequest(signal)
     const source = new URL(url, window.location.href)
     if (isThumbnail || source.origin === window.location.origin || source.hostname === 'jqviewer.local') throw error
     const { hosts } = await JmcomicService.getImageRouteCandidates()
     const tried = new Set([source.host])
     let lastError = error
     for (const host of hosts) {
-      signal.throwIfAborted()
+      checkImageRequest(signal)
       const candidate = new URL(host.includes('://') ? host : `https://${host}`)
       if (tried.has(candidate.host)) continue
       tried.add(candidate.host)

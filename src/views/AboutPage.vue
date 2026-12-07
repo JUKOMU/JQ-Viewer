@@ -235,7 +235,7 @@
                 <div style="height: 2000px"></div>
                 <p>还看?</p>
                 <div style="height: 3000px"></div>
-                <p><img src="../../public/000.jpg" /></p>
+                <p><LoadableImage src="/000.jpg" alt="" class="note-image" /></p>
               </div>
             </div>
           </div>
@@ -248,6 +248,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'AboutPage' })
 
+import LoadableImage from '@/components/common/LoadableImage.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import {
   IonBackButton,
@@ -983,9 +984,10 @@ const reDisplay = async () => {
   margin-bottom: 0;
 }
 
-.note-content img {
+.note-image {
+  width: 470px;
   max-width: 100%;
-  height: auto;
+  aspect-ratio: 1;
 }
 
 .home-title {

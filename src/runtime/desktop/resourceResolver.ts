@@ -1,6 +1,7 @@
 import type { FileRef } from '../FileReferences'
 import type { ResourceResolver } from '../ResourceResolver'
 import { requestBackend, type BackendFetch } from './backendClient'
+import { checkImageRequest, createImageRequestId } from '../imageRequest'
 
 function encodeFileRef(file: FileRef): string {
   return btoa(unescape(encodeURIComponent(String(file))))
@@ -20,8 +21,8 @@ export function createResourceResolver(fetcher: BackendFetch): ResourceResolver 
       available: true,
       api: {
         async getBlob(url, { signal, timeoutMs }) {
-          signal.throwIfAborted()
-          const requestId = crypto.randomUUID()
+          checkImageRequest(signal)
+          const requestId = createImageRequestId()
           const abort = () => {
             void fetcher(`/remote-image/cancel?requestId=${requestId}`, { method: 'POST' })
               .then((response) => {

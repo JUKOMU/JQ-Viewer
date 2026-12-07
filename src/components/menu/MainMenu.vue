@@ -30,20 +30,16 @@
     >
       <IonHeader class="ion-no-border menu-header">
         <div class="menu-header-row">
-          <button
-            type="button"
-            class="menu-hero"
-            :aria-label="accountButtonLabel"
-            @click="handleAccountClick"
-          >
+          <div class="menu-hero-layout">
+            <button type="button" class="menu-hero" :aria-label="accountButtonLabel" @click="handleAccountClick" />
             <span class="menu-avatar-wrap">
-              <img
+              <LoadableImage
                 v-if="isLoggedIn && userInfo"
                 :src="userInfo.avatarUrl"
                 class="user-avatar"
                 alt="头像"
               />
-              <img
+              <LoadableImage
                 v-else-if="pendingProfile"
                 :src="pendingProfile.avatarUrl"
                 class="user-avatar user-avatar--pending"
@@ -81,7 +77,7 @@
                 }}
               </div>
             </div>
-          </button>
+          </div>
           <button
             type="button"
             class="online-status-button"
@@ -250,6 +246,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadableImage from '@/components/common/LoadableImage.vue'
 import {
   createGesture,
   type Gesture,
@@ -1209,6 +1206,18 @@ onUnmounted(() => {
 }
 
 .menu-hero {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.menu-hero-layout {
+  position: relative;
   width: 100%;
   padding: calc(18px + var(--ion-safe-area-top)) 18px 14px;
   border: 0;
@@ -1226,7 +1235,7 @@ onUnmounted(() => {
   align-items: flex-start;
 }
 
-.menu-hero {
+.menu-hero-layout {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -1288,6 +1297,7 @@ onUnmounted(() => {
 }
 
 .menu-avatar-wrap {
+  pointer-events: none;
   position: relative;
   display: flex;
   flex: 0 0 auto;
@@ -1395,6 +1405,7 @@ onUnmounted(() => {
 }
 
 .hero-copy {
+  pointer-events: none;
   min-width: 0;
 }
 
@@ -1420,7 +1431,7 @@ onUnmounted(() => {
   align-items: stretch;
 }
 
-.main-menu.wide-menu.wide-menu-collapsed .menu-hero {
+.main-menu.wide-menu.wide-menu-collapsed .menu-hero-layout {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;

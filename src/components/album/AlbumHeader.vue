@@ -2,7 +2,7 @@
 <template>
   <header ref="rootRef" class="header-area">
     <div class="header-bg">
-      <img v-if="coverUrl" :src="coverUrl" class="header-bg-img" alt="" />
+      <img v-if="loadedCover" :src="loadedCover" class="header-bg-img" alt="" />
       <div class="header-bg-mask" />
     </div>
     <div class="header-content">
@@ -10,16 +10,13 @@
         <ion-icon :icon="arrowBack" />
       </button>
       <div class="header-body">
-        <button
-          type="button"
-          class="cover-col"
-          :disabled="!coverUrl"
-          aria-label="预览封面"
-          @click="openPreview"
-        >
-          <img v-if="coverUrl" :src="coverUrl" class="cover-img" :alt="title" />
+        <div class="cover-col">
+          <button class="cover-open" type="button" :disabled="!coverUrl"
+            aria-label="预览封面" @click="openPreview" />
+          <LoadableImage v-if="coverUrl" :src="coverUrl" class="cover-img" :alt="title"
+            album-cover @loaded="loadedCover = $event" />
           <div v-else class="cover-placeholder" />
-        </button>
+        </div>
         <div class="info-col">
           <div class="header-copy">
             <h1 class="album-title">{{ title || '加载中...' }}</h1>
@@ -107,7 +104,7 @@
         @pointercancel="onPreviewPointerCancel"
       >
         <img
-          :src="coverUrl"
+          :src="loadedCover || coverUrl"
           class="cover-preview-img"
           :alt="title"
           :style="previewImageStyle"
@@ -119,7 +116,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import LoadableImage from '@/components/common/LoadableImage.vue'
 import { IonIcon, useBackButton } from '@ionic/vue'
 import {
   archiveOutline,
@@ -132,7 +130,7 @@ import {
 
 defineOptions({ name: 'AlbumHeader' })
 
-defineProps<{
+const props = defineProps<{
   coverUrl: string
   title: string
   authors: string
@@ -159,6 +157,9 @@ const PREVIEW_DOUBLE_TAP_DIST = 30
 const PREVIEW_DISMISS_THRESHOLD = 120
 
 const showPreview = ref(false)
+// 主封面持有展示地址，背景和预览直接复用同一份图片。
+const loadedCover = ref('')
+watch(() => props.coverUrl, () => { loadedCover.value = '' })
 const previewOverlayRef = ref<HTMLElement | null>(null)
 const previewScale = ref(PREVIEW_ZOOM_MIN)
 const previewTx = ref(0)
@@ -506,6 +507,7 @@ onBeforeUnmount(() => {
 }
 
 .cover-col {
+  position: relative;
   flex-shrink: 0;
   width: 120px;
   padding: 0;
@@ -516,11 +518,22 @@ onBeforeUnmount(() => {
   box-shadow: 0 8px 30px rgb(0 0 0 / 0.4);
 }
 
-.cover-col:disabled {
-  opacity: 1;
+.cover-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.cover-col:focus-within {
+  outline: 2px solid currentColor;
 }
 
 .cover-img {
+  pointer-events: none;
   display: block;
   width: 100%;
   aspect-ratio: 3 / 4;
@@ -529,6 +542,7 @@ onBeforeUnmount(() => {
 }
 
 .cover-placeholder {
+  pointer-events: none;
   width: 100%;
   aspect-ratio: 3 / 4;
   background: rgb(255 255 255 / 0.1);

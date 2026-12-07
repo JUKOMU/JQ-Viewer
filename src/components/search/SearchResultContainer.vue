@@ -101,11 +101,11 @@
             @click="handleItemClick(entry.item)"
           >
             <div class="cover-wrap">
-              <img
+              <LoadableImage
                 class="cover-img"
                 :src="entry.item.coverUrl"
                 :alt="entry.item.title"
-                loading="lazy"
+                album-cover
               />
             </div>
             <slot
@@ -165,6 +165,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadableImage from '@/components/common/LoadableImage.vue'
 defineOptions({ name: 'SearchResultContainer' })
 
 const props = withDefaults(

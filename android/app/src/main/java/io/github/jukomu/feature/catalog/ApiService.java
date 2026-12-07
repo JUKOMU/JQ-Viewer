@@ -3,6 +3,7 @@ package io.github.jukomu.feature.catalog;
 import io.github.jukomu.jmcomic.api.enums.*;
 import io.github.jukomu.jmcomic.api.model.*;
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
+import io.github.jukomu.runtime.ImageHostOptimizer;
 import io.github.jukomu.runtime.ReadingApiRoutes;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -46,6 +47,10 @@ public class ApiService {
      */
     public ReadingApiRoutes getReadingRoutes() {
         return readingRoutes;
+    }
+
+    private String albumCoverUrl(String albumId) {
+        return client.getAlbumCoverUrl(albumId, ImageHostOptimizer.coverHost(), SEARCH_COVER_SIZE);
     }
 
     // ---- 异步执行基础设施 ----
@@ -372,7 +377,7 @@ public class ApiService {
             JSONObject row = new JSONObject();
             row.put("id", item.getId());
             row.put("title", item.getTitle());
-            row.put("coverUrl", client.getAlbumCoverUrl(item.getId(), SEARCH_COVER_SIZE));
+            row.put("coverUrl", albumCoverUrl(item.getId()));
             row.put("authors", new JSONArray(item.getAuthors()));
             row.put("tags", new JSONArray(item.getTags()));
             content.put(row);
@@ -395,7 +400,7 @@ public class ApiService {
             JSONObject row = new JSONObject();
             row.put("id", item.getId());
             row.put("title", item.getTitle());
-            row.put("coverUrl", client.getAlbumCoverUrl(item.getId(), SEARCH_COVER_SIZE));
+            row.put("coverUrl", albumCoverUrl(item.getId()));
             row.put("authors", new JSONArray(item.getAuthors()));
             row.put("tags", new JSONArray(item.getTags()));
             content.put(row);
@@ -423,7 +428,7 @@ public class ApiService {
         ret.put("likes", album.getLikes());
         ret.put("views", album.getViews());
         ret.put("commentCount", album.getCommentCount());
-        ret.put("image", client.getAlbumCoverUrl(album.getId(), SEARCH_COVER_SIZE));
+        ret.put("image", albumCoverUrl(album.getId()));
         ret.put("category", toCategoryMetaObject(album.getCategory()));
         ret.put("subCategory", toCategoryMetaObject(album.getSubCategory()));
         ret.put("authors", new JSONArray(album.getAuthors()));
@@ -505,7 +510,7 @@ public class ApiService {
             JSONObject row = new JSONObject();
             row.put("id", meta.getId());
             row.put("title", meta.getTitle());
-            row.put("coverUrl", client.getAlbumCoverUrl(meta.getId(), SEARCH_COVER_SIZE));
+            row.put("coverUrl", albumCoverUrl(meta.getId()));
             row.put("authors", new JSONArray(meta.getAuthors()));
             row.put("tags", new JSONArray(meta.getTags()));
             row.put("description", meta.getDescription());

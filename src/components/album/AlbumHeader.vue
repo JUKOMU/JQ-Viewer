@@ -104,7 +104,7 @@
         @pointercancel="onPreviewPointerCancel"
       >
         <img
-          :src="loadedCover || coverUrl"
+          :src="loadedCover || selectedAlbumCoverUrl(coverUrl) || undefined"
           class="cover-preview-img"
           :alt="title"
           :style="previewImageStyle"
@@ -118,6 +118,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import LoadableImage from '@/components/common/LoadableImage.vue'
+import { selectedAlbumCoverUrl } from '@/services/ImageRoutePreference'
 import { IonIcon, useBackButton } from '@ionic/vue'
 import {
   archiveOutline,

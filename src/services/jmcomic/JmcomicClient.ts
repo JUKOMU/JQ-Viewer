@@ -1,6 +1,7 @@
 import type {
   AlbumDetail,
   AllSettings,
+  ImageRoutePreference,
   BrowseHistoryOverview,
   BrowseHistoryItem,
   BrowseHistoryRange,
@@ -195,6 +196,7 @@ export interface JmcomicClient {
   }>
 
   getAllSettings(): Promise<AllSettings>
+  getImageRoutePreference(): Promise<ImageRoutePreference>
 
   setReaderPreloadPages(options: { n: number }): Promise<{ success: boolean }>
 

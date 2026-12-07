@@ -103,6 +103,7 @@ export function createBackendClient(
     getUserProfile: (options: Parameters<JmcomicClient['getUserProfile']>[0]) =>
       call<'getUserProfile'>('getUserProfile', options),
     getAllSettings: () => call<'getAllSettings'>('getAllSettings', {}),
+    getImageRoutePreference: () => call<'getImageRoutePreference'>('getImageRoutePreference', {}),
     setPreloadConcurrency: (options: Parameters<JmcomicClient['setPreloadConcurrency']>[0]) =>
       call<'setPreloadConcurrency'>('setPreloadConcurrency', options),
     setDownloadConcurrency: (options: Parameters<JmcomicClient['setDownloadConcurrency']>[0]) =>

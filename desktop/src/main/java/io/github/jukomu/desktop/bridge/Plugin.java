@@ -277,6 +277,11 @@ public final class Plugin {
     }
 
     @PluginMethod
+    public void getImageRoutePreference(Context context) {
+        settings.getImageRoutePreference(context);
+    }
+
+    @PluginMethod
     public void setApiRoutePreference(Context context) {
         settings.setApiRoutePreference(context);
     }

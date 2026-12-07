@@ -269,6 +269,32 @@ class BackendHttpContractTest {
     }
 
     @Test
+    void appliedImageRouteReachesBothOpenEventStreams() throws Exception {
+        try (Backend backend = backend(new FakeClient(webpBytes())); HttpClient http = HttpClient.newHttpClient()) {
+            backend.start();
+            URI base = URI.create("http://127.0.0.1:" + backend.port());
+            var methods = new LinkedHashSet<String>();
+            var routes = body(post(http, base, methods, "getImageRouteCandidates", "{}")).path("hosts");
+            String host = routes.get(1).asText();
+            var request = HttpRequest.newBuilder(base.resolve("/events")).header("Accept", "text/event-stream").build();
+            try (var first = http.send(request, HttpResponse.BodyHandlers.ofInputStream()).body();
+                 var second = http.send(request, HttpResponse.BodyHandlers.ofInputStream()).body()) {
+                assertOk(post(http, base, methods, "setImageRoutePreference",
+                    MAPPER.writeValueAsString(Map.of("mode", "manual", "host", host))));
+                for (var stream : List.of(first, second)) {
+                    NamedEvent event = CompletableFuture.supplyAsync(() -> readEvent(stream)).get(5, TimeUnit.SECONDS);
+                    assertEquals("networkProbe", event.name());
+                    assertEquals("image_route_applied", event.data().path("phase").asText());
+                    assertEquals("manual", event.data().path("imageRouteMode").asText());
+                    assertEquals(host, event.data().path("selectedHost").asText());
+                }
+                var saved = body(post(http, base, methods, "getImageRoutePreference", "{}"));
+                assertEquals(host, saved.path("albumCoverHost").asText());
+            }
+        }
+    }
+
+    @Test
     void servesEveryRegisteredMethodAndResourceContract() throws Exception {
         FakeClient fake = new FakeClient(webpBytes());
         MemoryCredentialStore credentials = new MemoryCredentialStore();
@@ -305,6 +331,8 @@ class BackendHttpContractTest {
             ObjectNode imageHosts = body(post(
                     http, base, requestedMethods, "getImageRouteCandidates", "{}"));
             assertTrue(imageHosts.path("hosts").size() > 0);
+            ObjectNode preference = body(post(http, base, requestedMethods, "getImageRoutePreference", "{}"));
+            assertEquals(imageHosts.path("hosts").get(0).asText(), preference.path("albumCoverHost").asText());
             ObjectNode imageRouteStatus = body(post(
                     http, base, requestedMethods, "getImageRouteStatus", "{}"));
             assertTrue(imageRouteStatus.has("running"));

@@ -7,10 +7,12 @@ import io.github.jukomu.desktop.bridge.model.SuccessResponse;
 import io.github.jukomu.desktop.data.Database;
 import io.github.jukomu.desktop.feature.files.FileReferences;
 import io.github.jukomu.desktop.feature.image.CacheCapacityPolicy;
+import io.github.jukomu.desktop.feature.network.ImageHostOptimizer;
 import io.github.jukomu.desktop.feature.settings.model.DownloadLocation;
 import io.github.jukomu.desktop.feature.settings.model.ExportFolder;
 import io.github.jukomu.desktop.feature.settings.model.ExportPreferencesResponse;
 import io.github.jukomu.desktop.feature.settings.model.SettingsResponse;
+import io.github.jukomu.desktop.feature.settings.model.ImageRoutePreferenceResponse;
 
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -80,7 +82,7 @@ public final class SettingsService {
             apiRouteMode(),
             text("api_route_domain", ""),
             imageRouteMode(),
-            text("image_route_host", "")
+            imageRouteHost()
         );
     }
 
@@ -111,6 +113,11 @@ public final class SettingsService {
      */
     public synchronized String imageRouteHost() {
         return text("image_route_host", "");
+    }
+
+    public synchronized ImageRoutePreferenceResponse imageRoutePreference() {
+        String host = imageRouteHost();
+        return new ImageRoutePreferenceResponse(imageRouteMode(), host, ImageHostOptimizer.coverHost(host));
     }
 
     /**

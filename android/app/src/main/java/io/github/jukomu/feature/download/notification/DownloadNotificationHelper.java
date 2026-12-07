@@ -15,6 +15,8 @@ import androidx.core.app.NotificationCompat;
 import io.github.jukomu.MainActivity;
 import io.github.jukomu.R;
 import io.github.jukomu.platform.notification.NotificationIds;
+import io.github.jukomu.platform.persistence.SettingsStore;
+import io.github.jukomu.runtime.ImageHostOptimizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -340,19 +342,13 @@ public class DownloadNotificationHelper {
         }
     }
 
-    private void applyCover(NotificationCompat.Builder builder, String coverUrl) {
-        Bitmap cover = loadCover(coverUrl);
-        if (cover != null) {
-            builder.setLargeIcon(cover);
-        }
-    }
-
     private NotificationCompat.Builder buildTaskNotification(
         String taskId, String albumTitle, String chapterId, String chapterTitle,
         String coverUrl, int downloadedPages, int totalPages, String stateText,
         boolean ongoing) {
         String title = buildTitle(albumTitle, chapterTitle);
         String statusText = buildProgressText(stateText, downloadedPages, totalPages);
+        Bitmap cover = loadCover(coverUrl);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(ICON)
@@ -362,21 +358,21 @@ public class DownloadNotificationHelper {
             .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(buildTaskRemoteViews(
                 R.layout.notification_download_compact, false, albumTitle, chapterId,
-                chapterTitle, coverUrl, downloadedPages, totalPages, stateText))
+                chapterTitle, cover, downloadedPages, totalPages, stateText))
             .setCustomBigContentView(buildTaskRemoteViews(
                 R.layout.notification_download_expanded, true, albumTitle, chapterId,
-                chapterTitle, coverUrl, downloadedPages, totalPages, stateText))
+                chapterTitle, cover, downloadedPages, totalPages, stateText))
             .setContentIntent(createLaunchIntent(NotificationIds.downloadTask(taskId)))
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true);
 
-        applyCover(builder, coverUrl);
+        if (cover != null) builder.setLargeIcon(cover);
         return builder;
     }
 
     private RemoteViews buildTaskRemoteViews(int layoutId, boolean expanded,
                                              String albumTitle, String chapterId,
-                                             String chapterTitle, String coverUrl,
+                                             String chapterTitle, Bitmap cover,
                                              int downloadedPages, int totalPages,
                                              String stateText) {
         RemoteViews views = new RemoteViews(context.getPackageName(), layoutId);
@@ -388,7 +384,6 @@ public class DownloadNotificationHelper {
             views.setTextViewText(R.id.notification_download_chapter, safeText(chapterTitle, "章节"));
         }
 
-        Bitmap cover = loadCover(coverUrl);
         if (cover != null) {
             views.setImageViewBitmap(R.id.notification_download_cover, cover);
         } else {
@@ -440,14 +435,23 @@ public class DownloadNotificationHelper {
         return value != null && !value.isEmpty() ? value : fallback;
     }
 
-    private Bitmap loadCover(String coverUrl) {
+    Bitmap loadCover(String coverUrl) {
         if (coverUrl == null || coverUrl.isEmpty()) return null;
-        Bitmap cached = coverCache.get(coverUrl);
-        if (cached != null) return cached;
-
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(coverUrl).openConnection();
+            URL source = new URL(coverUrl);
+            if (("https".equals(source.getProtocol()) || "http".equals(source.getProtocol()))
+                && !"jqviewer.local".equalsIgnoreCase(source.getHost())
+                && !"localhost".equalsIgnoreCase(source.getHost())
+                && source.getPath().startsWith("/media/albums/")) {
+                String savedHost = SettingsStore.getInstance(context).getString("image_route_host");
+                // getFile() 同时保留原始封面路径和查询参数。
+                source = new URL("https://" + ImageHostOptimizer.coverHost(savedHost) + source.getFile());
+            }
+            String cacheKey = source.toExternalForm();
+            Bitmap cached = coverCache.get(cacheKey);
+            if (cached != null) return cached;
+            conn = (HttpURLConnection) source.openConnection();
             conn.setConnectTimeout(2500);
             conn.setReadTimeout(2500);
             conn.setInstanceFollowRedirects(true);
@@ -467,7 +471,7 @@ public class DownloadNotificationHelper {
 
             Bitmap cover = createBoundedCover(decoded);
             if (decoded != cover) decoded.recycle();
-            coverCache.put(coverUrl, cover);
+            coverCache.put(cacheKey, cover);
             return cover;
         } catch (Exception e) {
             LOGGER.debug("下载通知封面加载失败", e);

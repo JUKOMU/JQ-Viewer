@@ -400,11 +400,10 @@ onMounted(() => {
   disposed = false
   initNetworkProbeStore()
   void refreshRoute()
-  void JmcomicService.getAllSettings()
+  void JmcomicService.getImageRoutePreference()
     .then((all) => {
       imageRouteMode.value = all.imageRouteMode === 'manual' ? 'manual' : 'auto'
       imageRouteHost.value = all.imageRouteHost ?? ''
-      SettingsStore.setImageRoute(imageRouteMode.value, imageRouteHost.value)
       imageRouteSettingsError.value = ''
       imageRouteSettingsReady.value = true
     })
@@ -452,9 +451,15 @@ function applyImageRouteEvent(data: {
   running?: boolean
   currentHost?: string
   selectedHost?: string | null
+  imageRouteMode?: 'auto' | 'manual'
   hosts?: typeof imageHostResults.value
   error?: string
 }) {
+  if (data.phase === 'image_route_applied' && data.imageRouteMode && data.selectedHost) {
+    imageRouteMode.value = data.imageRouteMode
+    imageRouteHost.value = data.selectedHost
+    return
+  }
   if (data.phase === 'image_route_status' && imageMeasureRequestPending.value) return
   if (data.runId === undefined || data.revision === undefined) return
   if (data.runId < imageRunId.value) return
@@ -466,10 +471,9 @@ function applyImageRouteEvent(data: {
   if (data.hosts) imageHostResults.value = data.hosts
   if (data.error) imageRouteError.value = data.error
   else if (!data.running) imageRouteError.value = ''
-  if (data.phase === 'image_route_result' && SettingsStore.getImageRouteMode() === 'auto') {
+  if (data.phase === 'image_route_result' && imageRouteMode.value === 'auto') {
     imageRouteMode.value = 'auto'
     imageRouteHost.value = data.selectedHost ?? ''
-    SettingsStore.setImageRoute(imageRouteMode.value, imageRouteHost.value)
   }
 }
 

@@ -1,4 +1,5 @@
 import { JmcomicService } from './JmcomicService'
+import { initialImageRouteRead, SettingsStore } from './SettingsService'
 
 // 图片线路的成功顺序在当前应用实例内共享；单张图片的失败记录由组件持有。
 const recentHosts: { origin: string; order: number }[] = []
@@ -13,6 +14,28 @@ export function imageRouteOrigin(route: string): string {
 /** 从新线路的 origin 构造地址，旧端口和协议不会带到新线路。 */
 export function onImageRoute(source: URL, route: string): URL {
   return new URL(imageRouteOrigin(route) + source.pathname + source.search + source.hash)
+}
+
+export function isRemoteAlbumCover(source: URL): boolean {
+  return (source.protocol === 'https:' || source.protocol === 'http:') &&
+    source.origin !== window.location.origin && source.hostname !== 'jqviewer.local' &&
+    source.pathname.startsWith('/media/albums/')
+}
+
+/** 在实际请求旧封面时取当前线路；本地资源和非 JM 封面沿用原地址。 */
+export function selectedAlbumCoverUrl(src: string): string {
+  if (!/^(?:https?:)?\/\//i.test(src)) return src
+  let source: URL
+  try {
+    source = new URL(src, window.location.href)
+  } catch {
+    // 无效的外部 URL 交由调用方原有的图片失败逻辑处理。
+    return src
+  }
+  if (!isRemoteAlbumCover(source)) return src
+  if (initialImageRouteRead.value) return ''
+  const host = SettingsStore.getAlbumCoverHost()
+  return host ? onImageRoute(source, host).href : src
 }
 
 /** 同一批图片共用正在进行的候选查询，下一批可读到后端更新后的线路。 */

@@ -2,14 +2,23 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import LoadableImage from '@/components/common/LoadableImage.vue'
 import { forgetImageHost, nextImageHost, rememberImageHost } from '@/services/ImageRoutePreference'
+import { initImageRoute, SettingsStore } from '@/services/SettingsService'
+import { disposeNetworkProbeStore, initNetworkProbeStore } from '@/composables/networkProbeStore'
 
 const mocks = vi.hoisted(() => ({
   candidates: vi.fn(),
-  settings: vi.fn(),
+  route: vi.fn(),
+  listen: vi.fn(),
   reader: { available: false, api: { getBlob: vi.fn() } },
 }))
 vi.mock('@/services/JmcomicService', () => ({
-  JmcomicService: { getImageRouteCandidates: mocks.candidates, getAllSettings: mocks.settings },
+  JmcomicService: {
+    getImageRouteCandidates: mocks.candidates, getImageRoutePreference: mocks.route,
+    addNetworkProbeListener: mocks.listen,
+    addStateInvalidatedListener: async () => null,
+    addClientStateListener: async () => ({ remove: vi.fn() }),
+    getClientState: async () => ({ state: 'initializing', timestamp: 1 }),
+  },
 }))
 vi.mock('@/runtime/runtimeContext', () => ({
   getRuntime: () => ({ resources: { readRemoteImage: mocks.reader } }),
@@ -43,9 +52,48 @@ async function visibility(target: Element, isIntersecting: boolean) {
 beforeEach(() => {
   for (const host of hosts) forgetImageHost(`https://${host}`)
   mocks.candidates.mockReset().mockResolvedValue({ hosts })
-  mocks.settings.mockReset().mockResolvedValue({ imageRouteHost: 'd.test' })
+  SettingsStore.setImageRoute('auto', '')
   mocks.reader.available = false
   mocks.reader.api.getBlob.mockReset()
+})
+
+test('启动时本地图片立即展示，首个远程封面等待轻量线路读取', async () => {
+  let finish!: (value: unknown) => void
+  mocks.route.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  initImageRoute()
+  const remote = mountCover('old.test')
+  const local = mount(LoadableImage, { props: { src: 'data:image/png;base64,YQ==', alt: '' } })
+  await visibility(local.element, true)
+  await visibility(remote.element, true)
+  expect(local.get('img').attributes('src')).toBe('data:image/png;base64,YQ==')
+  expect(remote.find('img').exists()).toBe(false)
+  finish({ imageRouteMode: 'manual', imageRouteHost: 'dynamic.test', albumCoverHost: 'dynamic.test' })
+  await flushPromises()
+  expect(remote.get('img').attributes('src')).toBe(cover('dynamic.test'))
+})
+
+test('另一标签页切线后，本页下一张首载和失败封面的手动重试都使用新线路', async () => {
+  mocks.route.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'a.test', albumCoverHost: 'a.test' })
+  mocks.listen.mockResolvedValue({ remove: vi.fn() })
+  initNetworkProbeStore()
+  try {
+    await flushPromises()
+    mocks.candidates.mockResolvedValue({ hosts: ['a.test'] })
+    const failed = mountCover('a.test')
+    await visibility(failed.element, true)
+    await failed.get('img').trigger('error')
+    await flushPromises()
+    const notifyTab = mocks.listen.mock.calls[0][0]
+    notifyTab({ phase: 'image_route_applied', imageRouteMode: 'manual', selectedHost: 'b.test' })
+    const next = mountCover('b.test')
+    await visibility(next.element, true)
+    expect(next.get('img').attributes('src')).toBe(cover('b.test'))
+    await failed.get('button').trigger('click')
+    await flushPromises()
+    expect(failed.get('img').attributes('src')).toBe(cover('b.test'))
+  } finally {
+    await disposeNetworkProbeStore()
+  }
 })
 
 test('图片只在可见时加载，滚出取消当前请求，滚回仍尝试原来的线路', async () => {
@@ -137,10 +185,30 @@ test('成功记录共享，优先线路失败后移除，随机候选不重复�
   }
   expect(attempts.slice(0, 2)).toEqual([cover('a.test'), cover('c.test')])
   expect(new Set(attempts)).toEqual(new Set(hosts.map(cover)))
+  SettingsStore.setImageRoute('manual', 'd.test')
   await second.get('button').trigger('click')
   await flushPromises()
   expect(second.get('img').attributes('src')).toBe(cover('d.test'))
   expect(first.get('img').attributes('src')).toBe(cover('c.test'))
+})
+
+test('旧封面在进入视口时读取所选线路，上一张的备用线路成功也不改变下一张的首选', async () => {
+  SettingsStore.setImageRoute('manual', 'c.test')
+  const first = mountCover('legacy.test:8443')
+  const second = mountCover('legacy.test:8443')
+  SettingsStore.setImageRoute('manual', 'a.test')
+  mocks.candidates.mockResolvedValue({ hosts: ['a.test', 'b.test'] })
+  await visibility(first.element, true)
+  expect(first.get('img').attributes('src')).toBe(cover('a.test'))
+  await first.get('img').trigger('error')
+  await flushPromises()
+  expect(first.get('img').attributes('src')).toBe(cover('b.test'))
+  await first.get('img').trigger('load')
+  await flushPromises()
+  expect(nextImageHost([], new Set())).toBe('https://b.test')
+  await visibility(second.element, true)
+  expect(second.get('img').attributes('src')).toBe(cover('a.test'))
+  expect(first.get('img').attributes('src')).toBe(cover('b.test'))
 })
 
 test('优选表保留最近四条，重复成功移到首位，失败从共享表移除', () => {
@@ -179,7 +247,6 @@ test('旧 WebView 没有 throwIfAborted 仍可展示内嵌图和远程封面', a
 
 test('非默认端口换线只尝试一次，手动重试采用所选协议和端口', async () => {
   mocks.candidates.mockResolvedValue({ hosts: ['b.test', 'https://b.test:443'] })
-  mocks.settings.mockResolvedValue({ imageRouteHost: 'http://d.test:8080' })
   const image = mountCover('original.test:8443')
   await visibility(image.element, true)
   await image.get('img').trigger('error')
@@ -187,6 +254,7 @@ test('非默认端口换线只尝试一次，手动重试采用所选协议和�
   expect(image.get('img').attributes('src')).toBe(cover('b.test'))
   await image.get('img').trigger('error')
   await flushPromises()
+  SettingsStore.setImageRoute('manual', 'http://d.test:8080')
   await image.get('button').trigger('click')
   await flushPromises()
   expect(image.get('img').attributes('src')).toBe(`http://d.test:8080${path}`)
@@ -239,5 +307,4 @@ test('复用组件时丢弃旧图片的加载事件，普通头像失败后只�
   await image.get('button').trigger('click')
   await flushPromises()
   expect(image.get('img').attributes('src')).toBe(avatar)
-  expect(mocks.settings).not.toHaveBeenCalled()
 })

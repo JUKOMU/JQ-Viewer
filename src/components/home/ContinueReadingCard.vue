@@ -41,7 +41,8 @@
 <script setup lang="ts">
 import { IonIcon } from '@ionic/vue'
 import { bookOutline, closeOutline } from 'ionicons/icons'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { selectedAlbumCoverUrl } from '@/services/ImageRoutePreference'
 
 /** 展示中断阅读的信息，导航和提示消费由首页处理。 */
 const props = defineProps<{
@@ -56,14 +57,17 @@ const emit = defineEmits<{
   dismiss: []
 }>()
 
-const coverSrc = ref<string>()
-watch([() => props.coverDataUrl, () => props.coverUrl], ([dataUrl, url]) => {
-  coverSrc.value = dataUrl || url
-}, { immediate: true })
+const failedSource = ref<'embedded' | 'remote'>()
+watch([() => props.coverDataUrl, () => props.coverUrl], () => { failedSource.value = undefined })
+const coverSrc = computed(() => {
+  if (failedSource.value === 'remote') return undefined
+  if (props.coverDataUrl && !failedSource.value) return props.coverDataUrl
+  return props.coverUrl && selectedAlbumCoverUrl(props.coverUrl)
+})
 
 // 内嵌图失败后尝试原始地址；原始地址也失败时收起封面。
 const onCoverError = () => {
-  coverSrc.value = coverSrc.value === props.coverUrl ? undefined : props.coverUrl
+  failedSource.value = props.coverDataUrl && !failedSource.value ? 'embedded' : 'remote'
 }
 </script>
 

@@ -848,7 +848,7 @@ const cacheDiagnosticText = computed(() => {
 })
 
 onMounted(async () => {
-  // 确保设置缓存已从 DB 加载（App.vue 已调用，此处为幂等安全网）
+  // 读取启动时初始化的设置缓存。
   await initSettings()
 
   // 获取应用版本

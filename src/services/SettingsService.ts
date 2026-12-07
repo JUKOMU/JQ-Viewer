@@ -1,15 +1,16 @@
 /**
  * 应用设置服务（平台后端持久化 + 内存缓存）。
- * 启动时由 App.vue 调用 initSettings() 从 DB 加载到缓存，
+ * 应用挂载后调用 initSettings() 从 DB 加载通用设置，
  * 页面读取内存缓存，设置服务和页面通过 JmcomicService 持久化修改。
  */
 import { JmcomicService } from './JmcomicService'
+import { shallowRef } from 'vue'
 import { getPendingReaderSettingSave, persistReaderSettingValue } from './ReaderSettingPersistence'
 
 let settingsLoaded = false
 let settingsLoading: Promise<void> | null = null
 
-// ---- 同步缓存（App.vue 启动时由 initSettings 填充） ----
+// ---- 同步缓存（启动时由 initSettings 填充） ----
 let cachedReaderPreloadPages = 15
 let cachedPreloadConcurrency = 6
 let cachedDownloadConcurrency = 6
@@ -29,6 +30,9 @@ let cachedApiRouteMode: 'auto' | 'manual' = 'auto'
 let cachedApiRouteDomain = ''
 let cachedImageRouteMode: 'auto' | 'manual' = 'auto'
 let cachedImageRouteHost = ''
+let albumCoverHost = ''
+let imageRouteRevision = 0
+let appliedImageRouteRevision = 0
 let confirmedPreloadConcurrency = 6
 let confirmedDownloadConcurrency = 6
 let preloadConcurrencySaveVersion = 0
@@ -37,7 +41,27 @@ let autoPlayIntervalWriteVersion = 0
 let preloadConcurrencySaveQueue: Promise<void> = Promise.resolve()
 let downloadConcurrencySaveQueue: Promise<void> = Promise.resolve()
 
-/** App.vue onMounted 调用，从 DB 加载到缓存（幂等）。 */
+// 首次读取期间仅推迟远程 JM 封面。本地资源和页面可以直接显示。
+export const initialImageRouteRead = shallowRef<Promise<void>>()
+
+export function initImageRoute() {
+  initialImageRouteRead.value = refreshImageRouteSettings()
+    .catch(error => console.warn('读取首选图片线路失败，使用封面原地址', error))
+    .finally(() => { initialImageRouteRead.value = undefined })
+}
+
+/** 测速完成与实际应用线路是两个动作，读取已生效的设置。 */
+export async function refreshImageRouteSettings() {
+  const revision = ++imageRouteRevision
+  const route = await JmcomicService.getImageRoutePreference()
+  if (revision < appliedImageRouteRevision) return
+  appliedImageRouteRevision = revision
+  cachedImageRouteMode = route.imageRouteMode
+  cachedImageRouteHost = route.imageRouteHost
+  albumCoverHost = route.albumCoverHost
+}
+
+/** 加载通用设置（幂等）。 */
 export function initSettings(): Promise<void> {
   if (settingsLoaded) return Promise.resolve()
   if (settingsLoading) return settingsLoading
@@ -68,8 +92,6 @@ export function initSettings(): Promise<void> {
       confirmedReaderWidthPercent = cachedReaderWidthPercent
       cachedApiRouteMode = all.apiRouteMode === 'manual' ? 'manual' : 'auto'
       cachedApiRouteDomain = all.apiRouteDomain ?? ''
-      cachedImageRouteMode = all.imageRouteMode === 'manual' ? 'manual' : 'auto'
-      cachedImageRouteHost = all.imageRouteHost ?? ''
       settingsLoaded = true
     } catch (e) {
       // 使用默认值（已在缓存变量中预设）
@@ -102,9 +124,14 @@ export const SettingsStore = {
   getImageRouteHost(): string {
     return cachedImageRouteHost
   },
+  getAlbumCoverHost(): string {
+    return albumCoverHost
+  },
   setImageRoute(mode: 'auto' | 'manual', host: string) {
+    appliedImageRouteRevision = ++imageRouteRevision
     cachedImageRouteMode = mode
     cachedImageRouteHost = host
+    albumCoverHost = host
   },
 
   // ---- 阅读：预加载页数 ----

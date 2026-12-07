@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   reprobeDomains: vi.fn(),
   measureLatency: vi.fn(),
   measureDomainLatency: vi.fn(),
-  getAllSettings: vi.fn(),
+  getImageRoutePreference: vi.fn(),
   getImageRouteCandidates: vi.fn(),
   getImageRouteStatus: vi.fn(),
   measureImageHosts: vi.fn(),
@@ -79,7 +79,7 @@ vi.mock('@/services/JmcomicService', () => ({
     reprobeDomains: mocks.reprobeDomains,
     measureLatency: mocks.measureLatency,
     measureDomainLatency: mocks.measureDomainLatency,
-    getAllSettings: mocks.getAllSettings,
+    getImageRoutePreference: mocks.getImageRoutePreference,
     getImageRouteCandidates: mocks.getImageRouteCandidates,
     getImageRouteStatus: mocks.getImageRouteStatus,
     measureImageHosts: mocks.measureImageHosts,
@@ -133,7 +133,7 @@ beforeEach(() => {
   mocks.reprobeDomains.mockResolvedValue({ success: true })
   mocks.measureLatency.mockResolvedValue({ results: [] })
   mocks.measureDomainLatency.mockResolvedValue({ domain: 'api.example', latencyMs: 42, timedOut: false })
-  mocks.getAllSettings.mockResolvedValue({ imageRouteMode: 'auto', imageRouteHost: '' })
+  mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'auto', imageRouteHost: '' })
   mocks.getImageRouteCandidates.mockResolvedValue({ hosts: [] })
   mocks.getImageRouteStatus.mockResolvedValue({
     runId: 0,
@@ -323,7 +323,7 @@ describe('线路弹窗测速能力', () => {
   test('弹窗在 API 探活尚未返回时即可测量全部或单条图片线路', async () => {
     mocks.reprobeDomains.mockReturnValueOnce(new Promise(() => {}))
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fast.example'] })
-    mocks.getAllSettings.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fast.example' })
+    mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fast.example' })
     const wrapper = mount(RouteSwitchButton)
     await flushPromises()
     await wrapper.find('button.route-switch-button').trigger('click')
@@ -340,7 +340,7 @@ describe('线路弹窗测速能力', () => {
 
   test('图片批量测速期间仍允许切换线路', async () => {
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fixed.example', 'fast.example'] })
-    mocks.getAllSettings.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fixed.example' })
+    mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fixed.example' })
     mocks.measureImageHosts.mockReturnValue(new Promise(() => {}))
     const wrapper = mount(RouteSwitchButton)
     await flushPromises()
@@ -355,7 +355,7 @@ describe('线路弹窗测速能力', () => {
 
   test('图片线路支持选择自动模式和手动 Host', async () => {
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fixed.example', 'fast.example'] })
-    mocks.getAllSettings.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fixed.example' })
+    mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fixed.example' })
     const wrapper = mount(RouteSwitchButton)
     await flushPromises()
     await wrapper.find('button.route-switch-button').trigger('click')
@@ -371,7 +371,7 @@ describe('线路弹窗测速能力', () => {
 describe('图片线路手动模式', () => {
   test.each(['', 'expired.example', 'fixed.example'])('离线自动优选按已选 Host 决定能否切换：%s', async (host) => {
     manualOffline.value = true
-    mocks.getAllSettings.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: host })
+    mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: host })
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fixed.example'] })
     const wrapper = mount(NetworkStatusPage)
     await flushPromises()
@@ -401,7 +401,7 @@ describe('图片线路手动模式', () => {
 
   test('手动模式点击测速只展示结果，不应用测速选出的 Host', async () => {
     mocks.getClientState.mockResolvedValue({ state: 'ready', timestamp: 2 })
-    mocks.getAllSettings.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fixed.example' })
+    mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fixed.example' })
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fixed.example', 'fast.example'] })
     const wrapper = mount(NetworkStatusPage)
     await flushPromises()
@@ -432,7 +432,7 @@ describe('图片线路手动模式', () => {
 
 
   test('设置读取失败时保留错误并禁用图片线路操作', async () => {
-    mocks.getAllSettings.mockRejectedValue(new Error('设置读取失败'))
+    mocks.getImageRoutePreference.mockRejectedValue(new Error('设置读取失败'))
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fast.example'] })
     const wrapper = mount(NetworkStatusPage)
     await flushPromises()

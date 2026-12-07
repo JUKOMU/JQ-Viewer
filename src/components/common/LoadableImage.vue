@@ -20,9 +20,9 @@ let observer: IntersectionObserver
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { getRuntime } from '@/runtime/runtimeContext'
 import { checkImageRequest, imageAbortReason } from '@/runtime/imageRequest'
-import { JmcomicService } from '@/services/JmcomicService'
 import { readSharedImage } from '@/services/SharedImageRead'
-import { forgetImageHost, getImageRouteHosts, nextImageHost, onImageRoute, rememberImageHost } from '@/services/ImageRoutePreference'
+import { forgetImageHost, getImageRouteHosts, isRemoteAlbumCover, nextImageHost, onImageRoute, rememberImageHost } from '@/services/ImageRoutePreference'
+import { initialImageRouteRead, SettingsStore } from '@/services/SettingsService'
 
 const props = defineProps<{
   src: string
@@ -41,7 +41,7 @@ let address: URL
 let hosts: Promise<string[]> | undefined
 let frameId = 0
 let objectUrl: string | undefined
-let manualRound = false
+let firstRoute: string | undefined
 const timeoutMs = 10_000
 
 function clearFrame() {
@@ -71,26 +71,25 @@ async function display(url: string, signal: AbortSignal) {
 async function load(signal: AbortSignal) {
   const remote = ['http:', 'https:'].includes(address.protocol) &&
     address.origin !== window.location.origin && address.hostname !== 'jqviewer.local'
-  const routed = remote && props.albumCover && address.pathname.startsWith('/media/albums/')
+  const routed = props.albumCover && isRemoteAlbumCover(address)
+  if (routed) {
+    if (initialImageRouteRead.value) await initialImageRouteRead.value
+    if (signal.aborted) return
+    const host = SettingsStore.getAlbumCoverHost()
+    // 切换线路后才进入视口或恢复加载的封面，从当前选择重新开始。
+    if (firstRoute !== host) {
+      firstRoute = host
+      tried.clear()
+      if (host) address = onImageRoute(address, host)
+      else address = new URL(props.src, window.location.href)
+    }
+  }
   if (routed && !hosts) {
     // 首张图片立即开始传输。同屏封面共享候选查询，读取原图不必等待候选返回。
     hosts = getImageRouteHosts().catch(error => {
       console.warn('获取图片线路失败', error)
       return []
     })
-  }
-  if (routed && manualRound) {
-    try {
-      const { imageRouteHost } = await JmcomicService.getAllSettings()
-      if (signal.aborted) return
-      if (imageRouteHost) {
-        address = onImageRoute(address, imageRouteHost)
-      }
-    } catch (error) {
-      if (signal.aborted) return
-      console.warn('读取当前图片线路失败，使用传入的封面地址', error)
-    }
-    manualRound = false
   }
 
   while (!signal.aborted) {
@@ -157,7 +156,7 @@ watch([() => props.src, visible, retry], ([src, shown, round], previous, onClean
     state.value = 'pending'
     tried.clear()
     hosts = undefined
-    manualRound = src === previous[0] && round !== previous[2]
+    firstRoute = undefined
     if (src) {
       try {
         address = new URL(src, window.location.href)

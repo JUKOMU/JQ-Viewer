@@ -224,6 +224,7 @@ import { useApiRoute } from '@/composables/useApiRoute'
 import { useTimedReveal } from '@/composables/useTimedReveal'
 import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 import { JmcomicService } from '@/services/JmcomicService'
+import { SettingsStore } from '@/services/SettingsService'
 import type { NetworkProbeEvent } from '@/services/JmcomicTypes'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
 import { leftMenuOpen } from '@/composables/useSideMenuState'
@@ -346,7 +347,7 @@ function openPicker() {
     })
   void Promise.allSettled([
     JmcomicService.getImageRouteCandidates(),
-    JmcomicService.getAllSettings(),
+    JmcomicService.getImageRoutePreference(),
   ])
     .then(([imageCandidatesResult, settingsResult]) => {
       if (imageCandidatesResult.status === 'fulfilled') {
@@ -375,6 +376,11 @@ function openPicker() {
 }
 
 function applyImageProbeEvent(event: NetworkProbeEvent) {
+  if (event.phase === 'image_route_applied' && event.imageRouteMode && event.selectedHost) {
+    imageRouteMode.value = event.imageRouteMode
+    imageRouteHost.value = event.selectedHost
+    return
+  }
   if (!event.phase.startsWith('image_route_')) return
   if (event.runId === undefined || event.revision === undefined) return
   if (event.runId < imageProbeRunId) return
@@ -506,6 +512,7 @@ async function selectImageRoute(mode: 'auto' | 'manual', host = imageRouteHost.v
       }
     }
     await JmcomicService.applyImageRoute({ mode, host })
+    SettingsStore.setImageRoute(mode, host)
     imageRouteMode.value = mode
     imageRouteHost.value = host
   } catch (error) {

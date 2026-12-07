@@ -153,19 +153,13 @@ public final class JmcomicSessionManager {
     }
 
     /**
-     * 启动时应用仍有效的图片 Host，并将失效偏好归一为自动模式。
+     * 恢复已保存的线路，包括 JM 本次启动尚未公布的动态 Host。
      */
     static void applySavedImageRoute(SettingsStore settingsStore) {
         String host = settingsStore.getString("image_route_host");
-        String mode = settingsStore.getString("image_route_mode");
-        if (host != null && ImageHostOptimizer.contains(host)) {
+        if (host != null && !host.isBlank()) {
             ImageHostOptimizer.apply(host);
-            return;
         }
-        if (!"auto".equals(mode)) {
-            settingsStore.putString("image_route_mode", "auto");
-        }
-        settingsStore.putString("image_route_host", "");
     }
 
     private void scheduleImageHostOptimization() {

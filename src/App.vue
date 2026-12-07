@@ -33,8 +33,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, provide, readonly, ref 
 import { useRoute, useRouter } from 'vue-router'
 import MainMenu from '@/components/menu/MainMenu.vue'
 import { useSideMenuState } from '@/composables/useSideMenuState'
-import { initSettings } from '@/services/SettingsService'
 import { useAuth } from '@/composables/useAuth'
+import { initSettings } from '@/services/SettingsService'
 import { disposeNetworkProbeStore, initNetworkProbeStore } from '@/composables/networkProbeStore'
 import { JmcomicService, showToast } from '@/services/JmcomicService'
 import { UpdateService } from '@/services/UpdateService'
@@ -420,11 +420,9 @@ onMounted(async () => {
 
   const auth = useAuth()
 
-  // 加载设置到内存缓存（必须在任何页面渲染前完成）
-  await initSettings()
-
   // 初始化网络探活事件 store（模块级，持续记录启动以来全部事件）
   initNetworkProbeStore()
+  await initSettings()
 
   const observationGeneration = ++clientStateObservationGeneration
   let latestClientStateTimestamp = -Infinity

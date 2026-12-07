@@ -1,5 +1,6 @@
 package io.github.jukomu.runtime;
 
+import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -15,6 +16,26 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public class ImageHostOptimizerTest {
+    @Test
+    public void coversUseSavedRouteBeforeClientStartupAndAppliedRouteAfterSwitch() {
+        var routes = ImageHostOptimizer.candidates();
+        var original = JmConstants.DEFAULT_IMAGE_DOMAINS;
+        try {
+            assertEquals(routes.get(0), ImageHostOptimizer.coverHost(""));
+            String saved = "saved-dynamic.test";
+            String discovered = "new-dynamic.test";
+            assertEquals(saved, ImageHostOptimizer.coverHost(saved));
+            ImageHostOptimizer.apply(saved);
+            JmConstants.DEFAULT_IMAGE_DOMAINS.add(discovered);
+            ImageHostOptimizer.apply(routes.get(1));
+            assertEquals(routes.get(1), ImageHostOptimizer.coverHost());
+            assertTrue(ImageHostOptimizer.candidates().contains(discovered));
+            assertTrue(ImageHostOptimizer.candidates().contains(saved));
+        } finally {
+            JmConstants.DEFAULT_IMAGE_DOMAINS = original;
+        }
+    }
+
     @Test
     public void apiReadyDuringManualFullProbeReusesItsResult() throws Exception {
         String goodHost = ImageHostOptimizer.candidates().get(0);

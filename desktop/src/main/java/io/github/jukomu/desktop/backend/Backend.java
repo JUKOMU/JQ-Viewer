@@ -295,7 +295,8 @@ public final class Backend implements AutoCloseable {
                 startedClientSession = JmcomicSessionManager.managed(
                     clientFactory, startedEventHub);
                 JmcomicSessionManager clientSession = startedClientSession;
-                albumCoverUrl = id -> requireApiClient(clientSession).getAlbumCoverUrl(id, "_3x4");
+                albumCoverUrl = id -> requireApiClient(clientSession)
+                    .getAlbumCoverUrl(id, ImageHostOptimizer.coverHost(), "_3x4");
                 networkOperations = new NetworkService.Operations(
                     () -> ReadingApiRoutes.of(requireApiClient(clientSession)).states(),
                     () -> requireApiClient(clientSession).getDomainLatency(),
@@ -404,7 +405,7 @@ public final class Backend implements AutoCloseable {
                 new CachePluginHandler(imageRequests, cacheService),
                 new SettingsPluginHandler(
                     settingsRequests, relocationRequests,
-                    settingsService, downloadLocationService),
+                    settingsService, downloadLocationService, eventHub),
                 new HistoryPluginHandler(historyRequests, new HistoryService(database)),
                 new OfflineFavoritePluginHandler(favoriteRequests, new OfflineFavoriteService(
                     new OfflineFavoriteStore(database))),
@@ -533,15 +534,13 @@ public final class Backend implements AutoCloseable {
     }
 
     /**
-     * 启动时应用仍有效的图片 Host，并将失效偏好归一为自动模式。
+     * 恢复已保存的线路，包括 JM 本次启动尚未公布的动态 Host。
      */
     static void applySavedImageRoute(SettingsService settingsService) {
         String host = settingsService.imageRouteHost();
-        if (ImageHostOptimizer.contains(host)) {
+        if (!host.isBlank()) {
             ImageHostOptimizer.apply(host);
-            return;
         }
-        settingsService.setImageRoute("auto", "");
     }
 
     private static void scheduleImageHostOptimization(

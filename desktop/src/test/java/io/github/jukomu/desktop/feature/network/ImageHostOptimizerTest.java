@@ -1,6 +1,7 @@
 package io.github.jukomu.desktop.feature.network;
 
 import com.sun.net.httpserver.HttpServer;
+import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
@@ -15,6 +16,26 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ImageHostOptimizerTest {
+    @Test
+    void coversUseSavedRouteBeforeClientStartupAndAppliedRouteAfterSwitch() {
+        var routes = ImageHostOptimizer.candidates();
+        var original = JmConstants.DEFAULT_IMAGE_DOMAINS;
+        try {
+            assertEquals(routes.get(0), ImageHostOptimizer.coverHost(""));
+            String saved = "saved-dynamic.test";
+            String discovered = "new-dynamic.test";
+            assertEquals(saved, ImageHostOptimizer.coverHost(saved));
+            ImageHostOptimizer.apply(saved);
+            JmConstants.DEFAULT_IMAGE_DOMAINS.add(discovered);
+            ImageHostOptimizer.apply(routes.get(1));
+            assertEquals(routes.get(1), ImageHostOptimizer.coverHost());
+            assertTrue(ImageHostOptimizer.candidates().contains(discovered));
+            assertTrue(ImageHostOptimizer.candidates().contains(saved));
+        } finally {
+            JmConstants.DEFAULT_IMAGE_DOMAINS = original;
+        }
+    }
+
     @Test
     void startupReusesManualProbeAndOnlyExpectedImagesContributeToSpeed() throws Exception {
         List<String> paths = List.of(

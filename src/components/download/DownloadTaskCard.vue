@@ -163,6 +163,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { IonIcon } from '@ionic/vue'
 import { documentOutline, ellipsisVertical } from 'ionicons/icons'
 import { getImageUrl, sanitizeError } from '@/services/JmcomicService'
+import { selectedAlbumCoverUrl } from '@/services/ImageRoutePreference'
 import type { CompletedEntry, DownloadTask } from '@/services/JmcomicTypes'
 const longPressActive = ref(false)
 let longPressTimer: ReturnType<typeof setTimeout> | null = null
@@ -286,7 +287,7 @@ const coverSrc = computed(() => {
     if (firstSort) return getImageUrl(t.chapterId, firstSort, 'image')
     return ''
   }
-  return t.coverUrl
+  return selectedAlbumCoverUrl(t.coverUrl)
 })
 
 const onCoverError = () => {

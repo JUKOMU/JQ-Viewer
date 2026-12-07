@@ -221,6 +221,13 @@ export interface AllSettings {
   imageRouteHost?: string
 }
 
+export interface ImageRoutePreference {
+  imageRouteMode: 'auto' | 'manual'
+  imageRouteHost: string
+  /** 当前封面首选 Host，尚未优选时由后端提供内置首项。 */
+  albumCoverHost: string
+}
+
 // --- 设置页：文件搬迁 ---
 
 export interface RelocationProgress {
@@ -456,6 +463,7 @@ export interface NetworkProbeEvent {
     | 'image_route_probing'
     | 'image_route_progress'
     | 'image_route_result'
+    | 'image_route_applied'
     | 'image_route_error'
     | 'image_route_status'
     | 'probing'
@@ -472,6 +480,7 @@ export interface NetworkProbeEvent {
   running?: boolean
   currentHost?: string
   selectedHost?: string | null
+  imageRouteMode?: 'auto' | 'manual'
   error?: string
   hosts?: {
     host: string

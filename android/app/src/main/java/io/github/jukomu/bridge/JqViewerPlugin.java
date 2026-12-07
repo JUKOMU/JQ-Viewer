@@ -636,6 +636,11 @@ public class JqViewerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getImageRoutePreference(PluginCall call) {
+        settingsHandler.getImageRoutePreference(call);
+    }
+
+    @PluginMethod
     public void setApiRoutePreference(PluginCall call) {
         settingsHandler.setApiRoutePreference(call);
     }

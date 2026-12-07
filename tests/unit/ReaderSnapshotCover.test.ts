@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { loadReaderSnapshotCover } from '@/services/ReaderSnapshotCover'
+import { SettingsStore } from '@/services/SettingsService'
 import { createAndroidResourceResolver } from '@/runtime/android/androidResourceResolver'
 import { createResourceResolver } from '@/runtime/desktop/resourceResolver'
 import type { ResourceResolver } from '@/runtime/ResourceResolver'
@@ -31,6 +32,7 @@ const bitmap = { width: 900, height: 1200, close: vi.fn() }
 const drawImage = vi.fn()
 
 beforeEach(() => {
+  SettingsStore.setImageRoute('auto', '')
   resources = createResourceResolver((input, init) => String(input).startsWith('/remote-image/cancel')
     ? cancelBackendCover(input, init)
     : fetchCover(input, init))
@@ -69,6 +71,18 @@ test('桌面远程封面通过同源接口读取，失败后按线路顺序重�
   expect(fetchCover.mock.calls.every(([url]) => new URL(url, 'http://localhost').searchParams.get('timeoutMs') === '3000')).toBe(true)
   expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 270, 360)
   expect(bitmap.close).toHaveBeenCalled()
+})
+
+test('阅读快照从所选线路读取历史封面，外部图片失败时仅请求自身地址', async () => {
+  SettingsStore.setImageRoute('manual', 'img-b.test')
+  fetchCover.mockResolvedValueOnce(imageResponse()).mockResolvedValueOnce(unavailable)
+  const signal = new AbortController().signal
+  await loadReaderSnapshotCover(source, false, signal)
+  const avatar = 'https://third.test/media/users/12.jpg'
+  await expect(loadReaderSnapshotCover(avatar, false, signal)).rejects.toThrow('503')
+  expect(fetchCover.mock.calls.map(([url]) => new URL(url, 'http://localhost').searchParams.get('url')))
+    .toEqual([source.replace('img-a', 'img-b'), avatar])
+  expect(candidates).not.toHaveBeenCalled()
 })
 
 test('所有线路失败时结束请求，本地 CBZ 读取失败只试原地址', async () => {

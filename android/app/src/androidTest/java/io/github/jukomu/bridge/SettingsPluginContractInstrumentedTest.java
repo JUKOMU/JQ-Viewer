@@ -25,6 +25,15 @@ public class SettingsPluginContractInstrumentedTest {
     }
 
     @Test
+    public void coverPreferenceReadsPersistedDynamicHostWithoutLoadingCacheStats() {
+        RecordingPluginCall route = call("getImageRoutePreference");
+        plugin.getImageRoutePreference(route);
+        assertEquals("manual", route.resolvedData.getString("imageRouteMode"));
+        assertEquals("saved-dynamic.test", route.resolvedData.getString("albumCoverHost"));
+        assertEquals(0, settingsService.allSettingsReads);
+    }
+
+    @Test
     public void numericSettingsValidateBoundsBeforeCallingService() {
         RecordingPluginCall downloadMissing = call("setDownloadConcurrency");
         RecordingPluginCall downloadLow = call("setDownloadConcurrency", "n", 0);
@@ -191,6 +200,7 @@ public class SettingsPluginContractInstrumentedTest {
         private int preloadConcurrency;
         private int readerPreloadPages;
         private boolean ocrEnabled = true;
+        private int allSettingsReads;
         private boolean validatedOpen;
         private boolean relocatedOpen;
         private String validationError;
@@ -232,7 +242,18 @@ public class SettingsPluginContractInstrumentedTest {
         }
 
         @Override
+        public String getImageRouteMode() {
+            return "manual";
+        }
+
+        @Override
+        public String getImageRouteHost() {
+            return "saved-dynamic.test";
+        }
+
+        @Override
         public JSONObject getAllSettings() {
+            allSettingsReads++;
             return jsonObject(
                 "readerPreloadPages", 15,
                 "downloadConcurrency", 6,

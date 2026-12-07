@@ -63,7 +63,9 @@ public final class Uninstaller {
         }
     }
 
-    /** 维护界面沿用 MSI 的安装语言；其余语言使用英文基础资源。 */
+    /**
+     * 维护界面沿用 MSI 的安装语言；其余语言使用英文基础资源。
+     */
     static ResourceBundle messagesForLanguage(int language) {
         Locale locale = (language & 0x3ff) == 4 ? Locale.SIMPLIFIED_CHINESE : Locale.ENGLISH;
         return ResourceBundle.getBundle("io.github.jukomu.desktop.UninstallerMessages", locale,
@@ -148,7 +150,8 @@ public final class Uninstaller {
         }
     }
 
-    record Installation(String productCode, int language) {}
+    record Installation(String productCode, int language) {
+    }
 
     static Installation parseInstallation(String output, Path installationDirectory) {
         String currentKey = null;

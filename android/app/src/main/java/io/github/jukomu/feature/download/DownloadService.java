@@ -7,9 +7,9 @@ import io.github.jukomu.feature.download.data.DownloadStore;
 import io.github.jukomu.feature.download.model.DownloadProgressData;
 import io.github.jukomu.feature.download.notification.DownloadForegroundService;
 import io.github.jukomu.feature.download.notification.DownloadNotificationHelper;
-import io.github.jukomu.feature.localfile.data.LocalFileStore;
 import io.github.jukomu.feature.download.storage.FileStore;
 import io.github.jukomu.feature.download.validation.ImageFileValidator;
+import io.github.jukomu.feature.localfile.data.LocalFileStore;
 import io.github.jukomu.jmcomic.api.download.task.BaseDownloadTask;
 import io.github.jukomu.jmcomic.api.model.JmAlbum;
 import io.github.jukomu.jmcomic.api.model.JmImage;
@@ -17,6 +17,7 @@ import io.github.jukomu.jmcomic.api.model.JmPhoto;
 import io.github.jukomu.jmcomic.core.client.AbstractJmClient;
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.platform.notification.NotificationIds;
+import io.github.jukomu.runtime.ReadingApiRoutes;
 import io.github.jukomu.util.JsonUtils;
 import io.github.jukomu.util.LogFields;
 import org.json.JSONArray;
@@ -125,7 +126,7 @@ public class DownloadService {
                     cancelNotification(taskId);
                     return;
                 }
-                JmPhoto photo = client.getPhoto(chapterId);
+                JmPhoto photo = ReadingApiRoutes.getPhoto(client, chapterId);
                 if (photo == null || isBlank(photo.getId()) || isBlank(photo.getTitle())
                     || isBlank(photo.getAlbumId()) || photo.getSortOrder() <= 0
                     || photo.getImages() == null || photo.getImages().isEmpty()
@@ -136,7 +137,7 @@ public class DownloadService {
                 }
                 JmAlbum album = null;
                 try {
-                    JmAlbum candidate = client.getAlbum(albumId);
+                    JmAlbum candidate = ReadingApiRoutes.getAlbum(client, albumId);
                     if (candidate != null && albumId.equals(candidate.getId())) {
                         album = candidate;
                     }
@@ -379,11 +380,11 @@ public class DownloadService {
         if (!chapterMissing && !task.optString("albumTitle").isBlank()
             && authors != null && authors.length() > 0) return task;
         try {
-            JmApiClient client = clientSupplier.get();
             JmPhoto photo = null;
             if (chapterMissing) {
+                JmApiClient client = clientSupplier.get();
                 if (client == null) throw new IllegalStateException("下载记录缺少章节信息，需要联网补全");
-                photo = client.getPhoto(task.optString("chapterId"));
+                photo = ReadingApiRoutes.getPhoto(client, task.optString("chapterId"));
                 if (photo == null || isBlank(photo.getId()) || isBlank(photo.getTitle())
                     || isBlank(photo.getAlbumId()) || photo.getSortOrder() <= 0
                     || photo.getImages() == null || photo.getImages().isEmpty()
@@ -394,15 +395,16 @@ public class DownloadService {
                 }
             }
             JmAlbum album = null;
-            if (client != null) {
-                try {
-                    JmAlbum candidate = client.getAlbum(task.optString("albumId"));
+            try {
+                JmApiClient client = clientSupplier.get();
+                if (client != null) {
+                    JmAlbum candidate = ReadingApiRoutes.getAlbum(client, task.optString("albumId"));
                     if (candidate != null && task.optString("albumId").equals(candidate.getId())) {
                         album = candidate;
                     }
-                } catch (RuntimeException exception) {
-                    LOGGER.debug("读取作品元数据失败，使用已有下载记录", exception);
                 }
+            } catch (RuntimeException exception) {
+                LOGGER.debug("读取作品元数据失败，使用已有下载记录", exception);
             }
             if (album != null && isBlank(album.getTitle())) throw new IllegalStateException("远端作品标题为空");
             String albumTitle = task.optString("albumTitle");
@@ -543,7 +545,9 @@ public class DownloadService {
             STATUS_DOWNLOADING, null);
     }
 
-    /** 仅移除已清理原图的保留项，普通下载不能通过此入口丢弃记录。 */
+    /**
+     * 仅移除已清理原图的保留项，普通下载不能通过此入口丢弃记录。
+     */
     public void removeRetainedDownload(String albumId, String chapterId) {
         String taskId = albumId + "_" + chapterId;
         JSONObject task = downloadDb.getTask(taskId);
@@ -595,9 +599,9 @@ public class DownloadService {
         List<JSONObject> images = downloadDb.getImages(taskId);
         if (images.isEmpty() || images.size() != task.optInt("totalPages")
             || images.stream().anyMatch(image -> {
-                File file = fileStore.getExpectedImageFile(albumId, chapterId, image.optString("filename"));
-                return file == null || !file.isFile();
-            })) {
+            File file = fileStore.getExpectedImageFile(albumId, chapterId, image.optString("filename"));
+            return file == null || !file.isFile();
+        })) {
             throw new IllegalStateException("已下载章节文件不完整");
         }
         JSONObject ret = new JSONObject();

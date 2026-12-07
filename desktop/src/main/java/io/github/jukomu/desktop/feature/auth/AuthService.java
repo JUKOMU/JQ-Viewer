@@ -6,11 +6,13 @@ import io.github.jukomu.desktop.feature.auth.model.AutoLoginResponse;
 import io.github.jukomu.desktop.feature.auth.model.LoginStateResponse;
 import io.github.jukomu.desktop.feature.auth.model.UserInfoResponse;
 import io.github.jukomu.desktop.feature.auth.model.UserProfileResponse;
+import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
 import io.github.jukomu.jmcomic.api.client.JmClient;
 import io.github.jukomu.jmcomic.api.exception.NetworkException;
 import io.github.jukomu.jmcomic.api.exception.ResponseException;
 import io.github.jukomu.jmcomic.api.model.JmUserInfo;
 import io.github.jukomu.jmcomic.api.model.JmUserProfile;
+import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,12 +32,14 @@ public final class AuthService {
     private final CredentialStore credentials;
     private final Executor remoteLogoutExecutor;
     private final Object remoteAuthLock = new Object();
-    private volatile long successfulLoginGeneration;
+    // 受 remoteAuthLock 保护，后台注销只能清理退出之前建立的会话。
+    private long successfulLoginGeneration;
     private volatile UserInfoResponse userInfo;
     private volatile LoginCredentials memoryCredentials;
     private volatile boolean credentialsLoaded;
     private volatile boolean credentialsReadFailed;
     private volatile long authGeneration;
+    private ReadingApiRoutes readingRoutes;
 
     public AuthService(JmClient client, CredentialStore credentials) {
         this(() -> Objects.requireNonNull(client, "client"), credentials, Runnable::run);
@@ -68,34 +72,25 @@ public final class AuthService {
         long expectedGeneration = nextAuthGeneration();
         UserInfoResponse result;
         try {
-            result = remoteLogin(username, password);
+            result = remoteLogin(username, password, expectedGeneration, () -> {
+                if (rememberMe) {
+                    memoryCredentials = new LoginCredentials(username, password);
+                    credentialsLoaded = true;
+                    saveCredentials(username, password);
+                } else {
+                    clearCredentials("未勾选自动登录时无法清除旧凭据");
+                    clearMemoryCredentials();
+                }
+            });
         } catch (NetworkException failure) {
             logFailure("login", "network", started, failure);
             throw ApiException.network(message(failure, "登录网络请求失败"));
         } catch (ResponseException failure) {
             logFailure("login", responseError(failure), started, failure);
-            if (isAuthenticationFailure(failure)) {
-                if (expectedGeneration != authGeneration) {
-                    throw ApiException.cancelled("认证状态已变化");
-                }
-                userInfo = null;
-                logoutClientQuietly();
-            }
-            throw mapResponseFailure(failure, "用户名或密码错误");
-        }
-        synchronized (this) {
-            if (expectedGeneration != authGeneration) {
+            if (isAuthenticationFailure(failure) && expectedGeneration != authGeneration) {
                 throw ApiException.cancelled("认证状态已变化");
             }
-            userInfo = result;
-            if (rememberMe) {
-                memoryCredentials = new LoginCredentials(username, password);
-                credentialsLoaded = true;
-                saveCredentials(username, password);
-            } else {
-                clearMemoryCredentials();
-                clearCredentials("未勾选自动登录时无法清除旧凭据");
-            }
+            throw mapResponseFailure(failure, "用户名或密码错误");
         }
         LOGGER.info("auth_request operation=login status=success elapsedMs={}", elapsedMs(started));
         return result;
@@ -106,11 +101,22 @@ public final class AuthService {
      */
     public SuccessResponse logout() {
         long started = System.nanoTime();
-        nextAuthGeneration();
-        userInfo = null;
-        clearMemoryCredentials();
-        clearCredentials("退出后无法清除自动登录凭据");
-        scheduleRemoteLogout();
+        long logoutGeneration;
+        ApiException credentialFailure = null;
+        synchronized (this) {
+            logoutGeneration = nextAuthGeneration();
+            readingRoutes = null;
+            userInfo = null;
+            clearMemoryCredentials();
+            try {
+                clearCredentials("退出后无法清除自动登录凭据");
+            } catch (ApiException failure) {
+                credentialFailure = failure;
+            }
+        }
+        // 凭据删除失败也须安排当前会话注销；释放认证锁后再提交后台任务。
+        scheduleRemoteLogout(logoutGeneration);
+        if (credentialFailure != null) throw credentialFailure;
         LOGGER.info("auth_request operation=logout status=success elapsedMs={}", elapsedMs(started));
         return SuccessResponse.ok();
     }
@@ -121,44 +127,18 @@ public final class AuthService {
     public AutoLoginResponse autoLogin() {
         long started = System.nanoTime();
         long expectedGeneration = currentAuthGeneration();
-        LoginCredentials saved = memoryCredentials;
-        if (saved == null) {
-            saved = loadCredentialsOnce();
-        }
-        if (saved == null || saved.username() == null || saved.username().isBlank()
-            || saved.password() == null || saved.password().isEmpty()) {
-            LOGGER.warn("auth_request operation=autoLogin status=failed error=credentials_missing elapsedMs={}",
-                elapsedMs(started));
-            throw ApiException.notFound("没有保存的自动登录凭据");
-        }
-
         try {
-            UserInfoResponse result = remoteLogin(saved.username(), saved.password());
+            LoginCredentials saved = requireSavedCredentials();
             synchronized (this) {
-                if (expectedGeneration != authGeneration) {
-                    throw ApiException.cancelled("认证状态已变化");
-                }
-                userInfo = result;
-                memoryCredentials = saved;
+                if (expectedGeneration != authGeneration) throw ApiException.cancelled("认证状态已变化");
+                expectedGeneration = nextAuthGeneration();
             }
+            AutoLoginResponse result = loginWithSavedCredentials(saved, expectedGeneration, true);
             LOGGER.info("auth_request operation=autoLogin status=success elapsedMs={}", elapsedMs(started));
-            return new AutoLoginResponse(true, result);
-        } catch (NetworkException failure) {
-            logFailure("autoLogin", "network", started, failure);
-            throw ApiException.network(message(failure, "自动登录网络请求失败"));
-        } catch (ResponseException failure) {
-            logFailure("autoLogin", responseError(failure), started, failure);
-            boolean authenticationFailure = isAuthenticationFailure(failure);
-            if (authenticationFailure) {
-                if (expectedGeneration != authGeneration) {
-                    throw ApiException.cancelled("认证状态已变化");
-                }
-                userInfo = null;
-                logoutClientQuietly();
-            }
-            throw mapResponseFailure(
-                failure,
-                authenticationFailure ? "自动登录失败：凭据无效或已过期" : "自动登录失败");
+            return result;
+        } catch (ApiException failure) {
+            logFailure("autoLogin", failure.code(), started, failure);
+            throw failure;
         }
     }
 
@@ -172,7 +152,7 @@ public final class AuthService {
         userInfo = null;
         logoutClientQuietly();
         try {
-            AutoLoginResponse result = autoLogin(expectedGeneration);
+            AutoLoginResponse result = loginWithSavedCredentials(requireSavedCredentials(), expectedGeneration, false);
             LOGGER.info("auth_request operation=reauthenticate status=success elapsedMs={}", elapsedMs(started));
             return result;
         } catch (RuntimeException failure) {
@@ -182,30 +162,30 @@ public final class AuthService {
         }
     }
 
-    private AutoLoginResponse autoLogin(long expectedGeneration) {
-        LoginCredentials saved = memoryCredentials;
-        if (saved == null) saved = loadCredentialsOnce();
+    private LoginCredentials requireSavedCredentials() {
+        LoginCredentials saved = loadCredentialsOnce();
         if (saved == null || saved.username() == null || saved.username().isBlank()
             || saved.password() == null || saved.password().isEmpty()) {
             throw ApiException.notFound("没有保存的自动登录凭据");
         }
+        return saved;
+    }
+
+    /**
+     * 普通自动登录将过期的认证拒绝报告为取消，换线恢复保留服务端的拒绝原因。
+     */
+    private AutoLoginResponse loginWithSavedCredentials(LoginCredentials saved, long expectedGeneration,
+                                                        boolean cancelStaleRejection) {
         try {
-            UserInfoResponse result = remoteLogin(saved.username(), saved.password());
-            synchronized (this) {
-                if (expectedGeneration != authGeneration) {
-                    throw ApiException.cancelled("认证状态已变化");
-                }
-                userInfo = result;
-                memoryCredentials = saved;
-            }
+            UserInfoResponse result = remoteLogin(saved.username(), saved.password(), expectedGeneration,
+                () -> memoryCredentials = saved);
             return new AutoLoginResponse(true, result);
         } catch (NetworkException failure) {
             throw ApiException.network(message(failure, "自动登录网络请求失败"));
         } catch (ResponseException failure) {
             boolean authenticationFailure = isAuthenticationFailure(failure);
-            if (authenticationFailure && expectedGeneration == currentAuthGeneration()) {
-                userInfo = null;
-                logoutClientQuietly();
+            if (authenticationFailure && cancelStaleRejection && expectedGeneration != authGeneration) {
+                throw ApiException.cancelled("认证状态已变化");
             }
             throw mapResponseFailure(
                 failure,
@@ -246,7 +226,9 @@ public final class AuthService {
     public UserProfileResponse profile(String uid) {
         long started = System.nanoTime();
         try {
-            JmUserProfile profile = requireClient().getUserProfile(uid);
+            JmClient client = requireClient();
+            ReadingApiRoutes.prepareForRequest(client);
+            JmUserProfile profile = client.getUserProfile(uid);
             UserProfileResponse result = new UserProfileResponse(
                 text(profile.username()),
                 text(profile.email()),
@@ -298,6 +280,7 @@ public final class AuthService {
 
     private long nextAuthGeneration() {
         synchronized (this) {
+            if (readingRoutes != null) readingRoutes.closeBinding();
             return ++authGeneration;
         }
     }
@@ -344,8 +327,7 @@ public final class AuthService {
         }
     }
 
-    private void scheduleRemoteLogout() {
-        long expectedLoginGeneration = successfulLoginGeneration;
+    private void scheduleRemoteLogout(long logoutGeneration) {
         JmClient client;
         try {
             client = clientSupplier.get();
@@ -359,7 +341,7 @@ public final class AuthService {
         try {
             remoteLogoutExecutor.execute(() -> {
                 synchronized (remoteAuthLock) {
-                    if (successfulLoginGeneration != expectedLoginGeneration) return;
+                    if (successfulLoginGeneration > logoutGeneration) return;
                     try {
                         client.logout();
                     } catch (RuntimeException failure) {
@@ -374,11 +356,53 @@ public final class AuthService {
         }
     }
 
-    private UserInfoResponse remoteLogin(String username, String password) {
+    /**
+     * 登录失败且应用仍保留原账号时，由 JM 核对会话身份并恢复续登授权。
+     */
+    private synchronized void allowRetainedSessionRecovery(long generation) {
+        if (authGeneration == generation && userInfo != null && readingRoutes != null) {
+            readingRoutes.rebindSession();
+        }
+    }
+
+    private UserInfoResponse remoteLogin(String username, String password, long expectedGeneration,
+                                         Runnable publishCredentials) {
         synchronized (remoteAuthLock) {
-            UserInfoResponse result = toUserInfoResponse(
-                requireClient().login(username, password));
-            successfulLoginGeneration++;
+            if (expectedGeneration != authGeneration) throw ApiException.cancelled("认证状态已变化");
+            JmClient client = null;
+            UserInfoResponse result;
+            boolean clientLoggedIn = false;
+            try {
+                client = requireClient();
+                JmUserInfo user = client.login(username, password);
+                clientLoggedIn = true;
+                result = toUserInfoResponse(user);
+                synchronized (this) {
+                    if (expectedGeneration != authGeneration) throw ApiException.cancelled("认证状态已变化");
+                    publishCredentials.run();
+                    readingRoutes = client instanceof JmApiClient api ? ReadingApiRoutes.of(api) : null;
+                    if (readingRoutes != null) readingRoutes.bindSession();
+                    successfulLoginGeneration = expectedGeneration;
+                    userInfo = result;
+                }
+            } catch (RuntimeException failure) {
+                if (clientLoggedIn) {
+                    userInfo = null;
+                } else if (failure instanceof ResponseException response && isAuthenticationFailure(response)) {
+                    // 拒绝只撤销当前尝试的会话，清理完成后才允许下一次远端登录。
+                    if (expectedGeneration != authGeneration) throw failure;
+                    userInfo = null;
+                } else if (expectedGeneration == authGeneration) {
+                    allowRetainedSessionRecovery(expectedGeneration);
+                    throw failure;
+                }
+                try {
+                    if (client != null) client.logout();
+                } catch (RuntimeException logoutFailure) {
+                    failure.addSuppressed(logoutFailure);
+                }
+                throw failure;
+            }
             return result;
         }
     }

@@ -42,7 +42,8 @@ public class DownloadMetadataInstrumentedTest {
         DownloadStore store = DownloadStore.getInstance(context);
         String taskId = "900000090_900000091";
         ExecutorService executor = Executors.newSingleThreadExecutor();
-        DownloadService service = new DownloadService(store, FileStore.getInstance(), () -> null,
+        var recoveryFailure = new IllegalStateException("线路续登失败");
+        DownloadService service = new DownloadService(store, FileStore.getInstance(), () -> { throw recoveryFailure; },
             executor, null, context);
         try {
             store.deleteTask(taskId);
@@ -60,6 +61,11 @@ public class DownloadMetadataInstrumentedTest {
                 assertEquals("", store.getTask(taskId).optString("albumTitle"));
                 assertEquals("[]", store.getTask(taskId).getJSONArray("authors").toString());
             }
+            store.getWritableDatabase().execSQL("UPDATE download_tasks SET album_title='Album',chapter_title='' WHERE task_id=?",
+                new Object[]{taskId});
+            var failure = assertThrows(IllegalStateException.class, () -> service.prepareExportMetadata(taskId));
+            assertSame(recoveryFailure, failure.getCause());
+            assertEquals("", store.getTask(taskId).optString("chapterTitle"));
         } finally {
             executor.shutdownNow();
             store.deleteImages(taskId);

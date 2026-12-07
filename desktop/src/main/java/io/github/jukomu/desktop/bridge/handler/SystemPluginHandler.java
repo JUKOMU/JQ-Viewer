@@ -9,6 +9,7 @@ import io.github.jukomu.desktop.feature.client.JmcomicSessionManager;
 import io.github.jukomu.desktop.feature.diagnostics.DiagnosticsService;
 import io.github.jukomu.desktop.feature.network.ImageHostOptimizer;
 import io.github.jukomu.desktop.feature.network.NetworkService;
+import io.github.jukomu.desktop.feature.network.ReadingApiRoutes;
 import io.github.jukomu.desktop.feature.network.model.NetworkProbeEvent;
 import io.github.jukomu.desktop.feature.notification.LaunchRouteService;
 import io.github.jukomu.desktop.logging.ApplicationLogging;
@@ -109,12 +110,12 @@ public final class SystemPluginHandler {
                 throw ApiException.unavailable("当前 JMComic 客户端不支持线路选择");
             }
             String beforeDomain = apiClient.getUsedDomain();
-            if ("auto".equals(request.mode())) apiClient.useAutoDomain();
+            if ("auto".equals(request.mode())) ReadingApiRoutes.of(apiClient).select(apiClient, null);
             else if ("manual".equals(request.mode())) {
                 if (request.domain() == null || request.domain().isBlank()) {
                     throw ApiException.invalidRequest("domain is required in manual mode");
                 }
-                apiClient.useDomain(request.domain());
+                ReadingApiRoutes.of(apiClient).select(apiClient, request.domain());
             } else throw ApiException.invalidRequest("mode must be auto or manual");
             String domain = apiClient.getUsedDomain();
             if (auth != null && !java.util.Objects.equals(beforeDomain, domain)) {

@@ -906,9 +906,11 @@ public class ExportService {
             + ", totalMs=" + formatMillis(SystemClock.elapsedRealtimeNanos() - exportStartedAt));
     }
 
-    /** 只对可映射到本地路径的成品判断其是否位于待清理的章节目录。 */
+    /**
+     * 只对可映射到本地路径的成品判断其是否位于待清理的章节目录。
+     */
     private void ensureCleanupTargetOutsideSources(ExportJob job, LocalFileRef.Parsed target,
-                                                      String relativePath) throws IOException {
+                                                   String relativePath) throws IOException {
         if (!job.deleteSourceAfterExport || "zip".equals(job.format)) return;
         File output;
         if (target.provider == LocalFileRef.Provider.PATH) {
@@ -952,7 +954,7 @@ public class ExportService {
             JSONObject download = downloadStore.getTask(taskId);
             if (download != null && (!"completed".equals(download.optString("status"))
                 || (recovering && download.optLong("createdAt")
-                    > localFileStore.getExportTask(job.exportId).optLong("createdAt")))) {
+                > localFileStore.getExportTask(job.exportId).optLong("createdAt")))) {
                 complete = false;
                 localFileStore.updateSourceCleanup(job.exportId, chapter.albumId, chapter.chapterId, "failed");
                 continue;
@@ -974,7 +976,8 @@ public class ExportService {
         return complete;
     }
 
-    private record PublishedVolume(String fileRef, String targetName, String displayPath) {}
+    private record PublishedVolume(String fileRef, String targetName, String displayPath) {
+    }
 
     private PublishedVolume publishVolume(ExportJob job, ExportVolume volume,
                                           Map<String, DocumentFile> createdDirectories) throws IOException {
@@ -1053,7 +1056,9 @@ public class ExportService {
         return new PublishedVolume(LocalFileRef.createSafFileRef(document.toString()), actualName, displayPath);
     }
 
-    /** 使用系统外部存储提供方的 primary 文档 ID 定位本地主存储文件。 */
+    /**
+     * 使用系统外部存储提供方的 primary 文档 ID 定位本地主存储文件。
+     */
     private static File primaryDocumentPath(Uri uri, boolean tree) {
         if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) return null;
         String id = tree ? DocumentsContract.getTreeDocumentId(uri) : DocumentsContract.getDocumentId(uri);
@@ -1189,9 +1194,9 @@ public class ExportService {
             flattenImageDescriptors(chapterResults, totalPageCount);
         List<ExportVolume> layouts = persistedVolumes == null
             ? buildVolumes(new File(job.targetName), totalPageCount, job.splitPages,
-                job.targetName, job.displayPath, job.format)
+            job.targetName, job.displayPath, job.format)
             : persistedVolumeLayouts(persistedChapters, persistedVolumes, chapterResults,
-                totalPageCount, job.splitPages, job.format);
+            totalPageCount, job.splitPages, job.format);
         List<ExportVolume> volumes = new ArrayList<>(layouts.size());
         Map<String, Integer> volumeByTarget = new HashMap<>();
         JSONArray conflicts = new JSONArray();
@@ -1223,8 +1228,9 @@ public class ExportService {
             String targetLocation = saf ? existing : destination.getPath();
             if (targetLocation != null) {
                 Integer previous = volumeByTarget.put(targetLocation, volumeIndex);
-                if (previous != null) throw new LocalFileOperationException(formatCode(job.format, "VOLUME_TARGET_CONFLICT"),
-                    "第 " + previous + " 卷与第 " + volumeIndex + " 卷指向同一文件");
+                if (previous != null)
+                    throw new LocalFileOperationException(formatCode(job.format, "VOLUME_TARGET_CONFLICT"),
+                        "第 " + previous + " 卷与第 " + volumeIndex + " 卷指向同一文件");
             }
             String overwriteTarget = null;
             if (existing != null) {
@@ -1455,8 +1461,8 @@ public class ExportService {
     }
 
     private static List<ExportVolume> persistedVolumeLayouts(JSONArray persistedChapters,
-        JSONArray persistedVolumes, List<ChapterPreflight> chapters, int totalPages, int splitPages,
-        String format) throws IOException {
+                                                             JSONArray persistedVolumes, List<ChapterPreflight> chapters, int totalPages, int splitPages,
+                                                             String format) throws IOException {
         if (persistedChapters.length() != chapters.size()) {
             throw retryLayoutChanged(format);
         }

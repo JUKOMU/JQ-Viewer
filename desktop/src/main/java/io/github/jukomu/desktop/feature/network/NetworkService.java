@@ -64,6 +64,12 @@ public final class NetworkService implements AutoCloseable {
             });
             networkMonitor.scheduleWithFixedDelay(
                 this::checkNetwork, 500, 1000, TimeUnit.MILLISECONDS);
+            networkMonitor.scheduleWithFixedDelay(() -> {
+                if (operations.clientReady() != null && operations.clientReady().getAsBoolean()
+                    && operations.domainStates().get().containsValue(-1)) {
+                    reprobeDomains();
+                }
+            }, 10, 10, TimeUnit.MINUTES);
         }
     }
 
@@ -437,9 +443,9 @@ public final class NetworkService implements AutoCloseable {
         public static Operations from(JmApiClient client) {
             Objects.requireNonNull(client, "client");
             return new Operations(
-                client::getDomainStates,
+                () -> ReadingApiRoutes.of(client).states(),
                 client::getDomainLatency,
-                client::reprobeDomains,
+                () -> ReadingApiRoutes.of(client).refresh(),
                 client::recoverNetwork,
                 () -> true,
                 null);

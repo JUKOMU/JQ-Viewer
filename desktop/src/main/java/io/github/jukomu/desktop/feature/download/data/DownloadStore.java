@@ -567,7 +567,7 @@ public final class DownloadStore {
     }
 
     private TaskPage completedPage(String sort, String direction, String queryDirection,
-                                    CursorValue boundary, int limit, String search) {
+                                   CursorValue boundary, int limit, String search) {
         boolean filtered = !search.isEmpty();
         String value = switch (sort) {
             case "title" -> "g.album_title";

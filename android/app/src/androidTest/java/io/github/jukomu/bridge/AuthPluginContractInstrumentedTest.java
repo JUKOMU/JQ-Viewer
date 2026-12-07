@@ -1,13 +1,28 @@
 package io.github.jukomu.bridge;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.getcapacitor.JSObject;
 import io.github.jukomu.bridge.handler.AuthPluginHandler;
 import io.github.jukomu.feature.auth.data.CredentialStore;
+import io.github.jukomu.feature.catalog.ApiService;
 import io.github.jukomu.jmcomic.api.exception.ResponseException;
+import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
+import io.github.jukomu.jmcomic.core.config.JmConfiguration;
+import io.github.jukomu.jmcomic.core.constant.JmConstants;
+import io.github.jukomu.jmcomic.core.net.provider.JmDomainManager;
 import io.github.jukomu.platform.persistence.SettingsStore;
+import io.github.jukomu.runtime.ReadingApiRoutes;
 import okhttp3.Cookie;
+import okhttp3.FormBody;
+import okhttp3.JavaNetCookieJar;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import okhttp3.internal.connection.RealCall;
+import okhttp3.internal.http.BridgeInterceptor;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -17,11 +32,29 @@ import org.junit.Test;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.crypto.Cipher;
+import javax.crypto.spec.SecretKeySpec;
 
 import static org.junit.Assert.*;
 
 public class AuthPluginContractInstrumentedTest {
+    private final JmConfiguration config = new JmConfiguration.Builder().retryTimes(0).build();
 
     private IsolatedDatabaseContext context;
     private JmcomicPlugin plugin;
@@ -68,6 +101,340 @@ public class AuthPluginContractInstrumentedTest {
         settingsStore.close();
         resetSingleton(SettingsStore.class, "instance");
         context.deleteTestDatabases();
+    }
+
+    @Test
+    public void logoutRevokesInFlightSameDomainRecovery() throws Exception {
+        var renewalStarted = new CountDownLatch(1);
+        var releaseRenewal = new CompletableFuture<Void>();
+        var pauseRenewal = new AtomicBoolean();
+        var expireNext = new AtomicBoolean();
+        var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        var jar = new JavaNetCookieJar(cookies);
+        var http = new OkHttpClient.Builder().cookieJar(jar).addInterceptor(chain -> {
+            var request = chain.request();
+            String timestamp = request.header("tokenparam").split(",")[0];
+            if (!request.url().encodedPath().equals("/login")) {
+                String body = expireNext.getAndSet(false) ? "{\"code\":401,\"msg\":\"請先登入會員\"}"
+                    : "{\"code\":200,\"data\":\"" + encryptLoginResponse("alice", timestamp) + "\"}";
+                return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("OK").body(ResponseBody.create(body, null)).build();
+            }
+            String username = ((FormBody) request.body()).value(0);
+            if (pauseRenewal.get()) {
+                renewalStarted.countDown();
+                releaseRenewal.join();
+            }
+            String data = encryptLoginResponse(username, timestamp);
+            return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(ResponseBody.create("{\"code\":200,\"data\":\"" + data + "\"}", null)).build();
+        }).build();
+        var executor = Executors.newSingleThreadExecutor();
+        var timers = Executors.newSingleThreadScheduledExecutor();
+        var domain = "b.test";
+        try (var client = new JmApiClient(config, http, cookies,
+            new JmDomainManager(List.of(domain)))) {
+            manageTestClient(client, http, domain);
+            var auth = new AuthPluginHandler(context, new ApiService(client, executor, timers),
+                client::getCookies, callSession);
+            var alice = call("login", "username", "alice", "password", "first", "rememberMe", false);
+            auth.login(alice);
+            assertTrue(alice.awaitCompletion(5, TimeUnit.SECONDS));
+            assertEquals("alice", alice.resolvedData.getString("username"));
+            pauseRenewal.set(true);
+            expireNext.set(true);
+            var late = CompletableFuture.runAsync(() ->
+                assertThrows(ResponseException.class, client::getTagsFavorite));
+            try {
+                assertTrue(renewalStarted.await(5, TimeUnit.SECONDS));
+                var logout = call("logout");
+                auth.logout(logout);
+                assertTrue(logout.awaitCompletion(5, TimeUnit.SECONDS));
+            } finally {
+                releaseRenewal.complete(null);
+            }
+            late.get(5, TimeUnit.SECONDS);
+            executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertTrue(client.getCookies().isEmpty());
+            assertNull(settingsStore.getString("auth_username"));
+        } finally {
+            releaseRenewal.complete(null);
+            executor.shutdownNow();
+            timers.shutdownNow();
+        }
+    }
+
+    private void manageTestClient(JmApiClient client, OkHttpClient http, String domain) throws Exception {
+        var constructor = ReadingApiRoutes.class.getDeclaredConstructor(OkHttpClient.class, JmConfiguration.class, List.class);
+        constructor.setAccessible(true);
+        var routes = constructor.newInstance(http, config, List.of(domain));
+        var manage = ReadingApiRoutes.class.getDeclaredMethod("manage", JmApiClient.class);
+        manage.setAccessible(true);
+        manage.invoke(routes, client);
+        routes.select(client, domain);
+    }
+
+    @Test
+    public void credentialWriteFailureClearsPublishedIdentityAndNextRequestsCookie() throws Exception {
+        assertPublicationFailureSignsOut(true, false);
+    }
+
+    @Test
+    public void credentialClearFailureClearsPublishedIdentityAndNextRequestsCookie() throws Exception {
+        assertPublicationFailureSignsOut(false, false);
+    }
+
+    @Test
+    public void rejectedSettingsWriteClearsIdentityAndNextRequestsCookie() throws Exception {
+        assertPublicationFailureSignsOut(true, true);
+    }
+
+    private void assertPublicationFailureSignsOut(boolean rememberMe, boolean failSettingsWrite) throws Exception {
+        var requestCookies = new ArrayList<String>();
+        var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        var http = new OkHttpClient.Builder().cookieJar(new JavaNetCookieJar(cookies))
+            // 使用本次调用实际持有的 CookieJar 生成请求头，再由下一层返回本地响应。
+            .addInterceptor(chain -> new BridgeInterceptor(((RealCall) chain.call()).getClient().cookieJar()).intercept(chain))
+            .addInterceptor(chain -> {
+                var request = chain.request();
+                String timestamp = request.header("tokenparam").split(",")[0];
+                String username = "guest";
+                if (request.body() instanceof FormBody form) {
+                    username = form.value(0);
+                } else {
+                    requestCookies.add(request.header("Cookie"));
+                }
+                String data = encryptLoginResponse(username, timestamp);
+                return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("OK").body(ResponseBody.create("{\"code\":200,\"data\":\"" + data + "\"}", null)).build();
+            }).build();
+        var executor = Executors.newSingleThreadExecutor();
+        var timers = Executors.newSingleThreadScheduledExecutor();
+        Field prefs = CredentialStore.class.getDeclaredField("prefs");
+        prefs.setAccessible(true);
+        Object original = prefs.get(credentialStore);
+        try (var client = new JmApiClient(config, http, cookies,
+            new JmDomainManager(List.of("a.test")))) {
+            manageTestClient(client, http, "a.test");
+            var auth = new AuthPluginHandler(context, new ApiService(client, executor, timers), client::getCookies, callSession);
+            credentialStore.save("alice", "saved-password");
+
+            if (failSettingsWrite) {
+                // 第二项写入触发 SQLite 异常，SettingsStore.putString() 将它报告为 false。
+                settingsStore.getWritableDatabase().execSQL("CREATE TRIGGER reject_username BEFORE INSERT ON settings "
+                    + "WHEN NEW.key='auth_username' BEGIN SELECT RAISE(ABORT,'reject username'); END");
+            } else {
+                prefs.set(credentialStore, java.lang.reflect.Proxy.newProxyInstance(SharedPreferences.class.getClassLoader(),
+                    new Class<?>[]{SharedPreferences.class}, (proxy, method, arguments) -> {
+                        if (method.getName().equals("edit")) throw new IllegalStateException("credential write failed");
+                        return method.invoke(original, arguments);
+                    }));
+            }
+            var login = call("login", "username", "alice", "password", "new-password", "rememberMe", rememberMe);
+            auth.login(login);
+            assertTrue(login.awaitCompletion(5, TimeUnit.SECONDS));
+            assertRejected(login, failSettingsWrite ? "无法保存登录状态" : "credential write failed", true);
+            if (failSettingsWrite) assertEquals("saved-password", credentialStore.getPassword());
+            var state = call("checkLoginState");
+            auth.checkLoginState(state);
+            assertFalse(state.resolvedData.getBoolean("loggedIn"));
+            assertNull(settingsStore.getString("auth_cookies_json"));
+            assertNull(settingsStore.getString("auth_username"));
+            assertNull(settingsStore.getString("auth_user_info_json"));
+            client.getTagsFavorite();
+            assertEquals(1, requestCookies.size());
+            assertNull(requestCookies.get(0));
+        } finally {
+            prefs.set(credentialStore, original);
+            executor.shutdownNow();
+            timers.shutdownNow();
+        }
+    }
+
+    @Test
+    public void timedOutAutoLoginRestoresSessionAfterNetworkFailure() throws Exception {
+        assertTimedOutLogin(AfterTimeout.NETWORK_FAILURE);
+    }
+
+    @Test
+    public void logoutDuringTimedOutAutoLoginKeepsSessionClosed() throws Exception {
+        assertTimedOutLogin(AfterTimeout.LOG_OUT);
+    }
+
+    @Test
+    public void lateSuccessfulLoginIsDiscardedAfterTimeout() throws Exception {
+        assertTimedOutLogin(AfterTimeout.LATE_SUCCESS);
+    }
+
+    private enum AfterTimeout { NETWORK_FAILURE, LOG_OUT, LATE_SUCCESS }
+
+    @Test
+    public void timedOutRouteLogoutOnlyStartsOneLoginAfterLateSuccess() throws Exception {
+        assertSingleRouteLoginAfterTimeout(true);
+    }
+
+    @Test
+    public void timedOutRouteLogoutOnlyStartsOneLoginAfterLateFailure() throws Exception {
+        assertSingleRouteLoginAfterTimeout(false);
+    }
+
+    private void assertSingleRouteLoginAfterTimeout(boolean logoutSucceeds) throws Exception {
+        var logoutStarted = new CountDownLatch(1);
+        var releaseLogout = new CompletableFuture<Void>();
+        var loggedIn = new CountDownLatch(1);
+        var accounts = Collections.synchronizedList(new ArrayList<String>());
+        var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        var http = new OkHttpClient.Builder().cookieJar(new JavaNetCookieJar(cookies)).addInterceptor(chain -> {
+            var request = chain.request();
+            if (request.url().encodedPath().equals("/logout")) {
+                logoutStarted.countDown();
+                releaseLogout.join();
+                if (!logoutSucceeds) throw new IOException("logout failed after timeout");
+            } else {
+                assertEquals("/login", request.url().encodedPath());
+                accounts.add(((FormBody) request.body()).value(0));
+            }
+            String timestamp = request.header("tokenparam").split(",")[0];
+            var data = encryptLoginResponse("alice", timestamp);
+            return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(ResponseBody.create("{\"code\":200,\"data\":\"" + data + "\"}", null)).build();
+        }).build();
+        var executor = Executors.newSingleThreadExecutor();
+        var deadline = new AtomicReference<Runnable>();
+        var timers = captureDeadline(deadline);
+        try (var client = new JmApiClient(config, http, cookies, new JmDomainManager(List.of("a.test")))) {
+            manageTestClient(client, http, "a.test");
+            credentialStore.save("alice", "first");
+            var events = Collections.synchronizedList(new ArrayList<String>());
+            var auth = new AuthPluginHandler(context, new ApiService(client, executor, timers), client::getCookies,
+                callSession, event -> {
+                    String phase = event.optString("phase");
+                    events.add(phase);
+                    if (phase.equals("route_auth_succeeded")) loggedIn.countDown();
+                });
+            auth.reauthenticateAfterRouteChange();
+            assertTrue(logoutStarted.await(5, TimeUnit.SECONDS));
+            deadline.get().run();
+            releaseLogout.complete(null);
+            assertTrue(loggedIn.await(5, TimeUnit.SECONDS));
+            executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertEquals(List.of("alice"), accounts);
+            assertEquals(List.of("route_auth_started", "route_auth_succeeded"), events);
+        } finally {
+            releaseLogout.complete(null);
+            executor.shutdownNow();
+            timers.shutdownNow();
+        }
+    }
+
+    private static ScheduledThreadPoolExecutor captureDeadline(AtomicReference<Runnable> deadline) {
+        return new ScheduledThreadPoolExecutor(1) {
+            @Override
+            public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
+                deadline.set(command);
+                return super.schedule(command, delay, unit);
+            }
+        };
+    }
+
+    private void assertTimedOutLogin(AfterTimeout outcome) throws Exception {
+        var loginStarted = new CountDownLatch(1);
+        var releaseLogin = new CompletableFuture<Void>();
+        var expireNext = new AtomicBoolean();
+        var accounts = Collections.synchronizedList(new ArrayList<String>());
+        var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        var http = new OkHttpClient.Builder().cookieJar(new JavaNetCookieJar(cookies)).addInterceptor(chain -> {
+            var request = chain.request();
+            String timestamp = request.header("tokenparam").split(",")[0];
+            String username = "guest";
+            if (request.url().encodedPath().equals("/login")) {
+                username = ((FormBody) request.body()).value(0);
+                accounts.add(username);
+                if (accounts.size() == 2) {
+                    loginStarted.countDown();
+                    releaseLogin.join();
+                    if (outcome != AfterTimeout.LATE_SUCCESS) throw new IOException("login failed after timeout");
+                }
+            } else if (expireNext.getAndSet(false)) {
+                return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body(ResponseBody.create("{\"code\":401,\"msg\":\"請先登入會員\"}", null)).build();
+            }
+            String data = encryptLoginResponse(username, timestamp);
+            return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(ResponseBody.create("{\"code\":200,\"data\":\"" + data + "\"}", null)).build();
+        }).build();
+        var executor = Executors.newSingleThreadExecutor();
+        var deadline = new AtomicReference<Runnable>();
+        var timers = captureDeadline(deadline);
+        try (var client = new JmApiClient(config, http, cookies,
+            new JmDomainManager(List.of("a.test")))) {
+            manageTestClient(client, http, "a.test");
+            var auth = new AuthPluginHandler(context, new ApiService(client, executor, timers), client::getCookies, callSession);
+            var alice = call("login", "username", "alice", "password", "first");
+            auth.login(alice);
+            assertTrue(alice.awaitCompletion(5, TimeUnit.SECONDS));
+            assertEquals("alice", alice.resolvedData.getString("username"));
+            var retryLogin = call("autoLogin");
+            auth.autoLogin(retryLogin);
+            assertTrue(loginStarted.await(5, TimeUnit.SECONDS));
+            deadline.get().run();
+            assertEquals("network", retryLogin.rejectionCode);
+            expireNext.set(true);
+            assertThrows(ResponseException.class, client::getTagsFavorite);
+            assertEquals(List.of("alice", "alice"), accounts);
+
+            if (outcome == AfterTimeout.LOG_OUT) {
+                var logout = call("logout");
+                auth.logout(logout);
+                assertTrue(logout.resolvedData.getBoolean("success"));
+            }
+            releaseLogin.complete(null);
+            executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            expireNext.set(true);
+            if (outcome == AfterTimeout.NETWORK_FAILURE) {
+                assertEquals("alice", settingsStore.getString("auth_username"));
+                client.getTagsFavorite();
+                assertEquals(List.of("alice", "alice", "alice"), accounts);
+            } else {
+                assertNull(settingsStore.getString("auth_username"));
+                assertTrue(client.getCookies().isEmpty());
+                assertThrows(ResponseException.class, client::getTagsFavorite);
+                assertEquals(List.of("alice", "alice"), accounts);
+                var state = call("checkLoginState");
+                auth.checkLoginState(state);
+                boolean aliceRemembered = outcome == AfterTimeout.LATE_SUCCESS;
+                assertEquals(aliceRemembered, state.resolvedData.getBoolean("hasSavedCredentials"));
+                if (aliceRemembered) {
+                    var retry = call("autoLogin");
+                    auth.autoLogin(retry);
+                    assertTrue(retry.awaitCompletion(5, TimeUnit.SECONDS));
+                    assertTrue(retry.resolvedData.getBoolean("success"));
+                    assertEquals("alice", settingsStore.getString("auth_username"));
+                    assertEquals(List.of("alice", "alice", "alice"), accounts);
+                }
+            }
+            assertEquals(1, retryLogin.completionCount);
+        } finally {
+            releaseLogin.complete(null);
+            executor.shutdownNow();
+            timers.shutdownNow();
+        }
+    }
+
+    private static String encryptLoginResponse(String username, String timestamp) {
+        try {
+            byte[] digest = MessageDigest.getInstance("MD5").digest(
+                (timestamp + JmConstants.APP_DATA_SECRET).getBytes(StandardCharsets.UTF_8));
+            var key = new StringBuilder();
+            for (byte value : digest) key.append(String.format("%02x", value));
+            var cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key.toString().getBytes(StandardCharsets.UTF_8), "AES"));
+            String json = "{\"username\":\"" + username + "\",\"s\":\"" + username + "\"}";
+            return android.util.Base64.encodeToString(cipher.doFinal(json.getBytes(StandardCharsets.UTF_8)),
+                android.util.Base64.NO_WRAP);
+        } catch (GeneralSecurityException error) {
+            throw new AssertionError(error);
+        }
     }
 
     @Test
@@ -157,6 +524,35 @@ public class AuthPluginContractInstrumentedTest {
         assertNull(credentialStore.getUsername());
         assertNull(credentialStore.getPassword());
         assertEquals("alice", settingsStore.getString("auth_username"));
+    }
+
+    @Test
+    public void failedCredentialDeletionStillClearsIdentityAndQueuesLogout() throws Exception {
+        saveCurrentAuthState();
+        Field prefs = CredentialStore.class.getDeclaredField("prefs");
+        prefs.setAccessible(true);
+        Object original = prefs.get(credentialStore);
+        apiService.autoComplete = false;
+        try {
+            prefs.set(credentialStore, java.lang.reflect.Proxy.newProxyInstance(SharedPreferences.class.getClassLoader(),
+                new Class<?>[]{SharedPreferences.class}, (proxy, method, arguments) -> {
+                    if (method.getName().equals("edit")) throw new IllegalStateException("credential clear failed");
+                    return method.invoke(original, arguments);
+                }));
+            var logout = call("logout");
+            plugin.logout(logout);
+            assertRejected(logout, "credential clear failed", true);
+            assertEquals("logout", apiService.method);
+            var state = call("checkLoginState");
+            plugin.checkLoginState(state);
+            assertFalse(state.resolvedData.getBoolean("loggedIn"));
+            assertNull(settingsStore.getString("auth_cookies_json"));
+            assertEquals("current", credentialStore.getUsername());
+            apiService.completeSuccess();
+            assertEquals(1, logout.completionCount);
+        } finally {
+            prefs.set(credentialStore, original);
+        }
     }
 
     @Test
@@ -329,6 +725,20 @@ public class AuthPluginContractInstrumentedTest {
 
         assertRejected(autoLogin, PluginCallSession.SESSION_ENDED_MESSAGE, false);
         assertCurrentAuthState();
+    }
+
+    @Test
+    public void logoutPreventsPendingRouteCallbackFromSubmittingLogin() {
+        saveCurrentAuthState();
+        apiService.autoComplete = false;
+        authHandler.reauthenticateAfterRouteChange();
+        var routeLogout = apiService.pendingCallback;
+        plugin.logout(call("logout"));
+        var userLogout = apiService.pendingCallback;
+        routeLogout.onSuccess(new JSONObject());
+        assertSame(userLogout, apiService.pendingCallback);
+        assertEquals("logout", apiService.method);
+        assertAuthStateCleared();
     }
 
     @Test

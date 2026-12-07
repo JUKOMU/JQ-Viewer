@@ -324,19 +324,19 @@ public class JqViewerPlugin extends Plugin {
         try {
             readerSnapshotCovers.read(call.getString("requestId"), call.getString("url"),
                 call.getInt("timeoutMs", 0)).whenComplete((cover, error) -> {
-                    if (error instanceof CancellationException) {
-                        call.reject("读取封面已取消", "cancelled");
-                        return;
-                    }
-                    if (error != null) {
-                        call.reject("读取快照封面失败：" + error.getMessage(), "network");
-                        return;
-                    }
-                    JSObject result = new JSObject();
-                    result.put("data", Base64.encodeToString(cover.bytes(), Base64.NO_WRAP));
-                    result.put("mimeType", cover.mimeType());
-                    call.resolve(result);
-                });
+                if (error instanceof CancellationException) {
+                    call.reject("读取封面已取消", "cancelled");
+                    return;
+                }
+                if (error != null) {
+                    call.reject("读取快照封面失败：" + error.getMessage(), "network");
+                    return;
+                }
+                JSObject result = new JSObject();
+                result.put("data", Base64.encodeToString(cover.bytes(), Base64.NO_WRAP));
+                result.put("mimeType", cover.mimeType());
+                call.resolve(result);
+            });
         } catch (IllegalArgumentException error) {
             call.reject(error.getMessage(), "invalid-request", error);
         }

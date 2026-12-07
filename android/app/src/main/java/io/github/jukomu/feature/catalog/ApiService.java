@@ -3,6 +3,7 @@ package io.github.jukomu.feature.catalog;
 import io.github.jukomu.jmcomic.api.enums.*;
 import io.github.jukomu.jmcomic.api.model.*;
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
+import io.github.jukomu.runtime.ReadingApiRoutes;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -11,11 +12,9 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * API 服务——搜索、详情、评论、收藏等远程 API 调用。
@@ -28,14 +27,25 @@ public class ApiService {
     private static final AtomicLong REQUEST_SEQUENCE = new AtomicLong();
 
     private final JmApiClient client;
+    private final ReadingApiRoutes readingRoutes;
+    private final AtomicLong authSequence = new AtomicLong();
+    private long successfulLogin;
     private final ExecutorService apiExecutor;
     private final ScheduledExecutorService timeoutExecutor;
 
     public ApiService(JmApiClient client, ExecutorService apiExecutor,
                       ScheduledExecutorService timeoutExecutor) {
         this.client = client;
+        this.readingRoutes = ReadingApiRoutes.of(client);
         this.apiExecutor = apiExecutor;
         this.timeoutExecutor = timeoutExecutor;
+    }
+
+    /**
+     * 当前客户端的阅读线路管理器，外部提供的普通客户端可为空。
+     */
+    public ReadingApiRoutes getReadingRoutes() {
+        return readingRoutes;
     }
 
     // ---- 异步执行基础设施 ----
@@ -45,30 +55,82 @@ public class ApiService {
         JSONObject execute() throws Exception;
     }
 
+    /**
+     * 桥接登录的截止时间只结束调用；已启动的 JM 客户端登录仍须报告最终会话状态。
+     */
+    public interface LoginCallback extends ApiCallback {
+        void onTimeout(String message);
+
+        /**
+         * JM 客户端登录成功时 failure 为 null；此通知只用于处理会话。
+         */
+        void onResultAfterTimeout(Exception failure);
+    }
+
+    private enum TaskState {QUEUED, RUNNING, FINISHED, TIMED_OUT}
+
     private void runAsync(String operation, ApiTask task, ApiCallback callback) {
+        runAsync(operation, task, callback, true);
+    }
+
+    private void runAsync(String operation, ApiTask task, ApiCallback callback, boolean prepareRoute) {
+        long attempt = authSequence.get();
+        runTask(operation, () -> {
+            if (attempt != authSequence.get()) throw new IllegalStateException("认证状态已变化");
+            if (prepareRoute && readingRoutes != null) readingRoutes.prepareForRequest();
+            if (attempt != authSequence.get()) throw new IllegalStateException("认证状态已变化");
+            return task.execute();
+        }, callback);
+    }
+
+    private void runTask(String operation, ApiTask task, ApiCallback callback) {
         String requestId = operation + "-" + REQUEST_SEQUENCE.incrementAndGet();
         long startedAt = System.nanoTime();
         LOGGER.info("API request started operation={} requestId={}", operation, requestId);
-        Future<?> future = apiExecutor.submit(() -> {
+        var state = new AtomicReference<>(TaskState.QUEUED);
+        var future = new FutureTask<Void>(() -> {
+            if (!state.compareAndSet(TaskState.QUEUED, TaskState.RUNNING)) return;
+            JSONObject result;
             try {
-                JSONObject result = task.execute();
-                LOGGER.info("API request succeeded operation={} requestId={} elapsedMs={}",
-                    operation, requestId, elapsedMillis(startedAt));
-                callback.onSuccess(result);
+                result = task.execute();
             } catch (Exception e) {
                 LOGGER.warn("API request failed operation={} requestId={} elapsedMs={} errorType={}",
                     operation, requestId, elapsedMillis(startedAt), errorType(e));
-                callback.onError(e.getMessage(), e);
+                if (state.getAndSet(TaskState.FINISHED) != TaskState.TIMED_OUT) {
+                    callback.onError(e.getMessage(), e);
+                } else if (callback instanceof LoginCallback login) {
+                    login.onResultAfterTimeout(e);
+                }
+                return;
             }
-        });
-        timeoutExecutor.schedule(() -> {
-            if (!future.isDone()) {
-                future.cancel(true);
-                LOGGER.warn("API request timed out operation={} requestId={} elapsedMs={} timeoutMinutes={}",
-                    operation, requestId, elapsedMillis(startedAt), API_TIMEOUT_MINUTES);
-                callback.onError("API call timeout (" + API_TIMEOUT_MINUTES + " minutes)", null);
+            LOGGER.info("API request succeeded operation={} requestId={} elapsedMs={}",
+                operation, requestId, elapsedMillis(startedAt));
+            if (state.getAndSet(TaskState.FINISHED) != TaskState.TIMED_OUT) {
+                callback.onSuccess(result);
+            } else if (callback instanceof LoginCallback login) {
+                login.onResultAfterTimeout(null);
+            }
+        }, null);
+        // 先注册截止时间，调度器拒绝任务时 JM 客户端登录尚未开始。
+        var deadline = timeoutExecutor.schedule(() -> {
+            TaskState previous = state.getAndUpdate(value -> value == TaskState.FINISHED ? value : TaskState.TIMED_OUT);
+            if (previous != TaskState.QUEUED && previous != TaskState.RUNNING) return;
+            future.cancel(true);
+            LOGGER.warn("API request timed out operation={} requestId={} elapsedMs={} timeoutMinutes={}",
+                operation, requestId, elapsedMillis(startedAt), API_TIMEOUT_MINUTES);
+            String message = "API call timeout (" + API_TIMEOUT_MINUTES + " minutes)";
+            if (previous == TaskState.RUNNING && callback instanceof LoginCallback login) {
+                login.onTimeout(message);
+            } else {
+                callback.onError(message, null);
             }
         }, API_TIMEOUT_MINUTES, TimeUnit.MINUTES);
+        try {
+            apiExecutor.execute(future);
+        } catch (RejectedExecutionException rejected) {
+            deadline.cancel(false);
+            if (state.compareAndSet(TaskState.QUEUED, TaskState.FINISHED)) throw rejected;
+        }
     }
 
     private static long elapsedMillis(long startedAt) {
@@ -112,9 +174,9 @@ public class ApiService {
     public void getAlbum(String id, ApiCallback callback) {
         try {
             runAsync("getAlbum", () -> {
-                JmAlbum album = client.getAlbum(id);
+                JmAlbum album = ReadingApiRoutes.getAlbum(client, id);
                 return toAlbumObject(album);
-            }, callback);
+            }, callback, false);
         } catch (Exception e) {
             reportImmediateFailure("getAlbum", callback, e);
         }
@@ -122,7 +184,7 @@ public class ApiService {
 
     public void getPhoto(String id, ApiCallback callback) {
         try {
-            runAsync("getPhoto", () -> toPhotoObject(client.getPhoto(id)), callback);
+            runAsync("getPhoto", () -> toPhotoObject(ReadingApiRoutes.getPhoto(client, id)), callback, false);
         } catch (Exception e) {
             reportImmediateFailure("getPhoto", callback, e);
         }
@@ -195,21 +257,47 @@ public class ApiService {
 
     // ---- 用户认证 ----
 
+    /**
+     * 应用放弃已提交的登录时立即撤销本地 JM 会话，后续请求使用空 Cookie 容器。
+     */
+    public void discardLoginSession() {
+        client.setCookies(List.of());
+    }
+
     public void login(String username, String password, ApiCallback callback) {
+        long attempt = authSequence.incrementAndGet();
         try {
-            runAsync("login", () -> {
-                JmUserInfo userInfo = client.login(username, password);
-                return toUserInfoObject(userInfo);
-            }, callback);
+            runTask("login", () -> loginOnCurrentThread(username, password, attempt), callback);
         } catch (Exception e) {
             reportImmediateFailure("login", callback, e);
         }
     }
 
-    public void logout(ApiCallback callback) {
+    private synchronized JSONObject loginOnCurrentThread(String username, String password, long attempt)
+        throws JSONException {
+        if (attempt != authSequence.get()) throw new IllegalStateException("认证状态已变化");
+        if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("登录已取消");
+        JmUserInfo user;
+        boolean accepted;
         try {
-            runAsync("logout", () -> {
-                client.logout();
+            user = client.login(username, password);
+        } finally {
+            // 换线期间退出时，必须在阅读请求解除等待前清除 JM 刚写入的会话。
+            accepted = attempt == authSequence.get();
+            if (!accepted) client.logout();
+        }
+        if (!accepted) throw new IllegalStateException("认证状态已变化");
+        successfulLogin = attempt;
+        return toUserInfoObject(user);
+    }
+
+    public void logout(ApiCallback callback) {
+        long attempt = authSequence.incrementAndGet();
+        try {
+            runTask("logout", () -> {
+                synchronized (this) {
+                    if (successfulLogin < attempt) client.logout();
+                }
                 JSONObject ret = new JSONObject();
                 ret.put("success", true);
                 return ret;

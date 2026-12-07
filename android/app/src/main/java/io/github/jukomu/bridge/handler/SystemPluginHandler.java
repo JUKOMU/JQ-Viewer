@@ -29,6 +29,7 @@ import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.platform.logging.ApplicationLogging;
 import io.github.jukomu.platform.permission.PermissionService;
 import io.github.jukomu.platform.permission.PermissionState;
+import io.github.jukomu.runtime.ReadingApiRoutes;
 import io.github.jukomu.runtime.ServiceExecutors;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -250,7 +251,7 @@ public final class SystemPluginHandler {
                 call.reject("client 尚未初始化");
                 return;
             }
-            Map<String, Integer> states = client.getDomainStates();
+            Map<String, Integer> states = ReadingApiRoutes.of(client).states();
 
             JSObject result = new JSObject();
             int alive = 0;
@@ -802,7 +803,7 @@ public final class SystemPluginHandler {
             publishNetworkEvent(startEvent);
 
             LOGGER.info("开始域名探活，触发来源={}", trigger);
-            client.reprobeDomains();
+            ReadingApiRoutes.of(client).refresh();
 
             publishDomainProbeResult(client);
         } catch (Exception error) {
@@ -818,7 +819,7 @@ public final class SystemPluginHandler {
 
     private void publishDomainProbeResult(JmApiClient client) {
         try {
-            Map<String, Integer> states = client.getDomainStates();
+            Map<String, Integer> states = ReadingApiRoutes.of(client).states();
             JSONObject result = new JSONObject();
             result.put("phase", "result");
             int alive = 0;

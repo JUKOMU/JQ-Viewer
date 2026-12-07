@@ -3,7 +3,6 @@ package io.github.jukomu.runtime;
 import android.content.Context;
 import android.net.*;
 import androidx.annotation.NonNull;
-import io.github.jukomu.jmcomic.core.JmComic;
 import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import io.github.jukomu.jmcomic.core.config.JmConfiguration;
 import io.github.jukomu.platform.persistence.SettingsStore;
@@ -11,14 +10,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -78,7 +72,7 @@ public final class JmcomicSessionManager {
             .getSystemService(Context.CONNECTIVITY_SERVICE);
         settingsStore = SettingsStore.getInstance(context);
         session = new ClientSession<>(
-            () -> JmComic.newApiClientAsync(new JmConfiguration.Builder()
+            () -> ReadingApiRoutes.createClient(new JmConfiguration.Builder()
                 .downloadThreadPoolSize(downloadConcurrency)
                 .imageTimeout(Duration.ofSeconds(30))
                 .retryTimes(3)
@@ -100,7 +94,11 @@ public final class JmcomicSessionManager {
                 @Override
                 public void onReady(JmApiClient client) {
                     LOGGER.info("JMComic 客户端初始化完成，开始恢复后的线路探测");
-                    scheduleDomainProbe(client, "客户端初始化完成");
+                    executor.execute(() -> {
+                        if (session.getClient() == client) {
+                            publishProbe(client, probeSequence.incrementAndGet(), "客户端初始化完成", false);
+                        }
+                    });
                     scheduleImageHostOptimization();
                 }
 
@@ -121,6 +119,12 @@ public final class JmcomicSessionManager {
             initialSnapshot.state(), initialSnapshot.reason(), initialSnapshot.timestamp());
         registerNetworkCallback();
         scheduleNetworkEvaluation();
+        executor.scheduleWithFixedDelay(() -> {
+            JmApiClient client = session.getClient();
+            if (client != null && ReadingApiRoutes.of(client).states().containsValue(-1)) {
+                scheduleDomainProbe(client, "后台复探");
+            }
+        }, 10, 10, TimeUnit.MINUTES);
     }
 
     static JmApiClient applySavedRoute(JmApiClient client, SettingsStore settingsStore) {
@@ -128,7 +132,7 @@ public final class JmcomicSessionManager {
             if (!"manual".equals(settingsStore.getString("api_route_mode"))) return client;
             String domain = settingsStore.getString("api_route_domain");
             if (isSavedDomainCurrent(domain, client.getDomainStates())) {
-                client.useDomain(domain);
+                ReadingApiRoutes.of(client).select(client, domain);
                 LOGGER.info("应用保存的手动线路 routeHash={}", stableHash(domain));
                 return client;
             }
@@ -170,14 +174,14 @@ public final class JmcomicSessionManager {
             || ImageHostOptimizer.contains(settingsStore.getString("image_route_host"))) return;
         if (!imageHostOptimizationStarted.compareAndSet(false, true)) return;
         ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(), progress -> publishImageRouteEvent(
-            !progress.running() && progress.error() != null
-                ? "image_route_error"
-                : progress.currentHost() == null && progress.hosts().isEmpty()
-                  ? "image_route_probing"
-                  : "image_route_progress",
-            progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
-                ? "开始图片线路测速" : "",
-            progress, null))
+                !progress.running() && progress.error() != null
+                    ? "image_route_error"
+                    : progress.currentHost() == null && progress.hosts().isEmpty()
+                      ? "image_route_probing"
+                      : "image_route_progress",
+                progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                    ? "开始图片线路测速" : "",
+                progress, null))
             .thenAccept(result -> {
                 if (result.selectedHost() != null
                     && "auto".equals(settingsStore.getString("image_route_mode"))) {
@@ -416,22 +420,24 @@ public final class JmcomicSessionManager {
         LOGGER.info("域名探活已调度 probeId={} trigger={}", probeId, trigger);
         executor.execute(() -> {
             if (session.getClient() == client) {
-                probeDomains(client, probeId, trigger);
+                publishProbe(client, probeId, trigger, true);
             } else {
                 LOGGER.info("域名探活已跳过 probeId={} reason=client_replaced", probeId);
             }
         });
     }
 
-    private void probeDomains(JmApiClient client, long probeId, String trigger) {
+    private void publishProbe(JmApiClient client, long probeId, String trigger, boolean refresh) {
         long startedAt = System.nanoTime();
         LOGGER.info("开始域名探活 probeId={} trigger={}", probeId, trigger);
         publishNetworkEvent(new NetworkEvent(
             "probing", "正在探测域名连通性...",
             System.currentTimeMillis(), null, false));
         try {
-            client.reprobeDomains();
-            Map<String, Integer> states = new LinkedHashMap<>(client.getDomainStates());
+            ReadingApiRoutes routes = ReadingApiRoutes.of(client);
+            if (refresh) routes.refresh();
+            Map<String, Integer> states = routes.states();
+            if (session.getClient() != client) return;
             boolean allDeadFallback = !states.isEmpty()
                 && states.values().stream().allMatch(value -> value != null && value == -1);
             int alive = (int) states.values().stream()

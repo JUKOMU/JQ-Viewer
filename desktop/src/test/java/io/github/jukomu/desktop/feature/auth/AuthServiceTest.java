@@ -9,7 +9,9 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
+import java.util.List;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -84,6 +86,26 @@ class AuthServiceTest {
     }
 
     @Test
+    void failedCredentialClearRevokesJmClientSessionBeforeReturning() {
+        var credentials = new MemoryCredentialStore(true);
+        var clientLoggedIn = new AtomicBoolean();
+        var logoutFailure = new NetworkException("remote logout failed");
+        var jm = client(null, logoutFailure, () -> clientLoggedIn.set(false), () -> clientLoggedIn.set(true));
+        var service = new AuthService(jm, credentials);
+        credentials.save("alice", "saved-password");
+        credentials.failClear = true;
+
+        var failure = assertThrows(ApiException.class, () -> service.login("alice", "new-password", false));
+
+        assertEquals("unavailable", failure.code());
+        assertEquals("未勾选自动登录时无法清除旧凭据", failure.getMessage());
+        assertEquals(List.of(logoutFailure), List.of(failure.getSuppressed()));
+        assertFalse(clientLoggedIn.get());
+        assertFalse(service.state().loggedIn());
+        assertEquals("alice", credentials.loadDirectly().username());
+    }
+
+    @Test
     void clearsOnlyConfirmedInvalidCredentials() {
         MemoryCredentialStore credentials = new MemoryCredentialStore(true);
         credentials.save("alice", "secret");
@@ -113,6 +135,57 @@ class AuthServiceTest {
         assertEquals("internal", business.code());
         assertEquals(400, business.status());
         assertEquals("alice", credentials.loadDirectly().username());
+    }
+
+    @Test
+    void rejectedAutoLoginFinishesCleanupBeforeTheNextLogin() throws Exception {
+        var credentials = new MemoryCredentialStore(true);
+        credentials.save("alice", "secret");
+        var rejectOnce = new AtomicBoolean(true);
+        var sessionActive = new AtomicBoolean();
+        var cleanupStarted = new CountDownLatch(1);
+        var releaseCleanup = new CountDownLatch(1);
+        var cleanupThread = new AtomicReference<Thread>();
+        var retryThread = new AtomicReference<Thread>();
+        var client = client(null, null, () -> {
+            cleanupThread.set(Thread.currentThread());
+            cleanupStarted.countDown();
+            try {
+                assertTrue(releaseCleanup.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException interrupted) {
+                throw new AssertionError(interrupted);
+            }
+            sessionActive.set(false);
+        }, () -> {
+            if (rejectOnce.getAndSet(false)) throw new ResponseException("unauthorized", 401);
+            sessionActive.set(true);
+        });
+        var service = new AuthService(client, credentials);
+        var rejected = CompletableFuture.supplyAsync(() -> assertThrows(ApiException.class, service::autoLogin));
+        assertTrue(cleanupStarted.await(5, TimeUnit.SECONDS));
+        var retry = CompletableFuture.supplyAsync(() -> {
+            retryThread.set(Thread.currentThread());
+            return service.login("alice", "new-password");
+        });
+        try {
+            // 等到重试被清理线程阻塞或已经完成，再放行旧响应的注销。
+            var threads = java.lang.management.ManagementFactory.getThreadMXBean();
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!retry.isDone()) {
+                var thread = retryThread.get();
+                var info = thread == null ? null : threads.getThreadInfo(thread.threadId());
+                if (info != null && info.getLockOwnerId() == cleanupThread.get().threadId()) break;
+                assertTrue(System.nanoTime() < until, "重试未进入远端认证");
+                Thread.sleep(1);
+            }
+            assertFalse(retry.isDone(), "旧登录清理期间提交了新会话");
+        } finally {
+            releaseCleanup.countDown();
+        }
+        assertEquals("alice", retry.get(5, TimeUnit.SECONDS).username());
+        rejected.get(5, TimeUnit.SECONDS);
+        assertTrue(service.state().loggedIn());
+        assertTrue(sessionActive.get());
     }
 
     @Test
@@ -203,31 +276,114 @@ class AuthServiceTest {
         service.login("alice", "old-secret", true);
         service.logout();
 
-        service.login("alice", "new-secret", true);
+        service.login("bob", "new-secret", false);
         remoteTasks.remove().run();
 
         assertFalse(remoteLogoutCalled.get());
         assertTrue(service.state().loggedIn());
-        assertEquals("new-secret", credentials.loadDirectly().password());
+        assertEquals("bob", service.state().username());
+        assertNull(credentials.loadDirectly());
+    }
+
+    @Test
+    void logoutDuringRouteLoginClearsLateSessionBeforeRemoteLogoutRuns() throws Exception {
+        MemoryCredentialStore credentials = new MemoryCredentialStore(true);
+        credentials.save("alice", "secret");
+        Queue<Runnable> remoteTasks = new ArrayDeque<>();
+        var loginEntered = new CountDownLatch(1);
+        var releaseLogin = new CountDownLatch(1);
+        var session = new AtomicReference<String>();
+        JmClient jm = client(null, null, () -> session.set(null), () -> {
+            loginEntered.countDown();
+            try {
+                assertTrue(releaseLogin.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(error);
+            }
+            session.set("alice");
+        });
+        AuthService service = new AuthService(() -> jm, credentials, remoteTasks::add);
+        var recovery = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+            assertThrows(ApiException.class, service::reauthenticateAfterRouteChange));
+        try {
+            assertTrue(loginEntered.await(5, TimeUnit.SECONDS));
+            service.logout();
+            assertFalse(service.state().loggedIn());
+        } finally {
+            releaseLogin.countDown();
+        }
+        assertEquals("cancelled", recovery.get(5, TimeUnit.SECONDS).code());
+        assertNull(session.get());
+        remoteTasks.remove().run();
+        assertNull(session.get());
+        assertFalse(service.state().loggedIn());
+        assertNull(credentials.loadDirectly());
+    }
+
+    @Test
+    void logoutAfterJmClientLoginBeforePublicationRevokesCookie() throws Exception {
+        var credentials = new MemoryCredentialStore(true);
+        var session = new AtomicReference<String>();
+        var restoring = new AtomicBoolean();
+        var recoveryThread = new AtomicReference<Thread>();
+        var cookieWritten = new CountDownLatch(1);
+        var releaseResponse = new CountDownLatch(1);
+        var jm = client(null, null, () -> session.set(null), () -> {
+            session.set("alice");
+            if (!restoring.get()) return;
+            recoveryThread.set(Thread.currentThread());
+            cookieWritten.countDown();
+            try {
+                assertTrue(releaseResponse.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(error);
+            }
+        });
+        Queue<Runnable> remoteTasks = new ArrayDeque<>();
+        var service = new AuthService(() -> jm, credentials, remoteTasks::add);
+        service.login("alice", "secret");
+        restoring.set(true);
+        var recovery = CompletableFuture.supplyAsync(() ->
+            assertThrows(ApiException.class, service::autoLogin));
+        try {
+            assertTrue(cookieWritten.await(5, TimeUnit.SECONDS));
+            synchronized (service) {
+                releaseResponse.countDown();
+                // 等待 JM 客户端登录返回、恢复线程开始等待提交锁，再让退出先取得新代次。
+                var threads = java.lang.management.ManagementFactory.getThreadMXBean();
+                long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (threads.getThreadInfo(recoveryThread.get().threadId()).getLockOwnerId()
+                    != Thread.currentThread().threadId()) {
+                    assertTrue(System.nanoTime() < until, "恢复线程未等待认证状态提交");
+                    Thread.sleep(1);
+                }
+                service.logout();
+            }
+            assertEquals("cancelled", recovery.get(5, TimeUnit.SECONDS).code());
+            assertNull(session.get());
+            assertFalse(service.state().loggedIn());
+            assertEquals(1, remoteTasks.size());
+        } finally {
+            releaseResponse.countDown();
+        }
     }
 
     @Test
     void logoutInvalidatesAutoLoginBeforeCredentialsAreLoaded() throws Exception {
         MemoryCredentialStore credentials = new MemoryCredentialStore(true);
         credentials.save("alice", "secret");
-        CountDownLatch loginEntered = new CountDownLatch(1);
-        CountDownLatch releaseLogin = new CountDownLatch(1);
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        AuthService service = new AuthService(
-                client(null, null, () -> { }, () -> {
-                    loginEntered.countDown();
-                    try {
-                        assertTrue(releaseLogin.await(5, TimeUnit.SECONDS));
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                        throw new AssertionError(interrupted);
-                    }
-                }), credentials);
+        CountDownLatch releaseLogin = new CountDownLatch(1);
+        AuthService service = new AuthService(client(null, null, () -> {}, () -> {
+            try {
+                assertTrue(releaseLogin.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+        }), credentials);
         credentials.blockNextLoad();
 
         Thread autoLogin = new Thread(() -> {
@@ -243,7 +399,6 @@ class AuthServiceTest {
         Thread logout = new Thread(service::logout);
         logout.start();
         credentials.releaseLoad.countDown();
-        assertTrue(loginEntered.await(5, TimeUnit.SECONDS));
         long logoutDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (credentials.loadDirectly() != null && System.nanoTime() < logoutDeadline) {
             Thread.sleep(10);
@@ -300,7 +455,7 @@ class AuthServiceTest {
                         case "login" -> {
                             loginAction.run();
                             if (loginFailure != null) throw loginFailure;
-                            yield userInfo();
+                            yield userInfo((String) arguments[0]);
                         }
                         case "logout" -> {
                             logoutAction.run();
@@ -313,15 +468,16 @@ class AuthServiceTest {
         );
     }
 
-    private static JmUserInfo userInfo() {
+    private static JmUserInfo userInfo(String username) {
         return new JmUserInfo(
-                "user-1", "alice", "alice@example.invalid", true, "avatar.jpg", "Alice",
+                "user-1", username, "alice@example.invalid", true, "avatar.jpg", "Alice",
                 "", "", 10, 2, 3, "Level 3", 100, 50, 0.5, 100);
     }
 
     private static final class MemoryCredentialStore implements CredentialStore {
         private final boolean available;
         private final RuntimeException loadFailure;
+        private boolean failClear;
         private LoginCredentials credentials;
         private int loadCalls;
         private CountDownLatch loadEntered;
@@ -377,6 +533,7 @@ class AuthServiceTest {
         @Override
         public void clear() {
             if (!available) throw new IllegalStateException("unavailable");
+            if (failClear) throw new IllegalStateException("secure storage clear failed");
             credentials = null;
         }
 

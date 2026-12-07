@@ -1,6 +1,7 @@
 package io.github.jukomu.desktop.feature.localfile.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 /**
@@ -46,7 +47,8 @@ public record ExportTaskResponse(
     Long completedAt,
     List<OverwriteConflict> conflicts
 ) {
-    public record OverwriteConflict(int volumeIndex, String target, String displayPath) {}
+    public record OverwriteConflict(int volumeIndex, String target, String displayPath) {
+    }
 
     public ExportTaskResponse withAccepted(boolean value) {
         return new ExportTaskResponse(

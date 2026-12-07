@@ -247,7 +247,9 @@ public final class SettingsService {
         return SuccessResponse.ok();
     }
 
-    /** 保存自动播放间隔；符号同时表示正常或反向播放。 */
+    /**
+     * 保存自动播放间隔；符号同时表示正常或反向播放。
+     */
     public synchronized SuccessResponse setReaderAutoPlayInterval(double seconds) {
         if (!Double.isFinite(seconds) || Math.abs(seconds) < 0.1 || Math.abs(seconds) > 30) {
             throw badRequest("seconds必须在-30到30之间且不能为0");

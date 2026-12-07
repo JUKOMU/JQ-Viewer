@@ -340,9 +340,9 @@ public class LocalFileStore extends SQLiteOpenHelper {
             + "chapter_id TEXT NOT NULL,"
             + "chapter_title TEXT NOT NULL DEFAULT '',"
             + "sort_order INTEGER NOT NULL DEFAULT 0,"
-                + "expected_page_count INTEGER NOT NULL DEFAULT 0,"
-                + "source_cleanup_status TEXT NOT NULL DEFAULT 'not_attempted' "
-                + "CHECK(source_cleanup_status IN ('not_attempted','deleted','failed')) ,"
+            + "expected_page_count INTEGER NOT NULL DEFAULT 0,"
+            + "source_cleanup_status TEXT NOT NULL DEFAULT 'not_attempted' "
+            + "CHECK(source_cleanup_status IN ('not_attempted','deleted','failed')) ,"
             + "PRIMARY KEY(export_id, sequence),"
             + "FOREIGN KEY(export_id) REFERENCES " + TABLE_TASKS
             + "(export_id) ON DELETE CASCADE"
@@ -933,12 +933,16 @@ public class LocalFileStore extends SQLiteOpenHelper {
         }
     }
 
-    /** 查找章节最近一次完整且可用的保留导出分卷。 */
+    /**
+     * 查找章节最近一次完整且可用的保留导出分卷。
+     */
     public JSONArray findRetainedExportsForChapter(String albumId, String chapterId) {
         return findRetainedExportsForChapter(albumId, chapterId, -1L);
     }
 
-    /** 排除待移除文件后，仍须满足整章分卷完整性。 */
+    /**
+     * 排除待移除文件后，仍须满足整章分卷完整性。
+     */
     public JSONArray findRetainedExportsForChapter(String albumId, String chapterId, long excludedFileId) {
         String sql = "SELECT t.export_id,t.format,f.id AS file_id,f.file_ref,c.start_page,c.page_count "
             + "FROM " + TABLE_TASKS + " t JOIN " + TABLE_CHAPTERS + " ec ON ec.export_id=t.export_id "
@@ -976,7 +980,9 @@ public class LocalFileStore extends SQLiteOpenHelper {
         }
     }
 
-    /** 从导出快照还原分卷交集，文件库记录删除后仍可诊断缺失来源。 */
+    /**
+     * 从导出快照还原分卷交集，文件库记录删除后仍可诊断缺失来源。
+     */
     public JSONArray retainedExportCandidates(String albumId, String chapterId) {
         // 旧版 SQLite 在 CTE 联表中可能返回带表名前缀的列名，显式别名固定游标读取契约。
         String sql = "WITH chapters AS (SELECT ec.export_id AS export_id,"
@@ -1017,13 +1023,17 @@ public class LocalFileStore extends SQLiteOpenHelper {
         }
     }
 
-    /** 查找章节当前使用的第一个可用保留导出分卷。 */
+    /**
+     * 查找章节当前使用的第一个可用保留导出分卷。
+     */
     public JSONObject findRetainedExportForChapter(String albumId, String chapterId) {
         JSONArray exports = findRetainedExportsForChapter(albumId, chapterId);
         return exports.optJSONObject(0);
     }
 
-    /** 根据最近已完成的保留导出判断原图清理状态，失败和活动任务不覆盖该状态。 */
+    /**
+     * 根据最近已完成的保留导出判断原图清理状态，失败和活动任务不覆盖该状态。
+     */
     public boolean isSourceDeletedAfterExport(String albumId, String chapterId) {
         String sql = "SELECT t.delete_source_after_export,t.retain_download_entry,t.status,"
             + "ec.source_cleanup_status "
@@ -1040,7 +1050,9 @@ public class LocalFileStore extends SQLiteOpenHelper {
         }
     }
 
-    /** 判断导出任务是否仍关联可用的保留下载文件。 */
+    /**
+     * 判断导出任务是否仍关联可用的保留下载文件。
+     */
     public boolean hasRetainedExportForTask(String exportId) {
         String sql = "SELECT 1 FROM " + TABLE_TASKS + " t JOIN " + TABLE_VOLUMES
             + " v ON v.export_id=t.export_id JOIN " + TABLE_FILES
@@ -1052,7 +1064,9 @@ public class LocalFileStore extends SQLiteOpenHelper {
         }
     }
 
-    /** 更新导出章节对应原下载目录的清理结果。 */
+    /**
+     * 更新导出章节对应原下载目录的清理结果。
+     */
     public void updateSourceCleanup(String exportId, String albumId, String chapterId, String status) {
         ContentValues values = new ContentValues();
         values.put("source_cleanup_status", status);
@@ -1061,7 +1075,9 @@ public class LocalFileStore extends SQLiteOpenHelper {
             new String[]{exportId, albumId, chapterId});
     }
 
-    /** 下载重新建立后清除该章节之前的原文件清理状态。 */
+    /**
+     * 下载重新建立后清除该章节之前的原文件清理状态。
+     */
     public void invalidateSourceCleanup(String albumId, String chapterId) {
         ContentValues values = new ContentValues();
         values.put("source_cleanup_status", "not_attempted");
@@ -1069,7 +1085,9 @@ public class LocalFileStore extends SQLiteOpenHelper {
             "album_id=? AND chapter_id=?", new String[]{albumId, chapterId});
     }
 
-    /** 返回指定导出文件关联的保留下载章节。 */
+    /**
+     * 返回指定导出文件关联的保留下载章节。
+     */
     public JSONArray getRetainedChaptersForFile(long fileId) {
         JSONArray chapters = new JSONArray();
         String sql = "SELECT DISTINCT c.album_id,c.chapter_id FROM " + TABLE_FILE_CHAPTERS

@@ -1,12 +1,7 @@
 package io.github.jukomu.feature.reader;
 
 import io.github.jukomu.jmcomic.core.constant.JmConstants;
-import okhttp3.Call;
-import okhttp3.Callback;
-import okhttp3.HttpUrl;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
+import okhttp3.*;
 
 import java.io.IOException;
 import java.net.URI;
@@ -16,7 +11,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
-/** 阅读快照专用的远程封面读取；请求标识用于取消底层网络传输。 */
+/**
+ * 阅读快照专用的远程封面读取；请求标识用于取消底层网络传输。
+ */
 public final class ReaderSnapshotCoverService implements AutoCloseable {
     public record Cover(byte[] bytes, String mimeType) {
     }

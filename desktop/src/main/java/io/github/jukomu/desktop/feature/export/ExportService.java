@@ -244,7 +244,7 @@ public final class ExportService implements AutoCloseable {
             throw ApiException.conflict("相同章节已有导出任务正在排队或运行");
         }
         if (!store.prepareRetry(exportId, plan.volumes().stream().anyMatch(VolumePlan::overwrite),
-                plan.volumes().stream().map(VolumePlan::record).toList())) {
+            plan.volumes().stream().map(VolumePlan::record).toList())) {
             throw ApiException.conflict("当前导出任务不能重试");
         }
         ExportTaskResponse queued = requireTask(exportId);
@@ -262,8 +262,8 @@ public final class ExportService implements AutoCloseable {
         }
         if (task.retainDownloadEntry() && "completed".equals(task.status())
             && store.chapters(exportId).stream().anyMatch(chapter ->
-                downloads.findTask(chapter.albumId(), chapter.chapterId()) != null
-                    && store.isSourceDeletedAfterExport(chapter.albumId(), chapter.chapterId()))) {
+            downloads.findTask(chapter.albumId(), chapter.chapterId()) != null
+                && store.isSourceDeletedAfterExport(chapter.albumId(), chapter.chapterId()))) {
             throw ApiException.conflict("导出任务仍关联下载列表，请先移除对应下载记录");
         }
         for (ExportStore.Volume volume : store.volumes(exportId)) {
@@ -391,14 +391,16 @@ public final class ExportService implements AutoCloseable {
         return complete;
     }
 
-    /** 输出文件不能位于本次原图清理会递归删除的目录中。 */
+    /**
+     * 输出文件不能位于本次原图清理会递归删除的目录中。
+     */
     private void ensureCleanupTargetOutsideSources(NormalizedTask task, Path output)
         throws IOException, ExportException {
         if (!task.deleteSourceAfterExport()) return;
         Path canonicalOutput = output.toFile().getCanonicalFile().toPath();
         for (RequestedChapter chapter : task.chapters()) {
             Path source = downloadFiles.chapterDirectory(
-                downloadFiles.relativeDirectory(chapter.albumId(), chapter.chapterId()))
+                    downloadFiles.relativeDirectory(chapter.albumId(), chapter.chapterId()))
                 .toFile().getCanonicalFile().toPath();
             if (canonicalOutput.startsWith(source)) {
                 throw new ExportException(code(task.format(), "TARGET_INVALID"),
@@ -576,7 +578,7 @@ public final class ExportService implements AutoCloseable {
             int end = start + Math.min(totalPages - start, pagesPerVolume);
             String targetName = persistedVolumes != null ? persistedVolumes.get(index).targetName()
                 : volumeCount == 1 ? task.targetName() : ExportTargetResolver.withVolumeSuffix(
-                    task.targetName(), String.format(Locale.ROOT, "_%03d-%03d", start + 1, end));
+                task.targetName(), String.format(Locale.ROOT, "_%03d-%03d", start + 1, end));
             Path output;
             try {
                 output = ExportTargetResolver.resolvePersisted(task.folderRef(), targetName);

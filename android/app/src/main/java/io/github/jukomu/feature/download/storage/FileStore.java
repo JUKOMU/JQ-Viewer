@@ -294,7 +294,9 @@ public class FileStore {
         return dir.listFiles((d, name) -> !name.equals(META_FILE) && !name.endsWith(".tmp"));
     }
 
-    /** 已完成下载只清理图片清单和备份元数据，保留同目录中的导出文件。 */
+    /**
+     * 已完成下载只清理图片清单和备份元数据，保留同目录中的导出文件。
+     */
     public void deleteDownloadedImages(String albumId, String chapterId, List<JSONObject> images) {
         for (JSONObject image : images) {
             File file = getExpectedImageFile(albumId, chapterId, image.optString("filename"));

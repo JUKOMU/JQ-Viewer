@@ -7,12 +7,12 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import io.github.jukomu.feature.cbz.CbzDocumentService;
+import io.github.jukomu.feature.download.data.DownloadStore;
+import io.github.jukomu.feature.download.storage.FileStore;
 import io.github.jukomu.feature.localfile.LocalFileOperationException;
 import io.github.jukomu.feature.localfile.data.LocalFileRef;
 import io.github.jukomu.feature.localfile.data.LocalFileRefResolver;
 import io.github.jukomu.feature.localfile.data.LocalFileStore;
-import io.github.jukomu.feature.download.data.DownloadStore;
-import io.github.jukomu.feature.download.storage.FileStore;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.slf4j.Logger;
@@ -252,7 +252,9 @@ public final class LocalFileManagementService {
         return store.updateFileMetadata(id, metadata);
     }
 
-    /** 移出文件库不能切断仍依赖该文件的保留下载入口。 */
+    /**
+     * 移出文件库不能切断仍依赖该文件的保留下载入口。
+     */
     public synchronized boolean removeFromLibrary(long id) throws LocalFileOperationException {
         JSONArray chapters = store.getRetainedChaptersForFile(id);
         for (int index = 0; index < chapters.length(); index++) {
@@ -269,7 +271,9 @@ public final class LocalFileManagementService {
         return store.removeFileFromLibrary(id);
     }
 
-    /** 下载记录仍存在不代表图片仍在；文件操作按完整图片清单保护原图。 */
+    /**
+     * 下载记录仍存在不代表图片仍在；文件操作按完整图片清单保护原图。
+     */
     private boolean hasCompleteDownload(String albumId, String chapterId) {
         DownloadStore downloads = DownloadStore.getInstance(context);
         String taskId = albumId + "_" + chapterId;
@@ -278,10 +282,10 @@ public final class LocalFileManagementService {
         List<JSONObject> images = downloads.getImages(taskId);
         return !images.isEmpty() && images.size() == task.optInt("totalPages")
             && images.stream().allMatch(image -> {
-                java.io.File file = FileStore.getInstance()
-                    .getExpectedImageFile(albumId, chapterId, image.optString("filename"));
-                return file != null && file.isFile();
-            });
+            java.io.File file = FileStore.getInstance()
+                .getExpectedImageFile(albumId, chapterId, image.optString("filename"));
+            return file != null && file.isFile();
+        });
     }
 
     public JSONObject deleteFile(long id) throws Exception {

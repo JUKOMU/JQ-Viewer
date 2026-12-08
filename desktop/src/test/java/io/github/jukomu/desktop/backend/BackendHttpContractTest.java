@@ -191,6 +191,46 @@ class BackendHttpContractTest {
     }
 
     @Test
+    void cachesRemoteCoversAccordingToOriginHeadersAcrossRequestIds() throws Exception {
+        byte[] image = webpBytes();
+        var hits = new java.util.concurrent.atomic.AtomicInteger();
+        HttpServer source = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        source.createContext("/image", exchange -> {
+            hits.incrementAndGet();
+            String policy = exchange.getRequestURI().getQuery();
+            exchange.getResponseHeaders().set("Content-Type", "image/webp");
+            exchange.getResponseHeaders().set("Cache-Control", policy);
+            exchange.getResponseHeaders().set("ETag", "\"cover\"");
+            if ("\"cover\"".equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+                exchange.sendResponseHeaders(304, -1);
+                exchange.close();
+            } else {
+                exchange.sendResponseHeaders(200, image.length);
+                try (var output = exchange.getResponseBody()) { output.write(image); }
+            }
+        });
+        source.start();
+        try (Backend backend = backend(new FakeClient(image)); HttpClient http = HttpClient.newHttpClient()) {
+            backend.start();
+            for (String policy : List.of("max-age=3600", "no-store", "no-cache")) {
+                hits.set(0);
+                String url = "http://127.0.0.1:" + source.getAddress().getPort() + "/image?" + policy;
+                for (int i = 0; i < 2; i++) {
+                    URI uri = URI.create("http://127.0.0.1:" + backend.port()
+                        + "/remote-image?requestId=image-" + i + "&timeoutMs=10000&url="
+                        + URLEncoder.encode(url, StandardCharsets.UTF_8));
+                    var response = http.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofByteArray());
+                    assertEquals(200, response.statusCode());
+                    assertArrayEquals(image, response.body());
+                }
+                assertEquals(policy.equals("max-age=3600") ? 1 : 2, hits.get());
+            }
+        } finally {
+            source.stop(0);
+        }
+    }
+
+    @Test
     void rejectsInvalidRemoteCoverHeadersWithoutWaitingForTheBody() throws Exception {
         HttpServer source = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         ExecutorService sourceExecutor = Executors.newFixedThreadPool(2);
@@ -225,6 +265,32 @@ class BackendHttpContractTest {
             releaseBody.countDown();
             source.stop(0);
             sourceExecutor.shutdownNow();
+        }
+    }
+
+    @Test
+    void appliedImageRouteReachesBothOpenEventStreams() throws Exception {
+        try (Backend backend = backend(new FakeClient(webpBytes())); HttpClient http = HttpClient.newHttpClient()) {
+            backend.start();
+            URI base = URI.create("http://127.0.0.1:" + backend.port());
+            var methods = new LinkedHashSet<String>();
+            var routes = body(post(http, base, methods, "getImageRouteCandidates", "{}")).path("hosts");
+            String host = routes.get(1).asText();
+            var request = HttpRequest.newBuilder(base.resolve("/events")).header("Accept", "text/event-stream").build();
+            try (var first = http.send(request, HttpResponse.BodyHandlers.ofInputStream()).body();
+                 var second = http.send(request, HttpResponse.BodyHandlers.ofInputStream()).body()) {
+                assertOk(post(http, base, methods, "setImageRoutePreference",
+                    MAPPER.writeValueAsString(Map.of("mode", "manual", "host", host))));
+                for (var stream : List.of(first, second)) {
+                    NamedEvent event = CompletableFuture.supplyAsync(() -> readEvent(stream)).get(5, TimeUnit.SECONDS);
+                    assertEquals("networkProbe", event.name());
+                    assertEquals("image_route_applied", event.data().path("phase").asText());
+                    assertEquals("manual", event.data().path("imageRouteMode").asText());
+                    assertEquals(host, event.data().path("selectedHost").asText());
+                }
+                var saved = body(post(http, base, methods, "getImageRoutePreference", "{}"));
+                assertEquals(host, saved.path("albumCoverHost").asText());
+            }
         }
     }
 
@@ -265,6 +331,8 @@ class BackendHttpContractTest {
             ObjectNode imageHosts = body(post(
                     http, base, requestedMethods, "getImageRouteCandidates", "{}"));
             assertTrue(imageHosts.path("hosts").size() > 0);
+            ObjectNode preference = body(post(http, base, requestedMethods, "getImageRoutePreference", "{}"));
+            assertEquals(imageHosts.path("hosts").get(0).asText(), preference.path("albumCoverHost").asText());
             ObjectNode imageRouteStatus = body(post(
                     http, base, requestedMethods, "getImageRouteStatus", "{}"));
             assertTrue(imageRouteStatus.has("running"));

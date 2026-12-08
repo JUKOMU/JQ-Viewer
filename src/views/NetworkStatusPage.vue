@@ -302,7 +302,7 @@ import { normalizeRuntimeError } from '@/runtime/errors'
 import { manualOffline } from '@/runtime/onlineCapability'
 import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 import { useApiRoute } from '@/composables/useApiRoute'
-import { SettingsStore } from '@/services/SettingsService'
+import { applyImageRoutePreference, refreshImageRouteSettings, SettingsStore } from '@/services/SettingsService'
 
 const store = useNetworkProbeStore()
 const route = useApiRoute()
@@ -336,8 +336,8 @@ watch(
 const operationError = ref('')
 const visibleError = computed(() => operationError.value || store.errorMessage.value)
 const routeError = ref('')
-const imageRouteMode = ref<'auto' | 'manual'>(SettingsStore.getImageRouteMode())
-const imageRouteHost = ref(SettingsStore.getImageRouteHost())
+const imageRouteMode = computed(SettingsStore.getImageRouteMode)
+const imageRouteHost = computed(SettingsStore.getImageRouteHost)
 const imageHostCandidates = ref<string[]>([])
 const hasValidImageRouteHost = computed(() => imageHostCandidates.value.includes(imageRouteHost.value))
 const imageHostsLoading = ref(true)
@@ -400,11 +400,8 @@ onMounted(() => {
   disposed = false
   initNetworkProbeStore()
   void refreshRoute()
-  void JmcomicService.getAllSettings()
-    .then((all) => {
-      imageRouteMode.value = all.imageRouteMode === 'manual' ? 'manual' : 'auto'
-      imageRouteHost.value = all.imageRouteHost ?? ''
-      SettingsStore.setImageRoute(imageRouteMode.value, imageRouteHost.value)
+  void refreshImageRouteSettings()
+    .then(() => {
       imageRouteSettingsError.value = ''
       imageRouteSettingsReady.value = true
     })
@@ -452,9 +449,15 @@ function applyImageRouteEvent(data: {
   running?: boolean
   currentHost?: string
   selectedHost?: string | null
+  imageRouteMode?: 'auto' | 'manual'
   hosts?: typeof imageHostResults.value
   error?: string
 }) {
+  if (data.phase === 'image_route_applied' && data.imageRouteMode && data.selectedHost) {
+    imageRouteSettingsReady.value = true
+    imageRouteSettingsError.value = ''
+    return
+  }
   if (data.phase === 'image_route_status' && imageMeasureRequestPending.value) return
   if (data.runId === undefined || data.revision === undefined) return
   if (data.runId < imageRunId.value) return
@@ -466,11 +469,6 @@ function applyImageRouteEvent(data: {
   if (data.hosts) imageHostResults.value = data.hosts
   if (data.error) imageRouteError.value = data.error
   else if (!data.running) imageRouteError.value = ''
-  if (data.phase === 'image_route_result' && SettingsStore.getImageRouteMode() === 'auto') {
-    imageRouteMode.value = 'auto'
-    imageRouteHost.value = data.selectedHost ?? ''
-    SettingsStore.setImageRoute(imageRouteMode.value, imageRouteHost.value)
-  }
 }
 
 async function syncImageRouteStatus(clearLocalMeasurementOnError = false) {
@@ -523,28 +521,12 @@ function imageHostLatencyClass(host: string): string {
 async function selectImageRoute(mode: 'auto' | 'manual', host = '') {
   imageRouteError.value = ''
   imageApplyError.value = ''
-  if (mode === 'auto') {
-    if (hasValidImageRouteHost.value) {
-      try {
-        await JmcomicService.applyImageRoute({ mode: 'auto', host: imageRouteHost.value })
-        imageRouteMode.value = 'auto'
-        SettingsStore.setImageRoute('auto', imageRouteHost.value)
-      } catch (error) {
-        imageApplyError.value = normalizeRuntimeError(error, '应用图片线路失败').message
-      }
-    } else {
-      await handleMeasureImageHosts(true)
-    }
+  if (mode === 'auto' && !hasValidImageRouteHost.value) {
+    await handleMeasureImageHosts(true)
     return
   }
   try {
-    await JmcomicService.applyImageRoute({
-      mode,
-      host: mode === 'manual' ? host : imageRouteHost.value,
-    })
-    imageRouteMode.value = mode
-    imageRouteHost.value = mode === 'manual' ? host : imageRouteHost.value
-    SettingsStore.setImageRoute(imageRouteMode.value, imageRouteHost.value)
+    await applyImageRoutePreference(mode, mode === 'manual' ? host : imageRouteHost.value)
   } catch (error) {
     imageApplyError.value = normalizeRuntimeError(error, '应用图片线路失败').message
   }
@@ -583,14 +565,11 @@ async function handleMeasureImageHosts(applySelectedHost = imageRouteMode.value 
     }
     if (!applySelectedHost || !imageRouteSettingsReady.value) return
     try {
-      await JmcomicService.applyImageRoute({ mode: 'auto', host: result.selectedHost })
+      await applyImageRoutePreference('auto', result.selectedHost)
     } catch (error) {
       imageApplyError.value = normalizeRuntimeError(error, '应用图片线路失败').message
       return
     }
-    imageRouteMode.value = 'auto'
-    imageRouteHost.value = result.selectedHost
-    SettingsStore.setImageRoute('auto', result.selectedHost)
   } catch (error) {
     imageMeasuring.value = false
     imageCurrentHost.value = null

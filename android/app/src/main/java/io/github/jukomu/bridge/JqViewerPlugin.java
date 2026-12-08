@@ -77,7 +77,7 @@ public class JqViewerPlugin extends Plugin {
     private FeatureEventAdapter featureEventAdapter;
     private HistoryPluginHandler historyHandler;
     private ReaderPluginHandler readerHandler;
-    private final ReaderSnapshotCoverService readerSnapshotCovers = new ReaderSnapshotCoverService();
+    private ReaderSnapshotCoverService readerSnapshotCovers;
     private SettingsPluginHandler settingsHandler;
     private SystemPluginHandler systemHandler;
     private LocalFilePluginHandler localFileHandler;
@@ -107,6 +107,7 @@ public class JqViewerPlugin extends Plugin {
         this.permissionService = new PermissionService();
 
         Context ctx = getContext();
+        readerSnapshotCovers = new ReaderSnapshotCoverService(new java.io.File(ctx.getCacheDir(), "cover-http"));
         SettingsStore settingsDb = SettingsStore.getInstance(ctx);
 
         // 读取下载公开设置 → 权限检查 → FileStore
@@ -632,6 +633,11 @@ public class JqViewerPlugin extends Plugin {
     @PluginMethod
     public void getAllSettings(PluginCall call) {
         settingsHandler.getAllSettings(call);
+    }
+
+    @PluginMethod
+    public void getImageRoutePreference(PluginCall call) {
+        settingsHandler.getImageRoutePreference(call);
     }
 
     @PluginMethod

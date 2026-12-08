@@ -109,6 +109,7 @@
 </template>
 
 <script setup lang="ts">
+import { createImageRequestId } from '@/runtime/imageRequest'
 import {
   computed,
   inject,
@@ -785,7 +786,7 @@ const preloadSortOrders = (sortOrders: number[]) => {
     if (previousRequest?.priority === priority) continue
 
     const requestId = ++preloadRequestSequence
-    const sessionId = `reader-${context.sessionId}-${requestId}-${crypto.randomUUID()}`
+    const sessionId = `reader-${context.sessionId}-${requestId}-${createImageRequestId()}`
     requestedSortOrders.set(sortOrder, {
       requestId,
       priority,
@@ -1192,7 +1193,7 @@ const recordBrowseHistory = () => {
       updateMetadata({ coverUrl: cover })
     } else if (firstImage) {
       // cached 和 imageReady 才表示首图缩略图可以交给快照读取。
-      const sessionId = `reader-cover-${crypto.randomUUID()}`
+      const sessionId = `reader-cover-${createImageRequestId()}`
       const publishThumbnail = () => {
         if (coverPreloadSessionId !== sessionId || !isCurrentChapterLoad(version, aId, cId)) return
         updateMetadata({ thumbnailUrl: getImageUrl(cId, firstImage.sortOrder, 'thumb') })

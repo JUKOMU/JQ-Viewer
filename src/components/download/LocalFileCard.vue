@@ -12,8 +12,9 @@
     @pointercancel="cancelLongPress"
   >
     <div class="cover-wrap">
-      <img
+      <LoadableImage
         v-if="file.coverUrl"
+        album-cover
         :src="file.coverUrl"
         class="cover"
         referrerpolicy="no-referrer"
@@ -77,6 +78,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadableImage from '@/components/common/LoadableImage.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { IonIcon, IonSpinner } from '@ionic/vue'
 import { documentOutline, ellipsisVertical, imagesOutline } from 'ionicons/icons'

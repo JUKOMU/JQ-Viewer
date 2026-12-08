@@ -2,6 +2,7 @@ import type { JmcomicClient } from '@/services/jmcomic/JmcomicClient'
 import type { FileRef } from '../FileReferences'
 import type { ResourceResolver } from '../ResourceResolver'
 import { withRuntimeError } from '../errors'
+import { checkImageRequest, createImageRequestId, imageAbortReason } from '../imageRequest'
 
 /** Android 虚拟资源域名，与原生侧 ImageRegistry/PdfServer 拦截规则一致。 */
 const VIRTUAL_BASE = 'https://jqviewer.local'
@@ -28,20 +29,20 @@ export function createAndroidResourceResolver(native: JmcomicClient): ResourceRe
       available: true,
       api: {
         async getBlob(url, { signal, timeoutMs }) {
-          signal.throwIfAborted()
-          const requestId = crypto.randomUUID()
+          checkImageRequest(signal)
+          const requestId = createImageRequestId()
           const response = await new Promise<{ data: string; mimeType: string }>((resolve, reject) => {
             const abort = () => {
               void native.cancelReaderSnapshotCover({ requestId }).catch((error) => {
                 console.warn('取消阅读快照封面请求失败', error)
               })
-              reject(signal.reason)
+              reject(imageAbortReason(signal))
             }
             signal.addEventListener('abort', abort, { once: true })
             native.readReaderSnapshotCover({ requestId, url, timeoutMs })
               .then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
           })
-          signal.throwIfAborted()
+          checkImageRequest(signal)
           const bytes = Uint8Array.from(atob(response.data), (char) => char.charCodeAt(0))
           return new Blob([bytes], { type: response.mimeType })
         },

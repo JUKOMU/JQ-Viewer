@@ -4,6 +4,7 @@ import { defineComponent, h, inject, onMounted, ref } from 'vue'
 import { createMemoryHistory, createRouter, useRoute } from 'vue-router'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createReaderMetadataUpdaterKey, type ReaderMetadataPatch } from '@/composables/useReaderSnapshotMetadata'
+import { SettingsStore } from '@/services/SettingsService'
 
 const mocks = vi.hoisted(() => ({ consumeLaunchRoute: vi.fn(), loadCover: vi.fn() }))
 vi.mock('@/services/ReaderSnapshotCover', () => ({ loadReaderSnapshotCover: mocks.loadCover }))
@@ -29,14 +30,11 @@ vi.mock('@/composables/useApiRoute', () => ({ useApiRoute: () => ({}) }))
 vi.mock('@/composables/networkProbeStore', () => ({
   initNetworkProbeStore: vi.fn(), disposeNetworkProbeStore: vi.fn(),
 }))
-vi.mock('@/services/SettingsService', () => ({
-  // 快照初始化完成后暂停无关的客户端启动流程。
-  initSettings: () => new Promise(() => {}),
-}))
 vi.mock('@/services/JmcomicService', () => ({
   JmcomicService: {
     consumeLaunchRoute: mocks.consumeLaunchRoute,
     addLaunchRouteListener: async () => ({ remove: vi.fn() }),
+    addClientStateListener: async () => ({ remove: vi.fn() }),
   },
   showToast: vi.fn(),
 }))
@@ -92,6 +90,7 @@ function snapshot() {
 }
 
 beforeEach(() => {
+  SettingsStore.setImageRoute('auto', '')
   vi.useFakeTimers()
   localStorage.clear()
   mountedFiles = []
@@ -394,8 +393,8 @@ test('进入其他作品后消费旧提示', async () => {
   expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
 })
 
-test('内嵌封面加载失败后尝试原始 URL，两者都失败才收起封面', async () => {
-  const coverUrl = 'https://example.com/cover.jpg'
+test('内嵌封面加载失败后使用当时选中的线路读取旧封面，两者都失败才收起封面', async () => {
+  const coverUrl = 'https://example.com/media/albums/12.jpg?v=2'
   const coverDataUrl = 'data:image/png;base64,YQ=='
   localStorage.setItem(storageKey, JSON.stringify({
     fullPath: chapterPath, fromPath: '/home', currentPage: 3, savedAt: Date.now(),
@@ -403,8 +402,9 @@ test('内嵌封面加载失败后尝试原始 URL，两者都失败才收起封�
   }))
   await openApp('/home')
   expect(wrapper.get('img').attributes('src')).toBe(coverDataUrl)
+  SettingsStore.setImageRoute('manual', 'chosen.test')
   await wrapper.get('img').trigger('error')
-  expect(wrapper.get('img').attributes('src')).toBe(coverUrl)
+  expect(wrapper.get('img').attributes('src')).toBe('https://chosen.test/media/albums/12.jpg?v=2')
   await wrapper.get('img').trigger('error')
   expect(wrapper.find('img').exists()).toBe(false)
   expect(wrapper.get('button[aria-label="继续阅读 章节一"]').exists()).toBe(true)

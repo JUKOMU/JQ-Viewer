@@ -1,5 +1,6 @@
 package io.github.jukomu.desktop.bridge.handler;
 
+import io.github.jukomu.desktop.bridge.EventHub;
 import io.github.jukomu.desktop.bridge.Request;
 import io.github.jukomu.desktop.bridge.RequestExecutor;
 import io.github.jukomu.desktop.bridge.model.SuccessResponse;
@@ -10,6 +11,8 @@ import io.github.jukomu.desktop.feature.settings.SettingsService;
 import io.github.jukomu.desktop.feature.settings.model.*;
 import io.javalin.http.Context;
 
+import java.util.Map;
+
 import static io.github.jukomu.desktop.util.RequestValidation.requiredText;
 
 /**
@@ -19,22 +22,29 @@ public final class SettingsPluginHandler {
     private final RequestExecutor settingsRequests;
     private final RequestExecutor relocationRequests;
     private final SettingsService settings;
+    private final EventHub events;
     private final DownloadLocationService downloadLocation;
 
     public SettingsPluginHandler(
         RequestExecutor settingsRequests,
         RequestExecutor relocationRequests,
         SettingsService settings,
-        DownloadLocationService downloadLocation
+        DownloadLocationService downloadLocation,
+        EventHub events
     ) {
         this.settingsRequests = settingsRequests;
         this.relocationRequests = relocationRequests;
         this.settings = settings;
         this.downloadLocation = downloadLocation;
+        this.events = events;
     }
 
     public void getAllSettings(Context context) {
         settingsRequests.run(context, settings::all);
+    }
+
+    public void getImageRoutePreference(Context context) {
+        settingsRequests.run(context, settings::imageRoutePreference);
     }
 
     public void setApiRoutePreference(Context context) {
@@ -55,6 +65,10 @@ public final class SettingsPluginHandler {
             }
             settings.setImageRoute(request.mode(), request.host());
             ImageHostOptimizer.apply(request.host());
+            events.publish("networkProbe", Map.of(
+                "phase", "image_route_applied", "message", "已应用图片线路",
+                "timestamp", System.currentTimeMillis(),
+                "imageRouteMode", request.mode(), "selectedHost", request.host()));
             return SuccessResponse.ok();
         });
     }

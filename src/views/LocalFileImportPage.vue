@@ -52,13 +52,16 @@
             >
               <!-- 封面区 -->
               <div class="cover-wrap">
-                <img
+                <LoadableImage
                   v-if="file.albumDetail?.image"
+                  alt=""
+                  album-cover
                   :src="file.albumDetail.image"
                   class="cover-img"
                 />
-                <img
+                <LoadableImage
                   v-else-if="file.format === 'cbz' && file.cbzInfo"
+                  alt=""
                   :src="cbzCoverUrl(file)"
                   class="cover-img"
                 />
@@ -294,6 +297,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadableImage from '@/components/common/LoadableImage.vue'
 defineOptions({ name: 'LocalFileImportPage' })
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'

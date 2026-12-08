@@ -204,6 +204,10 @@ export const JmcomicService = {
     return native.getAllSettings()
   },
 
+  getImageRoutePreference() {
+    return native.getImageRoutePreference()
+  },
+
   /** 持久化阅读器预加载页数 */
   setReaderPreloadPages(n: number) {
     return native.setReaderPreloadPages({ n })

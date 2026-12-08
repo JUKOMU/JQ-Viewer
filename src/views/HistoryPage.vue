@@ -117,7 +117,7 @@
                         @click="handleBrowseCardClick(item)"
                       >
                         <div class="card-cover-wrap">
-                          <img :src="item.coverUrl" class="card-cover" alt="" loading="lazy" />
+                          <LoadableImage :src="item.coverUrl" class="card-cover" alt="" album-cover />
                         </div>
                         <div class="card-body">
                           <h3 class="card-title">{{ item.albumTitle }}</h3>
@@ -307,6 +307,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadableImage from '@/components/common/LoadableImage.vue'
 defineOptions({ name: 'HistoryPage' })
 
 import { computed, nextTick, onActivated, onDeactivated, onMounted, reactive, ref } from 'vue'

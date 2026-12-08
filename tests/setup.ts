@@ -1,3 +1,16 @@
+// jsdom 没有布局视口；组件测试按需模拟图片进入和离开视口。
+if (typeof globalThis.IntersectionObserver === 'undefined') {
+  Object.defineProperty(globalThis, 'IntersectionObserver', {
+    configurable: true,
+    writable: true,
+    value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  })
+}
+
 if (typeof globalThis.localStorage === 'undefined') {
   const values = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', {

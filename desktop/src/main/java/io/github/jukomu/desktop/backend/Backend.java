@@ -104,7 +104,7 @@ public final class Backend implements AutoCloseable {
     private final CredentialStore providedCredentialStore;
     private final NetworkService.Operations providedNetworkOperations;
     private final JmcomicSessionManager.Factory providedClientFactory;
-    private final ReaderSnapshotCoverService readerSnapshotCovers = new ReaderSnapshotCoverService();
+    private final ReaderSnapshotCoverService readerSnapshotCovers;
 
     private Javalin app;
     private JmcomicSessionManager clientSession;
@@ -209,6 +209,7 @@ public final class Backend implements AutoCloseable {
         JmcomicSessionManager.Factory providedClientFactory
     ) {
         this.paths = Objects.requireNonNull(paths, "paths");
+        this.readerSnapshotCovers = new ReaderSnapshotCoverService(paths.cacheDirectory().resolve("cover-http").toFile());
         this.database = Objects.requireNonNull(database, "database");
         this.executors = Objects.requireNonNull(executors, "executors");
         this.fileService = Objects.requireNonNull(fileService, "fileService");
@@ -294,7 +295,8 @@ public final class Backend implements AutoCloseable {
                 startedClientSession = JmcomicSessionManager.managed(
                     clientFactory, startedEventHub);
                 JmcomicSessionManager clientSession = startedClientSession;
-                albumCoverUrl = id -> requireApiClient(clientSession).getAlbumCoverUrl(id, "_3x4");
+                albumCoverUrl = id -> requireApiClient(clientSession)
+                    .getAlbumCoverUrl(id, ImageHostOptimizer.coverHost(), "_3x4");
                 networkOperations = new NetworkService.Operations(
                     () -> ReadingApiRoutes.of(requireApiClient(clientSession)).states(),
                     () -> requireApiClient(clientSession).getDomainLatency(),
@@ -403,7 +405,7 @@ public final class Backend implements AutoCloseable {
                 new CachePluginHandler(imageRequests, cacheService),
                 new SettingsPluginHandler(
                     settingsRequests, relocationRequests,
-                    settingsService, downloadLocationService),
+                    settingsService, downloadLocationService, eventHub),
                 new HistoryPluginHandler(historyRequests, new HistoryService(database)),
                 new OfflineFavoritePluginHandler(favoriteRequests, new OfflineFavoriteService(
                     new OfflineFavoriteStore(database))),
@@ -532,15 +534,13 @@ public final class Backend implements AutoCloseable {
     }
 
     /**
-     * 启动时应用仍有效的图片 Host，并将失效偏好归一为自动模式。
+     * 恢复已保存的线路，包括 JM 本次启动尚未公布的动态 Host。
      */
     static void applySavedImageRoute(SettingsService settingsService) {
         String host = settingsService.imageRouteHost();
-        if (ImageHostOptimizer.contains(host)) {
+        if (!host.isBlank()) {
             ImageHostOptimizer.apply(host);
-            return;
         }
-        settingsService.setImageRoute("auto", "");
     }
 
     private static void scheduleImageHostOptimization(
@@ -641,6 +641,7 @@ public final class Backend implements AutoCloseable {
                 CompletableFuture<?> response = readerSnapshotCovers.read(requestId, url, timeoutMs)
                     .handle((entry, failure) -> {
                         if (failure == null) {
+                            // 缓存以源站 URL 为键；携带一次性取消标识的桥接地址无需再缓存。
                             context.header("Cache-Control", "no-store");
                             // 封面作为文档打开时也应隔离远端内容。
                             context.header("Content-Security-Policy", "sandbox");

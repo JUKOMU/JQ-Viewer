@@ -176,7 +176,7 @@
             @click="$emit('navigate-album', related)"
           >
             <div class="related-cover-wrap">
-              <img :src="related.coverUrl" :alt="related.title" class="related-cover" />
+              <LoadableImage :src="related.coverUrl" :alt="related.title" class="related-cover" album-cover />
             </div>
             <p class="related-title">{{ related.title }}</p>
           </div>
@@ -195,6 +195,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadableImage from '@/components/common/LoadableImage.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { IonIcon } from '@ionic/vue'

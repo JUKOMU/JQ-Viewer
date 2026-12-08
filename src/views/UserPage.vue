@@ -16,7 +16,7 @@
       >
         <!-- 头像信息卡 -->
         <div class="profile-card">
-          <img :src="userInfo.avatarUrl" class="avatar" alt="头像" />
+          <LoadableImage :src="userInfo.avatarUrl" class="avatar" alt="头像" />
           <div class="username">{{ userInfo.username }}</div>
           <div class="level">Lv.{{ userInfo.level }} {{ userInfo.levelName }}</div>
           <div v-if="userInfo.message" class="signature">{{ userInfo.message }}</div>
@@ -106,6 +106,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadableImage from '@/components/common/LoadableImage.vue'
 defineOptions({ name: 'UserPage' })
 
 import { computed, onMounted, ref } from 'vue'

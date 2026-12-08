@@ -34,6 +34,7 @@ declare module 'vue' {
     IonHeader: typeof import('@ionic/vue')['IonHeader']
     IonToolbar: typeof import('@ionic/vue')['IonToolbar']
     KeywordSearchBar: typeof import('./src/components/search/KeywordSearchBar.vue')['default']
+    LoadableImage: typeof import('./src/components/common/LoadableImage.vue')['default']
     LocalFileCard: typeof import('./src/components/download/LocalFileCard.vue')['default']
     LocalFileManagementView: typeof import('./src/components/download/LocalFileManagementView.vue')['default']
     MainMenu: typeof import('./src/components/menu/MainMenu.vue')['default']

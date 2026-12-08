@@ -85,6 +85,7 @@ describe('runtime', () => {
       'autoLogin',
       'getUserProfile',
       'getAllSettings',
+      'getImageRoutePreference',
       'setPreloadConcurrency',
       'setDownloadConcurrency',
       'setReaderPreloadPages',

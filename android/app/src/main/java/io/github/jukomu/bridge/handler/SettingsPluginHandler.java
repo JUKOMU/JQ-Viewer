@@ -114,6 +114,16 @@ public final class SettingsPluginHandler {
         }
     }
 
+    /** 封面只需要线路设置，避免为读图统计磁盘缓存。 */
+    public void getImageRoutePreference(PluginCall call) {
+        String host = settingsService.getImageRouteHost();
+        JSObject result = new JSObject();
+        result.put("imageRouteMode", settingsService.getImageRouteMode());
+        result.put("imageRouteHost", host);
+        result.put("albumCoverHost", ImageHostOptimizer.coverHost(host));
+        call.resolve(result);
+    }
+
     /**
      * 校验并立即应用用户手动选择的图片 Host。
      */

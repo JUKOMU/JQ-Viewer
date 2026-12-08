@@ -153,24 +153,22 @@ public final class JmcomicSessionManager {
     }
 
     /**
-     * 启动时应用仍有效的图片 Host，并将失效偏好归一为自动模式。
+     * 恢复已保存的线路，包括 JM 本次启动尚未公布的动态 Host。
      */
     static void applySavedImageRoute(SettingsStore settingsStore) {
         String host = settingsStore.getString("image_route_host");
-        String mode = settingsStore.getString("image_route_mode");
-        if (host != null && ImageHostOptimizer.contains(host)) {
+        if (host != null && !host.isBlank()) {
             ImageHostOptimizer.apply(host);
-            return;
         }
-        if (!"auto".equals(mode)) {
-            settingsStore.putString("image_route_mode", "auto");
-        }
-        settingsStore.putString("image_route_host", "");
+    }
+
+    /** 未保存图片线路模式时，与设置界面一样按自动模式处理。 */
+    static boolean isAutoImageRoute(String mode) {
+        return !"manual".equals(mode);
     }
 
     private void scheduleImageHostOptimization() {
-        String mode = settingsStore.getString("image_route_mode");
-        if (mode != null && !"auto".equals(mode)
+        if (!isAutoImageRoute(settingsStore.getString("image_route_mode"))
             || ImageHostOptimizer.contains(settingsStore.getString("image_route_host"))) return;
         if (!imageHostOptimizationStarted.compareAndSet(false, true)) return;
         ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(), progress -> publishImageRouteEvent(
@@ -184,7 +182,7 @@ public final class JmcomicSessionManager {
                 progress, null))
             .thenAccept(result -> {
                 if (result.selectedHost() != null
-                    && "auto".equals(settingsStore.getString("image_route_mode"))) {
+                    && isAutoImageRoute(settingsStore.getString("image_route_mode"))) {
                     ImageHostOptimizer.apply(result.selectedHost());
                     settingsStore.putString("image_route_host", result.selectedHost());
                     LOGGER.info("图片线路优选完成 host={} candidates={}",

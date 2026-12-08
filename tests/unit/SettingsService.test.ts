@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import type { AllSettings } from '@/services/JmcomicTypes'
+import type { AllSettings, ImageRoutePreference } from '@/services/JmcomicTypes'
 
 const getAllSettings = vi.hoisted(() => vi.fn())
+const getImageRoutePreference = vi.hoisted(() => vi.fn())
 const setPreloadConcurrency = vi.hoisted(() => vi.fn())
 const setDownloadConcurrency = vi.hoisted(() => vi.fn())
 const setReaderAutoPlayInterval = vi.hoisted(() => vi.fn())
@@ -20,6 +21,7 @@ function deferred<T>() {
 vi.mock('@/services/JmcomicService', () => ({
   JmcomicService: {
     getAllSettings,
+    getImageRoutePreference,
     setPreloadConcurrency,
     setDownloadConcurrency,
     setReaderAutoPlayInterval,
@@ -61,6 +63,23 @@ describe('SettingsService', () => {
     expect(SettingsStore.getCacheCapacityMb()).toBe(256)
     SettingsStore.setReaderAutoShowToolbarAtEnd(false)
     expect(SettingsStore.getReaderAutoShowToolbarAtEnd()).toBe(false)
+  })
+
+  test('首次优选前使用内置封面线路，迟到的测速设置快照不能覆盖手动切线', async () => {
+    const initial = { imageRouteMode: 'auto' as const, imageRouteHost: '', albumCoverHost: 'default.test' }
+    getImageRoutePreference.mockResolvedValue(initial)
+    const { refreshImageRouteSettings, SettingsStore } = await import('@/services/SettingsService')
+    await refreshImageRouteSettings()
+    expect(getAllSettings).not.toHaveBeenCalled()
+    expect(SettingsStore.getImageRouteHost()).toBe('')
+    expect(SettingsStore.getAlbumCoverHost()).toBe('default.test')
+    const snapshot = deferred<ImageRoutePreference>()
+    getImageRoutePreference.mockReturnValue(snapshot.promise)
+    const refresh = refreshImageRouteSettings()
+    SettingsStore.setImageRoute('manual', 'chosen.test')
+    snapshot.resolve({ ...initial, albumCoverHost: 'old.test' })
+    await refresh
+    expect(SettingsStore.getAlbumCoverHost()).toBe('chosen.test')
   })
 
   test('设置加载期间写入的自动播放间隔不会被旧值覆盖', async () => {

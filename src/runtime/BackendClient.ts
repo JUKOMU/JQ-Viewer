@@ -25,6 +25,7 @@ export const COMMON_BACKEND_METHODS = [
   'setDownloadConcurrency',
   'setPreloadConcurrency',
   'getAllSettings',
+  'getImageRoutePreference',
   'setReaderPreloadPages',
   'setReaderDisplayMode',
   'setReaderWidthPercent',

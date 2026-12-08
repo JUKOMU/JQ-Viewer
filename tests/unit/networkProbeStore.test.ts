@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   addStateInvalidatedListener: vi.fn(),
   getClientState: vi.fn(),
   getDomainStates: vi.fn(),
+  getImageRoutePreference: vi.fn(),
   removeClientState: vi.fn(),
   removeProbe: vi.fn(),
   removeInvalidation: vi.fn(),
@@ -18,10 +19,12 @@ vi.mock('@/services/JmcomicService', () => ({
     addStateInvalidatedListener: mocks.addStateInvalidatedListener,
     getClientState: mocks.getClientState,
     getDomainStates: mocks.getDomainStates,
+    getImageRoutePreference: mocks.getImageRoutePreference,
   },
 }))
 
 beforeEach(() => {
+  mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'auto', albumCoverHost: 'default.test' })
   mocks.addClientStateListener.mockResolvedValue({ remove: mocks.removeClientState })
   mocks.getClientState.mockResolvedValue({ state: 'ready', timestamp: 1 })
   mocks.removeClientState.mockResolvedValue(undefined)
@@ -37,6 +40,23 @@ afterEach(async () => {
 })
 
 describe('networkProbeStore', () => {
+  test('测速结果只刷新后端已生效的线路', async () => {
+    let notify!: (event: Record<string, unknown>) => void
+    mocks.addNetworkProbeListener.mockImplementation(async listener => {
+      notify = listener
+      return { remove: mocks.removeProbe }
+    })
+    mocks.addStateInvalidatedListener.mockResolvedValue(null)
+    mocks.getDomainStates.mockResolvedValue({ domains: [], allDeadFallback: false })
+    const { initNetworkProbeStore } = await import('@/composables/networkProbeStore')
+    const { SettingsStore } = await import('@/services/SettingsService')
+    initNetworkProbeStore()
+    await vi.waitFor(() => expect(SettingsStore.getAlbumCoverHost()).toBe('default.test'))
+    mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'chosen.test', albumCoverHost: 'chosen.test' })
+    notify({ phase: 'image_route_result', selectedHost: 'fastest.test' })
+    await vi.waitFor(() => expect(SettingsStore.getAlbumCoverHost()).toBe('chosen.test'))
+  })
+
   test('线路认证事件只供 Toast 消费，不进入网络事件日志', async () => {
     let probeListener: ((event: Record<string, unknown>) => void) | undefined
     mocks.addNetworkProbeListener.mockImplementation(async (listener) => {

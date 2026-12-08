@@ -5,6 +5,7 @@ import router from './router'
 import { IonicVue } from '@ionic/vue'
 import { configureRuntime } from './runtime/runtimeContext'
 import { ExportService } from './services/ExportService'
+import { initImageRoute } from './services/SettingsService'
 
 /* Core CSS required for Ionic components to work properly */
 import '@ionic/vue/css/core.css'
@@ -51,6 +52,7 @@ runtimePromise
     document.documentElement.dataset.runtimePlatform = runtime.platform
     await ExportService.initialize(runtime.services.exportPreferences, runtime.platform)
     configureRuntime(runtime)
+    initImageRoute()
     return router.isReady()
   })
   .then(() => {

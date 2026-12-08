@@ -20,13 +20,13 @@
         <div class="chapter-content desktop-page-content">
           <!-- 已下载模式 -->
           <div v-if="showMode === 'downloaded'" class="chapter-grid">
-            <button
+            <div
               v-for="ch in downloadedChapters"
               :key="ch.chapterId"
-              type="button"
               class="chapter-card downloaded"
-              @click="openLocalChapter(ch)"
             >
+              <button type="button" class="chapter-open" :aria-label="`阅读 ${chapterNum(ch)} ${ch.chapterId}`"
+                @click="openLocalChapter(ch)" />
               <span class="chapter-num">{{ chapterNum(ch) }}</span>
               <span class="chapter-title">{{ ch.chapterId }}</span>
               <span v-if="ch.totalPages > 0" class="chapter-pages">{{ ch.totalPages }} 页</span>
@@ -39,8 +39,8 @@
                 <span v-if="ch.sources.cbz" class="source-chip cbz">CBZ</span>
                 <span v-if="ch.sources.pdf" class="source-chip pdf">PDF</span>
               </span>
-              <img v-if="chapterCover(ch)" :src="chapterCover(ch)!" class="chapter-thumb" alt="" />
-            </button>
+              <LoadableImage v-if="chapterCover(ch)" :src="chapterCover(ch)!" class="chapter-thumb" alt="" album-cover />
+            </div>
           </div>
 
           <!-- 全部章节模式：加载中骨架屏 -->
@@ -53,14 +53,14 @@
 
           <!-- 全部章节模式：章节列表 -->
           <div v-else class="chapter-grid">
-            <button
+            <div
               v-for="meta in allChapters"
               :key="meta.id"
-              type="button"
               class="chapter-card"
               :class="{ downloaded: downloadedIds.has(meta.id) }"
-              @click="onOpenChapter(meta)"
             >
+              <button type="button" class="chapter-open" :aria-label="`阅读第${meta.sortOrder}话 ${meta.title}`"
+                @click="onOpenChapter(meta)" />
               <span class="chapter-num">第{{ meta.sortOrder }}话</span>
               <span class="chapter-title">{{ meta.title }}</span>
               <span v-if="downloadedIds.has(meta.id)" class="chapter-pages"
@@ -80,13 +80,14 @@
               <span v-if="downloadedMap.get(meta.id)?.downloadTask">
                 {{ retainedFileStatusLabel(downloadedMap.get(meta.id)!.downloadTask!) }}
               </span>
-              <img
+              <LoadableImage
                 v-if="downloadedIds.has(meta.id) && getDownloadedCover(meta.id)"
+                album-cover
                 :src="getDownloadedCover(meta.id)!"
                 class="chapter-thumb"
                 alt=""
               />
-            </button>
+            </div>
           </div>
 
           <div class="bottom-spacer" />
@@ -97,6 +98,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadableImage from '@/components/common/LoadableImage.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -314,6 +316,7 @@ onMounted(async () => {
 }
 
 .chapter-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -334,6 +337,17 @@ onMounted(async () => {
 .chapter-card.downloaded {
   background: #fff0e7;
   border-color: #fa9c69;
+}
+
+.chapter-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
 }
 
 .chapter-card:active {
@@ -392,12 +406,22 @@ onMounted(async () => {
 }
 
 .chapter-thumb {
+  pointer-events: none;
   width: 100%;
   height: auto;
   max-height: 140px;
   object-fit: cover;
   border-radius: 6px;
   margin-top: 6px;
+}
+
+.chapter-thumb:not([data-state="loaded"]) {
+  aspect-ratio: 3 / 4;
+}
+
+.chapter-thumb :deep(img) {
+  height: auto;
+  max-height: 140px;
 }
 
 /* 骨架卡片 */

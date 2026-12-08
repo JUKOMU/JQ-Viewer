@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { loadReaderSnapshotCover } from '@/services/ReaderSnapshotCover'
+import { SettingsStore } from '@/services/SettingsService'
 import { createAndroidResourceResolver } from '@/runtime/android/androidResourceResolver'
 import { createResourceResolver } from '@/runtime/desktop/resourceResolver'
 import type { ResourceResolver } from '@/runtime/ResourceResolver'
@@ -31,6 +32,7 @@ const bitmap = { width: 900, height: 1200, close: vi.fn() }
 const drawImage = vi.fn()
 
 beforeEach(() => {
+  SettingsStore.setImageRoute('auto', '')
   resources = createResourceResolver((input, init) => String(input).startsWith('/remote-image/cancel')
     ? cancelBackendCover(input, init)
     : fetchCover(input, init))
@@ -69,6 +71,18 @@ test('桌面远程封面通过同源接口读取，失败后按线路顺序重�
   expect(fetchCover.mock.calls.every(([url]) => new URL(url, 'http://localhost').searchParams.get('timeoutMs') === '3000')).toBe(true)
   expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 270, 360)
   expect(bitmap.close).toHaveBeenCalled()
+})
+
+test('阅读快照从所选线路读取历史封面，外部图片失败时仅请求自身地址', async () => {
+  SettingsStore.setImageRoute('manual', 'img-b.test')
+  fetchCover.mockResolvedValueOnce(imageResponse()).mockResolvedValueOnce(unavailable)
+  const signal = new AbortController().signal
+  await loadReaderSnapshotCover(source, false, signal)
+  const avatar = 'https://third.test/media/users/12.jpg'
+  await expect(loadReaderSnapshotCover(avatar, false, signal)).rejects.toThrow('503')
+  expect(fetchCover.mock.calls.map(([url]) => new URL(url, 'http://localhost').searchParams.get('url')))
+    .toEqual([source.replace('img-a', 'img-b'), avatar])
+  expect(candidates).not.toHaveBeenCalled()
 })
 
 test('所有线路失败时结束请求，本地 CBZ 读取失败只试原地址', async () => {
@@ -207,4 +221,29 @@ test('Android 已取消的任务不会启动原生读取，完成后移除取消
   await loadReaderSnapshotCover(source, false, finished.signal)
   finished.abort()
   expect(cancelNativeCover).not.toHaveBeenCalled()
+})
+
+test('旧 WebView 缺少取消检查和 UUID 方法时仍可通过 Android 原生入口读取和取消', async () => {
+  resources = createAndroidResourceResolver(nativeClient)
+  const nativeSignal = new AbortController().signal
+  Object.defineProperty(nativeSignal, 'throwIfAborted', { value: undefined })
+  const original = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+  Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined })
+  try {
+    readNativeCover.mockResolvedValue({ mimeType: 'image/jpeg', data: 'YQ==' })
+    if (!resources.readRemoteImage.available) throw new Error('缺少 Android 图片读取入口')
+    const reader = resources.readRemoteImage.api
+    expect((await reader.getBlob(source, { signal: nativeSignal, timeoutMs: 10000 })).size).toBe(1)
+    const stopped = new AbortController()
+    stopped.abort()
+    Object.defineProperties(stopped.signal, {
+      throwIfAborted: { value: undefined }, reason: { value: undefined },
+    })
+    await expect(reader.getBlob(source, { signal: stopped.signal, timeoutMs: 3000 }))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(readNativeCover).toHaveBeenCalledOnce()
+  } finally {
+    if (original) Object.defineProperty(crypto, 'randomUUID', original)
+    else Reflect.deleteProperty(crypto, 'randomUUID')
+  }
 })

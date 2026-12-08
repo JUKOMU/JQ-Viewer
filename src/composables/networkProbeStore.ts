@@ -4,6 +4,7 @@
  */
 import { computed, ref } from 'vue'
 import { JmcomicService } from '@/services/JmcomicService'
+import { refreshImageRouteSettings, SettingsStore } from '@/services/SettingsService'
 import type { ClientStateSnapshot, NetworkProbeEvent } from '@/services/JmcomicTypes'
 import type { JmcomicListenerHandle } from '@/services/jmcomic/JmcomicClient'
 import { normalizeRuntimeError } from '@/runtime/errors'
@@ -43,6 +44,10 @@ let listenerRetryTimer: ReturnType<typeof setTimeout> | null = null
 let probeHandle: JmcomicListenerHandle | null = null
 let invalidationHandle: JmcomicListenerHandle | null = null
 let clientStateHandle: JmcomicListenerHandle | null = null
+
+function syncImageRoute() {
+  void refreshImageRouteSettings().catch(error => console.warn('刷新图片线路设置失败', error))
+}
 
 export async function refreshDomainStates() {
   if (clientState.value.state !== 'ready') {
@@ -95,6 +100,10 @@ function startNetworkProbeStore(resetRetries: boolean) {
       return
     }
     if (data.phase === 'image_route_progress' || data.phase === 'image_route_status') return
+    if (data.phase === 'image_route_applied' && data.imageRouteMode && data.selectedHost) {
+      SettingsStore.setImageRoute(data.imageRouteMode, data.selectedHost)
+    }
+    if (data.phase === 'image_route_result') syncImageRoute()
     if (data.domains) {
       refreshSequence++
       loading.value = false
@@ -115,6 +124,7 @@ function startNetworkProbeStore(resetRetries: boolean) {
 
   const invalidationRegistration = JmcomicService.addStateInvalidatedListener(() => {
     if (initiated && generation === currentGeneration) {
+      syncImageRoute()
       void refreshClientState(currentGeneration)
     }
   })
@@ -150,6 +160,7 @@ function applyClientStateForGeneration(currentGeneration: number, snapshot: Clie
 }
 
 function applyClientState(snapshot: ClientStateSnapshot) {
+  if (probeHandle && snapshot.state === 'ready' && clientState.value.state !== 'ready') syncImageRoute()
   clientState.value = snapshot
   if (snapshot.state === 'ready') {
     void refreshDomainStates()
@@ -200,6 +211,8 @@ async function finishListenerRegistration(
   clientStateHandle = clientStateResult.value
   probeHandle = probeResult.value
   invalidationHandle = invalidationResult.value
+  // 补上读取启动设置到监听生效之间可能完成的后台优选。
+  syncImageRoute()
   listenerErrorMessage.value = ''
   listenerRetryCount = 0
 }

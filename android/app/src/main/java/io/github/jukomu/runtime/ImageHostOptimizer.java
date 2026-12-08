@@ -59,7 +59,8 @@ public final class ImageHostOptimizer {
         .readTimeout(IMAGE_PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .build());
-    private static final List<String> INITIAL_HOSTS = List.copyOf(JmConstants.DEFAULT_IMAGE_DOMAINS);
+    private static final String DEFAULT_COVER_HOST = JmConstants.DEFAULT_IMAGE_DOMAINS.get(0);
+    private static final LinkedHashSet<String> knownHosts = new LinkedHashSet<>(JmConstants.DEFAULT_IMAGE_DOMAINS);
     private final OkHttpClient httpClient;
     private final Object fullProbeLock = new Object();
     private FutureTask<Result> fullProbe;
@@ -75,10 +76,9 @@ public final class ImageHostOptimizer {
     /**
      * 返回内置图片 Host 与当前 JM 配置合并后的候选列表。
      */
-    public static List<String> candidates() {
-        LinkedHashSet<String> hosts = new LinkedHashSet<>(INITIAL_HOSTS);
-        hosts.addAll(JmConstants.DEFAULT_IMAGE_DOMAINS);
-        return List.copyOf(hosts);
+    public static synchronized List<String> candidates() {
+        knownHosts.addAll(JmConstants.DEFAULT_IMAGE_DOMAINS);
+        return List.copyOf(knownHosts);
     }
 
     /**
@@ -88,11 +88,27 @@ public final class ImageHostOptimizer {
         return host != null && candidates().contains(host);
     }
 
+    /** 已应用的 Host 位于 JM 图片列表首位；尚未优选时使用内置首项。 */
+    public static synchronized String coverHost() {
+        return JmConstants.DEFAULT_IMAGE_DOMAINS.get(0);
+    }
+
+    /** 离线读取旧封面时，在线客户端可能还没有恢复已保存的线路。 */
+    public static String coverHost(String savedHost) {
+        return savedHost == null || savedHost.isBlank() ? DEFAULT_COVER_HOST : savedHost;
+    }
+
     /**
      * 将后续由 JM 解析生成的图片 URL 固定到指定 Host。
      */
-    public static void apply(String host) {
-        JmConstants.DEFAULT_IMAGE_DOMAINS = new CopyOnWriteArrayList<>(List.of(host));
+    public static synchronized void apply(String host) {
+        // JM 在当前列表的锁内追加动态域名。替换首选线路前，先保留本次会话发现的候选。
+        var previous = JmConstants.DEFAULT_IMAGE_DOMAINS;
+        synchronized (previous) {
+            knownHosts.addAll(previous);
+            knownHosts.add(host);
+            JmConstants.DEFAULT_IMAGE_DOMAINS = new CopyOnWriteArrayList<>(List.of(host));
+        }
     }
 
     /**

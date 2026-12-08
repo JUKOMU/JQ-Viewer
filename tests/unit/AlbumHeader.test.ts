@@ -1,6 +1,7 @@
 import { DOMWrapper, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import AlbumHeader from '@/components/album/AlbumHeader.vue'
+import LoadableImage from '@/components/common/LoadableImage.vue'
 
 const mocks = vi.hoisted(() => ({
   useBackButton: vi.fn(),
@@ -69,6 +70,19 @@ async function openPreview() {
 }
 
 describe('AlbumHeader 阅读来源', () => {
+  test('提前打开预览时通过封面组件加载，主图就绪后复用其展示地址', async () => {
+    const { wrapper, overlay } = await openPreview()
+    const [main, preview] = wrapper.findAllComponents(LoadableImage)
+    expect(preview.props('albumCover')).toBe(true)
+    expect(preview.props('src')).toBe(main.props('src'))
+    expect(overlay.get('.cover-preview-img').element).toBe(preview.element)
+    main.vm.$emit('loaded', 'blob:main-cover')
+    await wrapper.vm.$nextTick()
+    expect(overlay.get('img').attributes('src')).toBe('blob:main-cover')
+    expect(wrapper.findAllComponents(LoadableImage)).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   test('展示作品简介并允许通过按钮预览封面', async () => {
     const { wrapper } = await openPreview()
 

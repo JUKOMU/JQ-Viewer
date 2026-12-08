@@ -104,12 +104,15 @@
         @pointercancel="onPreviewPointerCancel"
       >
         <img
-          :src="loadedCover || selectedAlbumCoverUrl(coverUrl) || undefined"
+          v-if="loadedCover"
+          :src="loadedCover"
           class="cover-preview-img"
           :alt="title"
           :style="previewImageStyle"
           draggable="false"
         />
+        <LoadableImage v-else :src="coverUrl" :alt="title" class="cover-preview-img"
+          album-cover :style="previewImageStyle" @dragstart.prevent />
       </div>
     </Teleport>
   </header>
@@ -118,7 +121,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import LoadableImage from '@/components/common/LoadableImage.vue'
-import { selectedAlbumCoverUrl } from '@/services/ImageRoutePreference'
 import { IonIcon, useBackButton } from '@ionic/vue'
 import {
   archiveOutline,
@@ -943,5 +945,13 @@ onBeforeUnmount(() => {
   touch-action: none;
   user-select: none;
   -webkit-user-drag: none;
+}
+
+/* 重试按钮只占中央区域，其余遮罩仍响应轻点关闭和拖动。 */
+.cover-preview-img :deep(.image-retry) {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 20px;
+  border-radius: 8px;
 }
 </style>

@@ -1,18 +1,15 @@
 <template>
-  <div class="resume-card" :class="{ 'has-cover': coverSrc }">
-    <button
-      type="button"
-      class="resume-main"
-      :disabled="disabled"
-      :aria-label="`继续阅读 ${title}`"
-      @click="emit('resume')"
-    >
-      <img
-        v-if="coverSrc"
-        :src="coverSrc"
+  <div class="resume-card" :class="{ 'has-cover': coverDataUrl || coverUrl }">
+    <div class="resume-main" :inert="disabled">
+      <button type="button" class="resume-open" :disabled="disabled"
+        :aria-label="`继续阅读 ${title}`" @click="emit('resume')" />
+      <LoadableImage
+        v-if="coverDataUrl || coverUrl"
+        :src="coverDataUrl || ''"
+        :fallback-src="coverUrl"
+        album-cover
         alt=""
         class="resume-cover"
-        @error="onCoverError"
       />
       <span class="resume-details">
         <span class="resume-title" :title="title">{{ title }}</span>
@@ -25,7 +22,7 @@
         </span>
       </span>
       <span class="resume-desktop-label"><IonIcon :icon="bookOutline" aria-hidden="true" />继续阅读</span>
-    </button>
+    </div>
     <button
       type="button"
       class="resume-close"
@@ -41,11 +38,10 @@
 <script setup lang="ts">
 import { IonIcon } from '@ionic/vue'
 import { bookOutline, closeOutline } from 'ionicons/icons'
-import { computed, ref, watch } from 'vue'
-import { selectedAlbumCoverUrl } from '@/services/ImageRoutePreference'
+import LoadableImage from '@/components/common/LoadableImage.vue'
 
 /** 展示中断阅读的信息，导航和提示消费由首页处理。 */
-const props = defineProps<{
+defineProps<{
   title: string
   currentPage: number
   coverDataUrl?: string
@@ -56,19 +52,6 @@ const emit = defineEmits<{
   resume: []
   dismiss: []
 }>()
-
-const failedSource = ref<'embedded' | 'remote'>()
-watch([() => props.coverDataUrl, () => props.coverUrl], () => { failedSource.value = undefined })
-const coverSrc = computed(() => {
-  if (failedSource.value === 'remote') return undefined
-  if (props.coverDataUrl && !failedSource.value) return props.coverDataUrl
-  return props.coverUrl && selectedAlbumCoverUrl(props.coverUrl)
-})
-
-// 内嵌图失败后尝试原始地址；原始地址也失败时收起封面。
-const onCoverError = () => {
-  failedSource.value = props.coverDataUrl && !failedSource.value ? 'embedded' : 'remote'
-}
 </script>
 
 <style scoped>
@@ -92,7 +75,7 @@ const onCoverError = () => {
   padding-left: 0;
 }
 
-.resume-main,
+.resume-open,
 .resume-close {
   display: flex;
   align-items: center;
@@ -104,6 +87,9 @@ const onCoverError = () => {
 }
 
 .resume-main {
+  position: relative;
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -112,7 +98,16 @@ const onCoverError = () => {
   text-align: left;
 }
 
+.resume-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
 .resume-cover {
+  pointer-events: none;
   height: 100%;
   width: auto;
   aspect-ratio: 3 / 4;
@@ -187,7 +182,7 @@ const onCoverError = () => {
   border-radius: 12px;
 }
 
-.resume-main:focus-visible,
+.resume-open:focus-visible,
 .resume-close:focus-visible {
   outline: 2px solid #b94716;
   outline-offset: 3px;

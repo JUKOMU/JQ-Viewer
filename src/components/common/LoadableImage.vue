@@ -1,6 +1,6 @@
 <template>
   <span ref="container" class="loadable-image" :data-state="state"
-    :aria-busy="visible && state === 'pending' && !!src">
+    :aria-busy="visible && state === 'pending' && !!currentSrc">
     <img v-if="frame" :key="frame.id" :src="frame.url" :alt="alt"
       :class="{ pending: state !== 'loaded' }" :referrerpolicy="referrerpolicy"
       v-on="{ load: frame.loaded, error: frame.failed }" />
@@ -17,7 +17,7 @@ let observer: IntersectionObserver
 </script>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { getRuntime } from '@/runtime/runtimeContext'
 import { checkImageRequest, imageAbortReason } from '@/runtime/imageRequest'
 import { readSharedImage } from '@/services/SharedImageRead'
@@ -26,6 +26,8 @@ import { initialImageRouteRead, SettingsStore } from '@/services/SettingsService
 
 const props = defineProps<{
   src: string
+  /** 主图及其可用线路均失败后才加载的另一张图片。 */
+  fallbackSrc?: string
   alt: string
   albumCover?: boolean
   referrerpolicy?: ReferrerPolicy
@@ -34,6 +36,11 @@ const emit = defineEmits<{ loaded: [url: string] }>()
 const container = ref<HTMLElement>()
 const visible = ref(false)
 const retry = ref(0)
+const primaryFailed = ref(false)
+const currentSrc = computed(() => {
+  if (primaryFailed.value && props.fallbackSrc) return props.fallbackSrc
+  return props.src || props.fallbackSrc
+})
 const state = ref<'pending' | 'loaded' | 'failed'>('pending')
 const frame = shallowRef<{ id: number; url: string; loaded: () => void; failed: () => void }>()
 const tried = new Set<string>()
@@ -48,6 +55,11 @@ function clearFrame() {
   frame.value = undefined
   if (objectUrl) URL.revokeObjectURL(objectUrl)
   objectUrl = undefined
+}
+
+function failSource() {
+  state.value = 'failed'
+  primaryFailed.value = true
 }
 
 /** 用展示元素的加载结果判定成功，能返回 HTTP 200 的损坏图片仍会换线。 */
@@ -68,7 +80,7 @@ async function display(url: string, signal: AbortSignal) {
   }
 }
 
-async function load(signal: AbortSignal) {
+async function load(src: string, signal: AbortSignal) {
   const remote = ['http:', 'https:'].includes(address.protocol) &&
     address.origin !== window.location.origin && address.hostname !== 'jqviewer.local'
   const routed = props.albumCover && isRemoteAlbumCover(address)
@@ -81,7 +93,7 @@ async function load(signal: AbortSignal) {
       firstRoute = host
       tried.clear()
       if (host) address = onImageRoute(address, host)
-      else address = new URL(props.src, window.location.href)
+      else address = new URL(src, window.location.href)
     }
   }
   if (routed && !hosts) {
@@ -97,7 +109,7 @@ async function load(signal: AbortSignal) {
       const next = nextImageHost([], tried) ?? nextImageHost(await hosts!, tried)
       if (signal.aborted) return
       if (!next) {
-        state.value = 'failed'
+        failSource()
         return
       }
       address = onImageRoute(address, next)
@@ -142,7 +154,7 @@ async function load(signal: AbortSignal) {
         forgetImageHost(address.origin)
         continue
       }
-      state.value = 'failed'
+      failSource()
       return
     } finally {
       clearTimeout(timer)
@@ -151,7 +163,9 @@ async function load(signal: AbortSignal) {
   }
 }
 
-watch([() => props.src, visible, retry], ([src, shown, round], previous, onCleanup) => {
+// 新主图和手动重试都从主图开始；滚出再滚回则继续当前来源。
+watch([() => props.src, retry], () => { primaryFailed.value = false }, { flush: 'sync' })
+watch([currentSrc, visible, retry], ([src, shown, round], previous, onCleanup) => {
   if (src !== previous[0] || round !== previous[2]) {
     clearFrame()
     state.value = 'pending'
@@ -162,8 +176,9 @@ watch([() => props.src, visible, retry], ([src, shown, round], previous, onClean
       try {
         address = new URL(src, window.location.href)
       } catch (error) {
-        state.value = 'failed'
         console.warn('图片地址无效', error)
+        failSource()
+        return
       }
     }
   }
@@ -173,8 +188,8 @@ watch([() => props.src, visible, retry], ([src, shown, round], previous, onClean
     controller.abort()
     if (state.value === 'pending') clearFrame()
   })
-  void load(controller.signal)
-}, { immediate: true, flush: 'sync' })
+  void load(src, controller.signal)
+}, { immediate: true })
 
 onMounted(() => {
   observer ??= new IntersectionObserver(entries => {

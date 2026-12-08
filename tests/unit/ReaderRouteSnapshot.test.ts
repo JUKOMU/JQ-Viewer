@@ -2,12 +2,13 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, inject, onMounted, ref } from 'vue'
 import { createMemoryHistory, createRouter, useRoute } from 'vue-router'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { createReaderMetadataUpdaterKey, type ReaderMetadataPatch } from '@/composables/useReaderSnapshotMetadata'
 import { SettingsStore } from '@/services/SettingsService'
 
 const mocks = vi.hoisted(() => ({ consumeLaunchRoute: vi.fn(), loadCover: vi.fn() }))
 vi.mock('@/services/ReaderSnapshotCover', () => ({ loadReaderSnapshotCover: mocks.loadCover }))
+vi.mock('@/runtime/runtimeContext', () => ({ getRuntime: () => ({ resources: {} }) }))
 vi.mock('@ionic/vue', () => ({
   IonApp: defineComponent({ setup: (_, { slots }) => () => h('main', slots.default?.()) }),
   IonPage: defineComponent({ setup: (_, { slots }) => () => h('section', slots.default?.()) }),
@@ -33,6 +34,7 @@ vi.mock('@/composables/networkProbeStore', () => ({
 vi.mock('@/services/JmcomicService', () => ({
   JmcomicService: {
     consumeLaunchRoute: mocks.consumeLaunchRoute,
+    getImageRouteCandidates: async () => ({ hosts: ['chosen.test'] }),
     addLaunchRouteListener: async () => ({ remove: vi.fn() }),
     addClientStateListener: async () => ({ remove: vi.fn() }),
   },
@@ -50,6 +52,15 @@ let wrapper: VueWrapper
 let createUpdater: () => (metadata: ReaderMetadataPatch) => boolean
 let updatePage: (page: number) => void
 let mountedFiles: string[] = []
+
+beforeAll(() => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private notify: (entries: { target: Element; isIntersecting: boolean }[]) => void) {}
+    observe(target: Element) { this.notify([{ target, isIntersecting: true }]) }
+    unobserve() {}
+  })
+})
+afterAll(() => vi.unstubAllGlobals())
 
 const Reader = defineComponent({
   name: 'SnapshotReader',
@@ -255,6 +266,7 @@ test('有效中断留在首页展示快照，等待期间不续期也不撤下�
   expect(wrapper.text()).toContain('章节一')
   expect(wrapper.text()).toContain('第 18 页')
   expect(wrapper.get('img').attributes('src')).toBe('data:image/png;base64,YQ==')
+  await wrapper.get('img').trigger('load')
   expect(snapshot()).toBeNull()
   expect(mocks.loadCover).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(180_000)
@@ -393,24 +405,32 @@ test('进入其他作品后消费旧提示', async () => {
   expect(wrapper.find('button[aria-label="关闭继续阅读"]').exists()).toBe(false)
 })
 
-test('内嵌封面加载失败后使用当时选中的线路读取旧封面，两者都失败才收起封面', async () => {
+test('快照失败后使用当前远程线路，重试从快照开始且保持在首页', async () => {
   const coverUrl = 'https://example.com/media/albums/12.jpg?v=2'
   const coverDataUrl = 'data:image/png;base64,YQ=='
   localStorage.setItem(storageKey, JSON.stringify({
     fullPath: chapterPath, fromPath: '/home', currentPage: 3, savedAt: Date.now(),
     title: '章节一', coverDataUrl, coverUrl,
   }))
-  await openApp('/home')
+  const router = await openApp('/home')
   expect(wrapper.get('img').attributes('src')).toBe(coverDataUrl)
   SettingsStore.setImageRoute('manual', 'chosen.test')
   await wrapper.get('img').trigger('error')
+  await flushPromises()
   expect(wrapper.get('img').attributes('src')).toBe('https://chosen.test/media/albums/12.jpg?v=2')
   await wrapper.get('img').trigger('error')
+  await flushPromises()
   expect(wrapper.find('img').exists()).toBe(false)
+  const retry = wrapper.get('button[aria-label="重新加载图片"]')
+  expect(retry.element.parentElement?.closest('button')).toBeNull()
+  await retry.trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/home')
+  expect(wrapper.get('img').attributes('src')).toBe(coverDataUrl)
   expect(wrapper.get('button[aria-label="继续阅读 章节一"]').exists()).toBe(true)
 })
 
-test('旧快照使用路由标题和封面，图片失败收起封面，未上报页码不显示第零页', async () => {
+test('旧快照使用路由标题和封面，加载失败可重试，未上报页码不显示第零页', async () => {
   localStorage.setItem(storageKey, JSON.stringify({
     fullPath: `${chapterPath}?title=旧章节&coverUrl=https://example.com/cover.jpg`,
     fromPath: '/home', currentPage: 0, savedAt: Date.now(),
@@ -419,6 +439,7 @@ test('旧快照使用路由标题和封面，图片失败收起封面，未上�
   expect(wrapper.get('button[aria-label="继续阅读 旧章节"]').exists()).toBe(true)
   expect(wrapper.text()).not.toContain('第 0 页')
   await wrapper.get('img').trigger('error')
-  expect(wrapper.find('img').exists()).toBe(false)
+  await flushPromises()
+  expect(wrapper.get('button[aria-label="重新加载图片"]').exists()).toBe(true)
   expect(wrapper.get('button[aria-label="继续阅读 旧章节"]').exists()).toBe(true)
 })

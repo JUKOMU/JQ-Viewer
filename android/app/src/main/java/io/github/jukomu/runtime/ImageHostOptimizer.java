@@ -35,6 +35,19 @@ public final class ImageHostOptimizer {
      */
     public record Progress(long runId, long revision, boolean running, List<String> currentHosts,
                            List<HostResult> hosts, String error) {
+        private boolean starting() {
+            return running && currentHosts.isEmpty() && hosts.isEmpty();
+        }
+
+        String eventPhase() {
+            if (error != null) return "image_route_error";
+            return starting() ? "image_route_probing" : "image_route_progress";
+        }
+
+        String eventMessage() {
+            if (error != null) return error;
+            return starting() ? "开始图片线路测速" : "";
+        }
     }
 
     // 每条线路独立从固定章节抽样，测速无需依赖 API 线路。

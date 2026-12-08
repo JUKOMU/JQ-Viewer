@@ -4,6 +4,7 @@ import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import okhttp3.*;
 import org.junit.Test;
 
+import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -29,6 +30,39 @@ public class ImageHostOptimizerTest {
         } finally {
             JmConstants.DEFAULT_IMAGE_DOMAINS = original;
         }
+    }
+
+    @Test
+    public void sharedUnavailableProbePublishesOneErrorAndKeepsTheSnapshot() throws Exception {
+        var client = new OkHttpClient.Builder().addInterceptor(chain ->
+            new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(503).message("Unavailable")
+                .body(ResponseBody.create(new byte[0], MediaType.get("image/webp"))).build()).build();
+        var optimizer = new ImageHostOptimizer(client);
+        var queued = new ArrayDeque<Runnable>();
+        var errors = new ConcurrentLinkedQueue<ImageHostOptimizer.Progress>();
+        java.util.function.Consumer<ImageHostOptimizer.Progress> listener = progress -> {
+            if ("image_route_error".equals(progress.eventPhase())) errors.add(progress);
+        };
+
+        // 两个入口在同一批任务开始前加入，均能取得完整结果。
+        var manual = optimizer.optimizeAsync(queued::add, listener);
+        var startup = optimizer.optimizeAsync(queued::add, listener);
+        queued.forEach(Runnable::run);
+        var result = manual.get();
+        assertSame(result, startup.get());
+        assertNull(result.selectedHost());
+        assertEquals(ImageHostOptimizer.candidates().size(), result.hosts().size());
+        assertTrue(result.hosts().stream().allMatch(host -> !host.available() && host.error().contains("503")));
+        assertEquals(1, errors.size());
+        var terminal = errors.element();
+        assertSame(terminal, optimizer.status());
+        assertFalse(terminal.running());
+        assertEquals(result.runId(), terminal.runId());
+        assertEquals(result.revision(), terminal.revision());
+        assertEquals(result.hosts(), terminal.hosts());
+        assertEquals("本次测速没有可用线路", terminal.eventMessage());
+        assertEquals(terminal.eventMessage(), terminal.error());
     }
 
     @Test

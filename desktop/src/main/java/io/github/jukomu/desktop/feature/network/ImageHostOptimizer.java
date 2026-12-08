@@ -163,7 +163,7 @@ public final class ImageHostOptimizer {
             while (true) {
                 String host;
                 synchronized (currentHosts) {
-                    if (!remaining.hasNext()) return;
+                    if (Thread.currentThread().isInterrupted() || !remaining.hasNext()) return;
                     host = remaining.next();
                     currentHosts.add(host);
                     publishProgress(runId, true, currentHosts, results, null, progressListener);
@@ -176,14 +176,18 @@ public final class ImageHostOptimizer {
                 }
             }
         };
-        ExecutorService workers = Executors.newFixedThreadPool(PARALLEL_HOSTS,
-            runnable -> new Thread(runnable, "jq-viewer-image-host-probe"));
         try {
-            CompletableFuture<?>[] tasks = new CompletableFuture<?>[PARALLEL_HOSTS];
-            for (int i = 0; i < tasks.length; i++) {
-                tasks[i] = CompletableFuture.runAsync(measure, workers);
+            // invokeAll 将协调线程的中断传给工作线程；关闭线程池后再发布终态快照。
+            try (var workers = Executors.newFixedThreadPool(PARALLEL_HOSTS,
+                    runnable -> new Thread(runnable, "jq-viewer-image-host-probe"))) {
+                var tasks = workers.invokeAll(Collections.nCopies(PARALLEL_HOSTS, Executors.callable(measure)));
+                for (var task : tasks) task.get();
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("图片测速被中断", error);
+            } catch (ExecutionException error) {
+                throw new CompletionException(error.getCause());
             }
-            CompletableFuture.allOf(tasks).join();
             // 结果沿用候选顺序，速度相同时优先选择排在前面的线路。
             results.sort(Comparator.comparingInt(result -> hostCandidates.indexOf(result.host())));
             String selectedHost = results.stream().filter(HostResult::available)
@@ -198,8 +202,6 @@ public final class ImageHostOptimizer {
             LOGGER.warn("image_route operation=optimize status=failed runId={}", runId, error);
             publishProgress(runId, false, List.of(), results, error.getMessage(), progressListener);
             throw error;
-        } finally {
-            workers.shutdown();
         }
     }
 

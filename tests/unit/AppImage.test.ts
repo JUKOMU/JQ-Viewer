@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import LoadableImage from '@/components/common/LoadableImage.vue'
+import DownloadTaskCard from '@/components/download/DownloadTaskCard.vue'
 import { forgetImageHost, nextImageHost, rememberImageHost } from '@/services/ImageRoutePreference'
 import { initImageRoute, SettingsStore } from '@/services/SettingsService'
 import { disposeNetworkProbeStore, initNetworkProbeStore } from '@/composables/networkProbeStore'
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   reader: { available: false, api: { getBlob: vi.fn() } },
 }))
 vi.mock('@/services/JmcomicService', () => ({
+  getImageUrl: (chapter: string, page: number) => `/image/${chapter}/${page}`,
   JmcomicService: {
     getImageRouteCandidates: mocks.candidates, getImageRoutePreference: mocks.route,
     addNetworkProbeListener: mocks.listen,
@@ -190,6 +192,31 @@ test('成功记录共享，优先线路失败后移除，随机候选不重复�
   await flushPromises()
   expect(second.get('img').attributes('src')).toBe(cover('d.test'))
   expect(first.get('img').attributes('src')).toBe(cover('c.test'))
+})
+
+test('下载卡片耗尽封面线路才读取章节首图，首图失败后重试从所选线路开始', async () => {
+  const fetchPage = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }))
+  mocks.candidates.mockResolvedValue({ hosts: ['a.test', 'b.test'] })
+  SettingsStore.setImageRoute('manual', 'a.test')
+  const card = mount(DownloadTaskCard, { props: {
+    task: { taskId: '7_8', albumId: '7', chapterId: '8', albumTitle: '作品', chapterTitle: '',
+      coverUrl: cover('old.test'), status: 'completed', firstImageSortOrder: 3,
+      totalPages: 3, downloadedPages: 3, createdAt: 1 },
+    showProgress: false,
+  }, global: { stubs: { IonIcon: true } } })
+  await visibility(card.getComponent(LoadableImage).element, true)
+  for (const host of ['a.test', 'b.test']) {
+    expect(card.get('img').attributes('src')).toBe(cover(host))
+    expect(fetchPage).not.toHaveBeenCalled()
+    await card.get('img').trigger('error')
+    await flushPromises()
+  }
+  expect(fetchPage).toHaveBeenCalledOnce()
+  expect(fetchPage.mock.calls[0][0]).toBe(new URL('/image/8/3', window.location.href).href)
+  await card.get('button[aria-label="重新加载图片"]').trigger('click')
+  await flushPromises()
+  expect(card.get('img').attributes('src')).toBe(cover('a.test'))
+  expect(card.emitted('click')).toBeUndefined()
 })
 
 test('旧封面在进入视口时读取所选线路，上一张的备用线路成功也不改变下一张的首选', async () => {

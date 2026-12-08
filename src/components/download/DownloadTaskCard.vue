@@ -14,13 +14,14 @@
     @click="onCardClick"
   >
     <div class="cover-wrap">
-      <img
-        v-if="coverSrc"
-        :src="coverSrc"
+      <LoadableImage
+        v-if="task.coverUrl || firstPageUrl"
+        :src="task.coverUrl"
+        :fallback-src="firstPageUrl"
+        album-cover
         class="cover"
         referrerpolicy="no-referrer"
         alt=""
-        @error="onCoverError"
       />
       <div v-else class="cover-placeholder">
         <IonIcon :icon="documentOutline" />
@@ -163,7 +164,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { IonIcon } from '@ionic/vue'
 import { documentOutline, ellipsisVertical } from 'ionicons/icons'
 import { getImageUrl, sanitizeError } from '@/services/JmcomicService'
-import { selectedAlbumCoverUrl } from '@/services/ImageRoutePreference'
+import LoadableImage from '@/components/common/LoadableImage.vue'
 import type { CompletedEntry, DownloadTask } from '@/services/JmcomicTypes'
 const longPressActive = ref(false)
 let longPressTimer: ReturnType<typeof setTimeout> | null = null
@@ -276,23 +277,12 @@ const displayLocalFilePageCount = computed(() => {
   return (props.task as CompletedEntry).localFileData?.pageCount ?? 0
 })
 
-const coverError = ref(false)
-const coverSrc = computed(() => {
+// 作品封面的线路耗尽后，使用该任务已下载的章节首图。
+const firstPageUrl = computed(() => {
   const t = props.task
-  if (coverError.value) {
-    const firstSort =
-      'firstImageSortOrder' in t
-        ? (t as DownloadTask).firstImageSortOrder
-        : (t as CompletedEntry).downloadTask?.firstImageSortOrder
-    if (firstSort) return getImageUrl(t.chapterId, firstSort, 'image')
-    return ''
-  }
-  return selectedAlbumCoverUrl(t.coverUrl)
+  const firstSort = ('source' in t ? t.downloadTask : t)?.firstImageSortOrder
+  return firstSort ? getImageUrl(t.chapterId, firstSort, 'image') : undefined
 })
-
-const onCoverError = () => {
-  coverError.value = true
-}
 
 const progressPct = computed(() => {
   if (isLocalFileEntry.value) return 0

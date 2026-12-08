@@ -151,7 +151,9 @@
                 type="button"
                 :aria-pressed="imageRouteMode === 'auto'"
                 :disabled="
-                  !imageRouteSettingsReady || imageMeasuring || !!measuringImageHost ||
+                  !imageRouteSettingsReady ||
+                  imageMeasuring ||
+                  !!measuringImageHost ||
                   (manualOffline && !hasValidImageRouteHost)
                 "
                 @click="selectImageRoute('auto')"
@@ -198,9 +200,7 @@
                   imageApplyError || imageRouteSettingsError || imageMeasureError || imageRouteError
                 }}
               </div>
-              <div v-if="manualOffline" class="empty-state" role="status">
-                已开启手动离线模式
-              </div>
+              <div v-if="manualOffline" class="empty-state" role="status">已开启手动离线模式</div>
               <div v-if="imageHostCandidates.length" class="domain-list">
                 <div
                   v-for="host in imageHostCandidates"
@@ -302,7 +302,11 @@ import { normalizeRuntimeError } from '@/runtime/errors'
 import { manualOffline } from '@/runtime/onlineCapability'
 import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 import { useApiRoute } from '@/composables/useApiRoute'
-import { applyImageRoutePreference, refreshImageRouteSettings, SettingsStore } from '@/services/SettingsService'
+import {
+  applyImageRoutePreference,
+  refreshImageRouteSettings,
+  SettingsStore,
+} from '@/services/SettingsService'
 
 const store = useNetworkProbeStore()
 const route = useApiRoute()
@@ -339,7 +343,9 @@ const routeError = ref('')
 const imageRouteMode = computed(SettingsStore.getImageRouteMode)
 const imageRouteHost = computed(SettingsStore.getImageRouteHost)
 const imageHostCandidates = ref<string[]>([])
-const hasValidImageRouteHost = computed(() => imageHostCandidates.value.includes(imageRouteHost.value))
+const hasValidImageRouteHost = computed(() =>
+  imageHostCandidates.value.includes(imageRouteHost.value),
+)
 const imageHostsLoading = ref(true)
 const imageHostResults = ref<
   Array<{

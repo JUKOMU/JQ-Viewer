@@ -449,9 +449,12 @@ function getScrollPosition() {
   if (!playback) return containerRef.value!.scrollTop + scrollRemainder
   const position = playback.start + Number(playback.animation.currentTime) * playback.velocity
   // 使用动画所属的边界；尺寸事务提交前，高度模型可能已变而动画仍在旧坐标中。
-  return Math.max(0, playback.velocity > 0
-    ? Math.min(playback.target, position)
-    : Math.max(playback.target, position))
+  return Math.max(
+    0,
+    playback.velocity > 0
+      ? Math.min(playback.target, position)
+      : Math.max(playback.target, position),
+  )
 }
 
 function syncReadingPosition(position: number) {
@@ -499,35 +502,41 @@ watch(scrollUpdateVersion, () => {
   updateVisibleRange(Math.max(0, Math.min(maxTop, target)))
 })
 
-watch(scrollUpdateVersion, () => {
-  const update = pendingScroll
-  if (!update) return
-  pendingScroll = null
-  const correction = getPageTop(update.index) + update.offset - update.position
-  if (playback) {
-    // 页位置与动画基准在同一次渲染提交中反向平移，不再修改原生滚动偏移。
-    const time = Number(playback.animation.currentTime)
-    const position = playback.start + time * playback.velocity + correction
-    playback.velocity = containerHeight.value / (playback.interval * 1000)
-    playback.start = position - time * playback.velocity
-    playback.target = playback.velocity > 0 ? getMaxScrollTop() : 0
-    const effect = playback.animation.effect as KeyframeEffect
-    effect.setKeyframes([
-      { transform: `translateY(${playback.nativeTop - playback.start}px)` },
-      { transform: `translateY(${playback.nativeTop - playback.target}px)` },
-    ])
-    effect.updateTiming({ duration: Math.max(0, (playback.target - playback.start) / playback.velocity) })
-    if (requestedInterval !== playback.interval) releasePlayback()
-    else {
-      if (playback.animation.playState === 'paused') playback.animation.play()
-      syncReadingPosition(getScrollPosition())
+watch(
+  scrollUpdateVersion,
+  () => {
+    const update = pendingScroll
+    if (!update) return
+    pendingScroll = null
+    const correction = getPageTop(update.index) + update.offset - update.position
+    if (playback) {
+      // 页位置与动画基准在同一次渲染提交中反向平移，不再修改原生滚动偏移。
+      const time = Number(playback.animation.currentTime)
+      const position = playback.start + time * playback.velocity + correction
+      playback.velocity = containerHeight.value / (playback.interval * 1000)
+      playback.start = position - time * playback.velocity
+      playback.target = playback.velocity > 0 ? getMaxScrollTop() : 0
+      const effect = playback.animation.effect as KeyframeEffect
+      effect.setKeyframes([
+        { transform: `translateY(${playback.nativeTop - playback.start}px)` },
+        { transform: `translateY(${playback.nativeTop - playback.target}px)` },
+      ])
+      effect.updateTiming({
+        duration: Math.max(0, (playback.target - playback.start) / playback.velocity),
+      })
+      if (requestedInterval !== playback.interval) releasePlayback()
+      else {
+        if (playback.animation.playState === 'paused') playback.animation.play()
+        syncReadingPosition(getScrollPosition())
+      }
+    } else {
+      commitScrollPosition(update.position + correction)
     }
-  } else {
-    commitScrollPosition(update.position + correction)
-  }
-  if (requestedInterval !== null) startAutoScroll(requestedInterval)
-  emit('geometry-change')
-}, { flush: 'post' })
+    if (requestedInterval !== null) startAutoScroll(requestedInterval)
+    emit('geometry-change')
+  },
+  { flush: 'post' },
+)
 
 /** rAF 只同步虚拟页和阅读状态，连续移动由浏览器动画时钟驱动。 */
 function syncPlaybackFrame() {
@@ -555,10 +564,13 @@ function startAutoScroll(seconds: number) {
   const nativeTop = containerRef.value!.scrollTop
   const velocity = containerHeight.value / (seconds * 1000)
   playbackFloor.value = nativeTop + containerHeight.value
-  const animation = playbackRef.value!.animate([
-    { transform: `translateY(${nativeTop - start}px)` },
-    { transform: `translateY(${nativeTop - target}px)` },
-  ], { duration: (target - start) / velocity, easing: 'linear', fill: 'both' })
+  const animation = playbackRef.value!.animate(
+    [
+      { transform: `translateY(${nativeTop - start}px)` },
+      { transform: `translateY(${nativeTop - target}px)` },
+    ],
+    { duration: (target - start) / velocity, easing: 'linear', fill: 'both' },
+  )
   playback = { animation, start, target, velocity, nativeTop, interval: seconds }
   playbackRaf = requestAnimationFrame(syncPlaybackFrame)
 }

@@ -45,8 +45,10 @@ export const initialImageRouteRead = shallowRef<Promise<void>>()
 
 export function initImageRoute() {
   initialImageRouteRead.value = refreshImageRouteSettings()
-    .catch(error => console.warn('读取首选图片线路失败，使用封面原地址', error))
-    .finally(() => { initialImageRouteRead.value = undefined })
+    .catch((error) => console.warn('读取首选图片线路失败，使用封面原地址', error))
+    .finally(() => {
+      initialImageRouteRead.value = undefined
+    })
 }
 
 /** 测速完成与实际应用线路是两个动作，读取已生效的设置。 */

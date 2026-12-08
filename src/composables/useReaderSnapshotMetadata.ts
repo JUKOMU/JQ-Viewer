@@ -9,7 +9,9 @@ export interface ReaderSnapshotMetadata {
 }
 
 /** 阅读器已生成的临时缩略图仅供取数，不随快照保存。 */
-export type ReaderMetadataPatch = Pick<ReaderSnapshotMetadata, 'title' | 'coverUrl'> & { thumbnailUrl?: string }
+export type ReaderMetadataPatch = Pick<ReaderSnapshotMetadata, 'title' | 'coverUrl'> & {
+  thumbnailUrl?: string
+}
 
 /** 每次读取前创建回写函数，将异步结果绑定到当次阅读路由。 */
 export const createReaderMetadataUpdaterKey: InjectionKey<

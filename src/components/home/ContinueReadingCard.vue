@@ -1,8 +1,13 @@
 <template>
   <div class="resume-card" :class="{ 'has-cover': coverDataUrl || coverUrl }">
     <div class="resume-main" :inert="disabled">
-      <button type="button" class="resume-open" :disabled="disabled"
-        :aria-label="`继续阅读 ${title}`" @click="emit('resume')" />
+      <button
+        type="button"
+        class="resume-open"
+        :disabled="disabled"
+        :aria-label="`继续阅读 ${title}`"
+        @click="emit('resume')"
+      />
       <LoadableImage
         v-if="coverDataUrl || coverUrl"
         :src="coverDataUrl || ''"
@@ -14,14 +19,18 @@
       <span class="resume-details">
         <span class="resume-title" :title="title">{{ title }}</span>
         <span class="resume-status">
-          <span class="resume-mobile-label"><IonIcon :icon="bookOutline" aria-hidden="true" />继续阅读</span>
+          <span class="resume-mobile-label"
+            ><IonIcon :icon="bookOutline" aria-hidden="true" />继续阅读</span
+          >
           <span v-if="currentPage > 0" class="resume-page">
             <span class="resume-page-separator" aria-hidden="true">·</span>
             第 {{ currentPage }} 页
           </span>
         </span>
       </span>
-      <span class="resume-desktop-label"><IonIcon :icon="bookOutline" aria-hidden="true" />继续阅读</span>
+      <span class="resume-desktop-label"
+        ><IonIcon :icon="bookOutline" aria-hidden="true" />继续阅读</span
+      >
     </div>
     <button
       type="button"

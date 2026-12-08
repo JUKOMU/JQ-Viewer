@@ -183,9 +183,12 @@ export const ChapterSourceService = {
         // 指定格式时也必须按整套导出选择，不能落回任意单个分卷。
         summary.download = {
           ...summary.download,
-          retainedExports: summary.download.retainedExports?.filter((volume) => volume.format === requested),
-          retainedExportCandidates: summary.download.retainedExportCandidates
-            ?.filter((volume) => volume.format === requested),
+          retainedExports: summary.download.retainedExports?.filter(
+            (volume) => volume.format === requested,
+          ),
+          retainedExportCandidates: summary.download.retainedExportCandidates?.filter(
+            (volume) => volume.format === requested,
+          ),
         }
       }
       summary.download = (await verifyRetainedDownloads([summary.download]))[0]
@@ -276,7 +279,9 @@ export const ChapterSourceService = {
           source.retainedExports?.reduce((total, volume) => total + volume.pageCount, 0) ??
             source.chapter.pageCount,
         ),
-        ...(source.retainedExports ? { retainedVolumes: JSON.stringify(source.retainedExports) } : {}),
+        ...(source.retainedExports
+          ? { retainedVolumes: JSON.stringify(source.retainedExports) }
+          : {}),
         ...(page ? { page: String(page) } : {}),
       },
     }

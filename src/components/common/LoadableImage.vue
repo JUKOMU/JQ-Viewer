@@ -1,12 +1,31 @@
 <template>
-  <span ref="container" class="loadable-image" :data-state="state"
-    :aria-busy="visible && state === 'pending' && !!currentSrc">
-    <img v-if="frame" :key="frame.id" :src="frame.url" :alt="alt"
-      :class="{ pending: state !== 'loaded' }" :referrerpolicy="referrerpolicy"
-      v-on="{ load: frame.loaded, error: frame.failed }" />
-    <button v-if="state === 'failed'" type="button" class="image-retry"
-      :aria-label="alt ? `重新加载：${alt}` : '重新加载图片'" title="重新加载图片"
-      @pointerdown.stop @pointerup.stop @click.stop="retry++">重试</button>
+  <span
+    ref="container"
+    class="loadable-image"
+    :data-state="state"
+    :aria-busy="visible && state === 'pending' && !!currentSrc"
+  >
+    <img
+      v-if="frame"
+      :key="frame.id"
+      :src="frame.url"
+      :alt="alt"
+      :class="{ pending: state !== 'loaded' }"
+      :referrerpolicy="referrerpolicy"
+      v-on="{ load: frame.loaded, error: frame.failed }"
+    />
+    <button
+      v-if="state === 'failed'"
+      type="button"
+      class="image-retry"
+      :aria-label="alt ? `重新加载：${alt}` : '重新加载图片'"
+      title="重新加载图片"
+      @pointerdown.stop
+      @pointerup.stop
+      @click.stop="retry++"
+    >
+      重试
+    </button>
   </span>
 </template>
 
@@ -21,7 +40,14 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { getRuntime } from '@/runtime/runtimeContext'
 import { checkImageRequest, imageAbortReason } from '@/runtime/imageRequest'
 import { readSharedImage } from '@/services/SharedImageRead'
-import { forgetImageHost, getImageRouteHosts, isRemoteAlbumCover, nextImageHost, onImageRoute, rememberImageHost } from '@/services/ImageRoutePreference'
+import {
+  forgetImageHost,
+  getImageRouteHosts,
+  isRemoteAlbumCover,
+  nextImageHost,
+  onImageRoute,
+  rememberImageHost,
+} from '@/services/ImageRoutePreference'
 import { initialImageRouteRead, SettingsStore } from '@/services/SettingsService'
 
 const props = defineProps<{
@@ -71,7 +97,9 @@ async function display(url: string, signal: AbortSignal) {
       cancel = () => reject(imageAbortReason(signal))
       signal.addEventListener('abort', cancel, { once: true })
       frame.value = {
-        id: ++frameId, url, loaded: resolve,
+        id: ++frameId,
+        url,
+        loaded: resolve,
         failed: () => reject(new Error('图片加载失败')),
       }
     })
@@ -81,8 +109,10 @@ async function display(url: string, signal: AbortSignal) {
 }
 
 async function load(src: string, signal: AbortSignal) {
-  const remote = ['http:', 'https:'].includes(address.protocol) &&
-    address.origin !== window.location.origin && address.hostname !== 'jqviewer.local'
+  const remote =
+    ['http:', 'https:'].includes(address.protocol) &&
+    address.origin !== window.location.origin &&
+    address.hostname !== 'jqviewer.local'
   const routed = props.albumCover && isRemoteAlbumCover(address)
   if (routed) {
     if (initialImageRouteRead.value) await initialImageRouteRead.value
@@ -98,7 +128,7 @@ async function load(src: string, signal: AbortSignal) {
   }
   if (routed && !hosts) {
     // 首张图片立即开始传输。同屏封面共享候选查询，读取原图不必等待候选返回。
-    hosts = getImageRouteHosts().catch(error => {
+    hosts = getImageRouteHosts().catch((error) => {
       console.warn('获取图片线路失败', error)
       return []
     })
@@ -117,14 +147,18 @@ async function load(src: string, signal: AbortSignal) {
     const request = new AbortController()
     const cancel = () => request.abort()
     signal.addEventListener('abort', cancel, { once: true })
-    const timer = setTimeout(() => request.abort(new DOMException('图片加载超时', 'TimeoutError')), timeoutMs)
+    const timer = setTimeout(
+      () => request.abort(new DOMException('图片加载超时', 'TimeoutError')),
+      timeoutMs,
+    )
     try {
       let url = address.href
       const reader = remote && getRuntime().resources.readRemoteImage
       let blob: Blob | undefined
       if (reader && reader.available) {
-        blob = await readSharedImage(url, request.signal, sharedSignal =>
-          reader.api.getBlob(url, { signal: sharedSignal, timeoutMs }))
+        blob = await readSharedImage(url, request.signal, (sharedSignal) =>
+          reader.api.getBlob(url, { signal: sharedSignal, timeoutMs }),
+        )
       } else if (!remote && ['http:', 'https:'].includes(address.protocol)) {
         const response = await fetch(url, { signal: request.signal })
         if (!response.ok) throw new Error(`读取图片失败：HTTP ${response.status}`)
@@ -164,38 +198,50 @@ async function load(src: string, signal: AbortSignal) {
 }
 
 // 新主图和手动重试都从主图开始；滚出再滚回则继续当前来源。
-watch([() => props.src, retry], () => { primaryFailed.value = false }, { flush: 'sync' })
-watch([currentSrc, visible, retry], ([src, shown, round], previous, onCleanup) => {
-  if (src !== previous[0] || round !== previous[2]) {
-    clearFrame()
-    state.value = 'pending'
-    tried.clear()
-    hosts = undefined
-    firstRoute = undefined
-    if (src) {
-      try {
-        address = new URL(src, window.location.href)
-      } catch (error) {
-        console.warn('图片地址无效', error)
-        failSource()
-        return
+watch(
+  [() => props.src, retry],
+  () => {
+    primaryFailed.value = false
+  },
+  { flush: 'sync' },
+)
+watch(
+  [currentSrc, visible, retry],
+  ([src, shown, round], previous, onCleanup) => {
+    if (src !== previous[0] || round !== previous[2]) {
+      clearFrame()
+      state.value = 'pending'
+      tried.clear()
+      hosts = undefined
+      firstRoute = undefined
+      if (src) {
+        try {
+          address = new URL(src, window.location.href)
+        } catch (error) {
+          console.warn('图片地址无效', error)
+          failSource()
+          return
+        }
       }
     }
-  }
-  if (!src || !shown || state.value !== 'pending') return
-  const controller = new AbortController()
-  onCleanup(() => {
-    controller.abort()
-    if (state.value === 'pending') clearFrame()
-  })
-  void load(src, controller.signal)
-}, { immediate: true })
+    if (!src || !shown || state.value !== 'pending') return
+    const controller = new AbortController()
+    onCleanup(() => {
+      controller.abort()
+      if (state.value === 'pending') clearFrame()
+    })
+    void load(src, controller.signal)
+  },
+  { immediate: true },
+)
 
 onMounted(() => {
-  observer ??= new IntersectionObserver(entries => {
+  observer ??= new IntersectionObserver((entries) => {
     for (const entry of entries) visibilityHandlers.get(entry.target)?.(entry.isIntersecting)
   })
-  visibilityHandlers.set(container.value!, shown => { visible.value = shown })
+  visibilityHandlers.set(container.value!, (shown) => {
+    visible.value = shown
+  })
   observer.observe(container.value!)
 })
 onBeforeUnmount(() => {
@@ -220,8 +266,10 @@ onBeforeUnmount(() => {
   object-fit: inherit;
   object-position: inherit;
 }
-.pending { visibility: hidden; }
-.loadable-image[aria-busy="true"]::before {
+.pending {
+  visibility: hidden;
+}
+.loadable-image[aria-busy='true']::before {
   content: '';
   position: absolute;
   top: 0;

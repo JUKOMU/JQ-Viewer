@@ -236,12 +236,24 @@ const sourceDownloadTask = computed(() => {
   return props.task
 })
 
-const sourceTasks = computed(() => props.downloadedChapters?.length
-  ? props.downloadedChapters.flatMap((entry) => entry.downloadTask ? [entry.downloadTask] : [])
-  : sourceDownloadTask.value ? [sourceDownloadTask.value] : [])
-const retainedFormat = computed(() => [...new Set(sourceTasks.value.flatMap((task) =>
-  retainedDeletionFiles(task).slice(0, 1).map((file) => file.format.toUpperCase()),
-))].join(' / '))
+const sourceTasks = computed(() =>
+  props.downloadedChapters?.length
+    ? props.downloadedChapters.flatMap((entry) => (entry.downloadTask ? [entry.downloadTask] : []))
+    : sourceDownloadTask.value
+      ? [sourceDownloadTask.value]
+      : [],
+)
+const retainedFormat = computed(() =>
+  [
+    ...new Set(
+      sourceTasks.value.flatMap((task) =>
+        retainedDeletionFiles(task)
+          .slice(0, 1)
+          .map((file) => file.format.toUpperCase()),
+      ),
+    ),
+  ].join(' / '),
+)
 const fileStatusText = computed(() => {
   const labels = sourceTasks.value.map(retainedFileStatusLabel)
   const errors = labels.filter((label) => label && label !== '待校验')

@@ -131,7 +131,10 @@ import type { ImageInfo, PhotoDetail, PhotoMeta, PreloadResult } from '@/service
 import { SettingsStore } from '@/services/SettingsService'
 import { HistoryService } from '@/services/HistoryService'
 import { ReadingProgressService } from '@/services/ReadingProgressService'
-import { useReaderSnapshotMetadata, type ReaderMetadataUpdater } from '@/composables/useReaderSnapshotMetadata'
+import {
+  useReaderSnapshotMetadata,
+  type ReaderMetadataUpdater,
+} from '@/composables/useReaderSnapshotMetadata'
 import ReaderTopToolbar from '@/components/reader/ReaderTopToolbar.vue'
 import ReaderBottomToolbar from '@/components/reader/ReaderBottomToolbar.vue'
 import VerticalScrollView from '@/components/reader/VerticalScrollView.vue'
@@ -1200,9 +1203,14 @@ const recordBrowseHistory = () => {
         clearCoverPreload()
       }
       try {
-        const handle = await JmcomicService.addImageReadyListener(cId, (sortOrder, readySessionId) => {
-          if (sortOrder === firstImage.sortOrder && readySessionId === sessionId) publishThumbnail()
-        }, { type: 'thumb' })
+        const handle = await JmcomicService.addImageReadyListener(
+          cId,
+          (sortOrder, readySessionId) => {
+            if (sortOrder === firstImage.sortOrder && readySessionId === sessionId)
+              publishThumbnail()
+          },
+          { type: 'thumb' },
+        )
         if (!readerRuntimeActive || !isCurrentChapterLoad(version, aId, cId)) {
           removeListenerSafely(handle)
           return

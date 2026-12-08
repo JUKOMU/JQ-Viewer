@@ -143,7 +143,9 @@
           <button
             class="measure-button"
             type="button"
-            :disabled="manualOffline || imageMeasuring || !!measuringImageHost || !imageHosts.length"
+            :disabled="
+              manualOffline || imageMeasuring || !!measuringImageHost || !imageHosts.length
+            "
             aria-label="测量图片线路"
             title="测量图片线路"
             @click="handleMeasureImageHosts"
@@ -224,7 +226,11 @@ import { useApiRoute } from '@/composables/useApiRoute'
 import { useTimedReveal } from '@/composables/useTimedReveal'
 import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 import { JmcomicService } from '@/services/JmcomicService'
-import { applyImageRoutePreference, refreshImageRouteSettings, SettingsStore } from '@/services/SettingsService'
+import {
+  applyImageRoutePreference,
+  refreshImageRouteSettings,
+  SettingsStore,
+} from '@/services/SettingsService'
 import type { NetworkProbeEvent } from '@/services/JmcomicTypes'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
 import { leftMenuOpen } from '@/composables/useSideMenuState'
@@ -346,14 +352,18 @@ function openPicker() {
       probing.value = false
     })
   void refreshImageRouteSettings()
-    .then(() => { imageRouteSettingsReady.value = true })
-    .catch(error => {
+    .then(() => {
+      imageRouteSettingsReady.value = true
+    })
+    .catch((error) => {
       imageRouteSettingsReady.value = false
       imageRouteError.value = normalizeRuntimeError(error, '获取图片线路设置失败').message
     })
   void JmcomicService.getImageRouteCandidates()
-    .then(({ hosts }) => { imageHosts.value = hosts })
-    .catch(error => {
+    .then(({ hosts }) => {
+      imageHosts.value = hosts
+    })
+    .catch((error) => {
       imageRouteError.value = normalizeRuntimeError(error, '获取图片线路失败').message
     })
     .finally(() => {

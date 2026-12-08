@@ -105,7 +105,9 @@ const router = useRouter()
 
 const albumId = computed(() => route.params.albumId as string)
 const chapterId = computed(() => route.params.chapterId as string)
-const chapterTitle = computed(() => (route.query.title as string) || photoDetail.value?.title || chapterId.value)
+const chapterTitle = computed(
+  () => (route.query.title as string) || photoDetail.value?.title || chapterId.value,
+)
 const initialTotal = Number(route.query.total as string) || 0
 const source = computed(() => (route.query.source as string) || 'network')
 const isPdfSource = computed(() => source.value === 'pdf')

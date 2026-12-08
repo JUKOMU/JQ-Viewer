@@ -10,7 +10,9 @@ const transfers = new Map<string, ImageTransfer>()
 
 /** 同一原图的并发读取共用传输。最后一位读者离开才取消；传输完成后的复用交给 HTTP 缓存。 */
 export async function readSharedImage(
-  url: string, signal: AbortSignal, read: (signal: AbortSignal) => Promise<Blob>,
+  url: string,
+  signal: AbortSignal,
+  read: (signal: AbortSignal) => Promise<Blob>,
 ): Promise<Blob> {
   checkImageRequest(signal)
   let transfer = transfers.get(url)

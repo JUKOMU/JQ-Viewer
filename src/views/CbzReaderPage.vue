@@ -112,7 +112,10 @@ import { normalizeRuntimeError } from '@/runtime/errors'
 import { JmcomicService, sanitizeError, showToast } from '@/services/JmcomicService'
 import { SettingsStore } from '@/services/SettingsService'
 import { createLocalReaderSession, type LocalReaderSession } from '@/services/LocalReaderSession'
-import { readerMetadataObjectKey, useReaderSnapshotMetadata } from '@/composables/useReaderSnapshotMetadata'
+import {
+  readerMetadataObjectKey,
+  useReaderSnapshotMetadata,
+} from '@/composables/useReaderSnapshotMetadata'
 import { HistoryService } from '@/services/HistoryService'
 import ReaderTopToolbar from '@/components/reader/ReaderTopToolbar.vue'
 import ReaderBottomToolbar from '@/components/reader/ReaderBottomToolbar.vue'
@@ -419,12 +422,14 @@ const loadReader = async () => {
         page: readerSession.physicalPage(coverPage),
       })
       if (query.albumId) {
-        void JmcomicService.getAlbum(query.albumId as string).then((album) => {
-          updateMetadata({ coverUrl: album.image || pageCover })
-        }).catch((error) => {
-          console.warn('[CbzReaderPage] 读取作品封面失败，使用文件页面', error)
-          updateMetadata({ coverUrl: pageCover })
-        })
+        void JmcomicService.getAlbum(query.albumId as string)
+          .then((album) => {
+            updateMetadata({ coverUrl: album.image || pageCover })
+          })
+          .catch((error) => {
+            console.warn('[CbzReaderPage] 读取作品封面失败，使用文件页面', error)
+            updateMetadata({ coverUrl: pageCover })
+          })
       } else {
         updateMetadata({ coverUrl: pageCover })
       }

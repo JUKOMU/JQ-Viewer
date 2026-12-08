@@ -118,7 +118,11 @@ import { JmcomicService, sanitizeError, showToast } from '@/services/JmcomicServ
 import { SettingsStore } from '@/services/SettingsService'
 import { HistoryService } from '@/services/HistoryService'
 import { createLocalReaderSession, type LocalReaderSession } from '@/services/LocalReaderSession'
-import { readerMetadataObjectKey, useReaderSnapshotMetadata, type ReaderMetadataUpdater } from '@/composables/useReaderSnapshotMetadata'
+import {
+  readerMetadataObjectKey,
+  useReaderSnapshotMetadata,
+  type ReaderMetadataUpdater,
+} from '@/composables/useReaderSnapshotMetadata'
 import * as pdfjsLib from 'pdfjs-dist'
 import {
   buildPdfDocumentParams,
@@ -763,7 +767,11 @@ const scheduleRenderQueue = () => {
         activeRenderCount = Math.max(0, activeRenderCount - 1)
         // 旧请求占用该页时，新尺寸只能先登记；旧请求结束后再按已登记的优先级入队。
         const latestGeneration = pageRenderGenerations.get(pageNum)
-        if (latestGeneration !== undefined && latestGeneration !== generation && renderedPages.get(pageNum) === '') {
+        if (
+          latestGeneration !== undefined &&
+          latestGeneration !== generation &&
+          renderedPages.get(pageNum) === ''
+        ) {
           pendingRenderQueue.add(pageNum)
         }
         scheduleRenderQueue()
@@ -1104,15 +1112,18 @@ const recordBrowseHistory = (updateMetadata: ReaderMetadataUpdater) => {
     const renderer = runtime.resources.renderPdfPage
     if (!renderer.available) return
     // 章节逻辑第一页映射到对应分卷与物理页，小尺寸封面随快照保存。
-    void renderer.api.getUrl({
-      file: asFileRef(session.fileRefForPage(1)),
-      page: session.physicalPage(1),
-      targetWidth: 360,
-    }).then((thumbnailUrl) => {
-      updateMetadata({ thumbnailUrl })
-    }).catch((error) => {
-      console.warn('[PdfReaderPage] 读取快照封面失败', error)
-    })
+    void renderer.api
+      .getUrl({
+        file: asFileRef(session.fileRefForPage(1)),
+        page: session.physicalPage(1),
+        targetWidth: 360,
+      })
+      .then((thumbnailUrl) => {
+        updateMetadata({ thumbnailUrl })
+      })
+      .catch((error) => {
+        console.warn('[PdfReaderPage] 读取快照封面失败', error)
+      })
   }
   if (!aId) {
     saveCover(aCover)
@@ -1218,15 +1229,17 @@ const loadReader = async () => {
       if (fileTitle.value) {
         updateMetadata({ title: fileTitle.value })
       } else {
-        void JmcomicService.getPdfInfo(fileRef).then((info) => {
-          if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
-          if (info.fileName) {
-            fileTitle.value = info.fileName
-            updateMetadata({ title: info.fileName })
-          }
-        }).catch((error) => {
-          console.warn('[PdfReaderPage] 读取文件名失败', error)
-        })
+        void JmcomicService.getPdfInfo(fileRef)
+          .then((info) => {
+            if (disposed || readerObjectKey !== readerMetadataObjectKey(route)) return
+            if (info.fileName) {
+              fileTitle.value = info.fileName
+              updateMetadata({ title: info.fileName })
+            }
+          })
+          .catch((error) => {
+            console.warn('[PdfReaderPage] 读取文件名失败', error)
+          })
       }
     }
     // pdf.js 失败后可能切换到 native renderer；以实际 renderer 的限制重新建立基线。

@@ -157,25 +157,35 @@ const saveReaderRoute = (fullPath: string, fromPath?: string) => {
   const sameReader = previous && readerMetadataObjectKey(previous) === objectKey
   const routePage = Number(target.query.page)
   const initialPage = Number.isSafeInteger(routePage) && routePage > 0 ? routePage : 0
-  const metadata = pendingReaderMetadata?.route === router.currentRoute.value
-    ? pendingReaderMetadata.metadata
-    : undefined
+  const metadata =
+    pendingReaderMetadata?.route === router.currentRoute.value
+      ? pendingReaderMetadata.metadata
+      : undefined
   const sameRouteCover = sameReader && previous.query.coverUrl === target.query.coverUrl
-  const coverUrl = metadata?.coverUrl || (sameRouteCover && existing?.coverUrl) ||
-    (target.query.coverUrl as string) || undefined
+  const coverUrl =
+    metadata?.coverUrl ||
+    (sameRouteCover && existing?.coverUrl) ||
+    (target.query.coverUrl as string) ||
+    undefined
   const snapshot: ReaderRouteSnapshot = {
     fullPath,
     fromPath: fromPath ?? existing?.fromPath ?? '',
     currentPage: (sameReader ? existing?.currentPage : undefined) ?? initialPage,
     savedAt: Date.now(),
-    title: metadata?.title || (sameReader && existing?.title) || (target.query.title as string) || undefined,
+    title:
+      metadata?.title ||
+      (sameReader && existing?.title) ||
+      (target.query.title as string) ||
+      undefined,
     coverUrl,
-    coverDataUrl: sameReader && existing?.coverUrl === coverUrl ? existing?.coverDataUrl : undefined,
+    coverDataUrl:
+      sameReader && existing?.coverUrl === coverUrl ? existing?.coverDataUrl : undefined,
   }
   localStorage.setItem(READER_ROUTE_RESTORE_KEY, JSON.stringify(snapshot))
-  const thumbnailUrl = pendingReaderMetadata && readerMetadataObjectKey(pendingReaderMetadata.route) === objectKey
-    ? pendingReaderMetadata.metadata.thumbnailUrl
-    : undefined
+  const thumbnailUrl =
+    pendingReaderMetadata && readerMetadataObjectKey(pendingReaderMetadata.route) === objectKey
+      ? pendingReaderMetadata.metadata.thumbnailUrl
+      : undefined
   snapshotCover.sync(objectKey, coverUrl, thumbnailUrl, snapshot.coverDataUrl)
 }
 
@@ -206,7 +216,9 @@ const buildReaderPathWithPage = (fullPath: string, currentPage: number): string 
 
 provide(readerResumeKey, {
   snapshot: readonly(pendingReaderResume),
-  dismiss: () => { pendingReaderResume.value = null },
+  dismiss: () => {
+    pendingReaderResume.value = null
+  },
   resume: async () => {
     const snapshot = pendingReaderResume.value!
     const targetPath = buildReaderPathWithPage(snapshot.fullPath, snapshot.currentPage)
@@ -220,7 +232,10 @@ provide(readerResumeKey, {
       if (failure) clearReaderRoute()
     } catch (error) {
       clearReaderRoute()
-      showToast(`继续阅读失败：${normalizeRuntimeError(error, '无法打开阅读内容').message}`, 'danger')
+      showToast(
+        `继续阅读失败：${normalizeRuntimeError(error, '无法打开阅读内容').message}`,
+        'danger',
+      )
       await router.replace('/home')
     }
   },

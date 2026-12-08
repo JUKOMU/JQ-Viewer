@@ -324,7 +324,10 @@
               </button>
               <p
                 v-else-if="
-                  group.key === 'completed' && completedSearch && group.initialized && !group.totalCount
+                  group.key === 'completed' &&
+                  completedSearch &&
+                  group.initialized &&
+                  !group.totalCount
                 "
                 class="completed-search-empty"
               >
@@ -636,11 +639,12 @@ const initialLoading = computed(
 const hasTasks = computed(() =>
   downloadGroups.value.some((group) => group.totalCount > 0 || group.items.length > 0),
 )
-const showDownloadGroups = computed(() =>
-  hasTasks.value ||
-  completedSearchOpen.value ||
-  completedSearchClosing.value ||
-  completedSearchTransition.value !== null,
+const showDownloadGroups = computed(
+  () =>
+    hasTasks.value ||
+    completedSearchOpen.value ||
+    completedSearchClosing.value ||
+    completedSearchTransition.value !== null,
 )
 const spaceUsedBytes = ref(0)
 const spaceAvailBytes = ref(0)
@@ -771,7 +775,10 @@ const actionMenuActions = computed(() => {
     const retained =
       selectedGroup.value?.type === 'multi'
         ? selectedGroup.value.chapters.every(hasRetainedExport)
-        : Boolean((selectedTask.value as DownloadTask | null) && hasRetainedExport(selectedTask.value as DownloadTask))
+        : Boolean(
+            (selectedTask.value as DownloadTask | null) &&
+            hasRetainedExport(selectedTask.value as DownloadTask),
+          )
     actions.push({
       id: 'export',
       label: '导出',
@@ -798,8 +805,13 @@ const actionMenuActions = computed(() => {
   if (deletableStatuses.includes(selectedStatus.value ?? '')) {
     actions.push({ id: 'delete', label: '删除', icon: trashOutline, danger: true })
   }
-  const removable = selectedGroup.value?.chapters.some(hasRetainedExport)
-    ?? Boolean(selectedTask.value && !('source' in selectedTask.value) && hasRetainedExport(selectedTask.value))
+  const removable =
+    selectedGroup.value?.chapters.some(hasRetainedExport) ??
+    Boolean(
+      selectedTask.value &&
+      !('source' in selectedTask.value) &&
+      hasRetainedExport(selectedTask.value),
+    )
   if (removable) actions.push({ id: 'remove', label: '移除', icon: closeCircleOutline })
   if (selectedStatus.value !== 'verifying' && selectedGroup.value?.type !== 'multi')
     actions.push({ id: 'multi-select', label: '多选', icon: listOutline })
@@ -895,7 +907,8 @@ const popoverAction = (action: string) => {
     }
   }
 
-  const keepForSheet = action === 'delete' || (action === 'remove' && selectedGroup.value?.type === 'multi')
+  const keepForSheet =
+    action === 'delete' || (action === 'remove' && selectedGroup.value?.type === 'multi')
   if (!keepForSheet) closeActions()
 }
 
@@ -952,8 +965,7 @@ const deleteGroupChapters = computed<CompletedEntry[]>(
   () =>
     deleteGroup.value?.chapters
       .filter((chapter) => chapterOperation.value !== 'remove' || hasRetainedExport(chapter))
-      .map((chapter) => toCompletedEntry(chapter, deleteGroup.value!)) ??
-    [],
+      .map((chapter) => toCompletedEntry(chapter, deleteGroup.value!)) ?? [],
 )
 
 const confirmDelete = () => {
@@ -1083,7 +1095,9 @@ async function prepareDownloadSelection(invert: boolean) {
           direction: sortDirection.value,
           cursor,
           limit: 50,
-          ...(status === 'completed' && completedSearch.value ? { search: completedSearch.value } : {}),
+          ...(status === 'completed' && completedSearch.value
+            ? { search: completedSearch.value }
+            : {}),
         })
         if (token !== downloadSelectionToken) return
         for (const item of page.items) {
@@ -1142,7 +1156,7 @@ async function executeDownloadSelection(action: string) {
             ? ['completed', 'failed'].includes(task.status)
             : action === 'remove'
               ? hasRetainedExport(task)
-            : false,
+              : false,
   )
   if (action === 'export') {
     openBatchExportSheet(
@@ -1342,8 +1356,9 @@ async function applyCompletedSearch() {
   try {
     await nextTick()
     const scrollElement = await resolveDownloadScrollElement()
-    const section: HTMLElement | null | undefined =
-      downloadContentRef.value?.$el?.querySelector('#completed-download-group')
+    const section: HTMLElement | null | undefined = downloadContentRef.value?.$el?.querySelector(
+      '#completed-download-group',
+    )
     const canPosition = () =>
       completedSearchTransition.value === transition && activeMainView.value === 'downloads'
     const clamped =
@@ -1351,7 +1366,13 @@ async function applyCompletedSearch() {
     const loadingTop = scrollElement?.scrollTop
     await request
     // 加载行较短时可能先碰到滚动底部，列表渲染后再补足剩余偏移。
-    if (clamped && scrollElement && section && canPosition() && scrollElement.scrollTop === loadingTop) {
+    if (
+      clamped &&
+      scrollElement &&
+      section &&
+      canPosition() &&
+      scrollElement.scrollTop === loadingTop
+    ) {
       scrollToCompletedGroup(scrollElement, section)
     }
   } finally {
@@ -1386,21 +1407,24 @@ const loadGroup = async (
       ...(key === 'completed' && completedSearch.value ? { search: completedSearch.value } : {}),
     })
     if (requestId !== group.requestId || isUnmounted) return
-    const pageTasks = result.items.flatMap((item) => 'chapters' in item ? item.chapters : [item])
+    const pageTasks = result.items.flatMap((item) => ('chapters' in item ? item.chapters : [item]))
     let verifiedTasks = pageTasks
     try {
       verifiedTasks = await verifyRetainedDownloads(pageTasks)
     } catch (error) {
       if (requestId !== group.requestId || isUnmounted) return
       // 校验异常不隐藏下载记录，也不能沿用上次的可用结论。
-      verifiedTasks = pageTasks.map((task) => hasRetainedExport(task)
-        ? { ...task, retainedFileStatus: 'unknown' as const } : task)
+      verifiedTasks = pageTasks.map((task) =>
+        hasRetainedExport(task) ? { ...task, retainedFileStatus: 'unknown' as const } : task,
+      )
       await showToast(sanitizeError(error, '保留文件校验失败，请重试'), 'danger')
     }
     const verified = new Map(verifiedTasks.map((task) => [task.taskId, task]))
-    result.items = result.items.map((item) => 'chapters' in item
-      ? { ...item, chapters: item.chapters.map((task) => verified.get(task.taskId)!) }
-      : verified.get(item.taskId)!)
+    result.items = result.items.map((item) =>
+      'chapters' in item
+        ? { ...item, chapters: item.chapters.map((task) => verified.get(task.taskId)!) }
+        : verified.get(item.taskId)!,
+    )
     if (requestId !== group.requestId || isUnmounted) return
     const viewport = preserveScroll ? scrollElement?.getBoundingClientRect() : undefined
     const anchor = viewport
@@ -2224,8 +2248,11 @@ const onDelete = async (task: DownloadTask) => {
 const confirmRetainedFileImpact = async (tasks: DownloadTask[]) => {
   const selectedKeys = new Set(tasks.map((task) => `${task.albumId}|${task.chapterId}`))
   const impacted = new Set<string>()
-  const fileIds = new Set(tasks.flatMap((task) => retainedDeletionFiles(task)
-    .flatMap((file) => file.fileId == null ? [] : [file.fileId])))
+  const fileIds = new Set(
+    tasks.flatMap((task) =>
+      retainedDeletionFiles(task).flatMap((file) => (file.fileId == null ? [] : [file.fileId])),
+    ),
+  )
   for (const fileId of fileIds) {
     if (!(await JmcomicService.getLocalFiles({ fileId, limit: 1 })).files.length) continue
     const file = await JmcomicService.inspectLocalFileForDeletion(fileId)
@@ -2250,7 +2277,9 @@ const confirmRetainedFileImpact = async (tasks: DownloadTask[]) => {
 const onDeleteSheetConfirm = async (chapters: CompletedEntry[]) => {
   showDeleteSheet.value = false
   if (chapterOperation.value === 'remove') {
-    await requestRemoveDownloads(chapters.flatMap((chapter) => chapter.downloadTask ? [chapter.downloadTask] : []))
+    await requestRemoveDownloads(
+      chapters.flatMap((chapter) => (chapter.downloadTask ? [chapter.downloadTask] : [])),
+    )
   } else await deleteChapters(chapters)
   deleteGroup.value = null
   selectedTask.value = null
@@ -2260,7 +2289,9 @@ const onDeleteSheetConfirm = async (chapters: CompletedEntry[]) => {
 
 const deleteChapters = async (chapters: CompletedEntry[]) => {
   try {
-    const downloadTasks = chapters.flatMap((chapter) => chapter.downloadTask ? [chapter.downloadTask] : [])
+    const downloadTasks = chapters.flatMap((chapter) =>
+      chapter.downloadTask ? [chapter.downloadTask] : [],
+    )
     if (!(await confirmRetainedFileImpact(downloadTasks))) return
     await runDownloadBatch('delete', downloadTasks)
   } catch (e: any) {
@@ -2276,7 +2307,12 @@ const requestRemoveDownloads = async (tasks: DownloadTask[]) => {
     message: `仅从下载列表移除 ${retained.length} 个章节记录，实际导出文件和文件库记录保留。`,
     buttons: [
       { text: '取消', role: 'cancel' },
-      { text: '移除', handler: () => { void runDownloadBatch('remove', retained) } },
+      {
+        text: '移除',
+        handler: () => {
+          void runDownloadBatch('remove', retained)
+        },
+      },
     ],
   })
   await alert.present()
@@ -2301,7 +2337,11 @@ const requestClear = async (target: 'completed' | 'failed') => {
       let cursor: string | undefined
       do {
         const page = await JmcomicService.getDownloadTasksPage({
-          status: 'completed', sort: sortMode.value, direction: sortDirection.value, cursor, limit: 100,
+          status: 'completed',
+          sort: sortMode.value,
+          direction: sortDirection.value,
+          cursor,
+          limit: 100,
         })
         for (const item of page.items) {
           for (const task of 'chapters' in item ? item.chapters : [item]) {
@@ -2798,11 +2838,13 @@ const clearFailed = async () => {
 }
 
 .completed-search-drawer.is-revealing .completed-search-form :deep(.searchbar-input) {
-  animation: completed-search-reveal var(--search-sweep-duration) ease-in-out var(--search-open-duration) backwards;
+  animation: completed-search-reveal var(--search-sweep-duration) ease-in-out
+    var(--search-open-duration) backwards;
 }
 
 .completed-search-drawer.is-revealing .completed-search-submit {
-  animation: completed-search-sweep var(--search-sweep-duration) ease-in-out var(--search-open-duration) backwards;
+  animation: completed-search-sweep var(--search-sweep-duration) ease-in-out
+    var(--search-open-duration) backwards;
 }
 
 /* 展开后同步滑动按钮与输入框遮罩，收起时将它们一起带走。 */

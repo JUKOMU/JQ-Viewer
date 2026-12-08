@@ -17,9 +17,12 @@ export function onImageRoute(source: URL, route: string): URL {
 }
 
 export function isRemoteAlbumCover(source: URL): boolean {
-  return (source.protocol === 'https:' || source.protocol === 'http:') &&
-    source.origin !== window.location.origin && source.hostname !== 'jqviewer.local' &&
+  return (
+    (source.protocol === 'https:' || source.protocol === 'http:') &&
+    source.origin !== window.location.origin &&
+    source.hostname !== 'jqviewer.local' &&
     source.pathname.startsWith('/media/albums/')
+  )
 }
 
 /** 在实际请求旧封面时取当前线路；本地资源和非 JM 封面沿用原地址。 */
@@ -45,13 +48,15 @@ export async function getImageRouteHosts(): Promise<string[]> {
       const normalized = hosts.map(imageRouteOrigin)
       return [...new Set(normalized)]
     })
-    .finally(() => { pending = undefined })
+    .finally(() => {
+      pending = undefined
+    })
   return pending
 }
 
 export function forgetImageHost(host: string) {
   awaitingConfirmation.delete(host)
-  const index = recentHosts.findIndex(entry => entry.origin === host)
+  const index = recentHosts.findIndex((entry) => entry.origin === host)
   if (index >= 0) recentHosts.splice(index, 1)
 }
 
@@ -63,13 +68,13 @@ export function rememberImageHost(host: string, candidates?: Promise<string[]>) 
     recentHosts.sort((a, b) => b.order - a.order)
     if (recentHosts.length > 4) recentHosts.pop()
   }
-  if (!candidates || recentHosts.some(entry => entry.origin === host)) {
+  if (!candidates || recentHosts.some((entry) => entry.origin === host)) {
     confirm()
     return
   }
   // 原图可能使用 API 域名。异步确认身份时保留成功的发生顺序，后来的失败可撤销它。
   awaitingConfirmation.set(host, order)
-  void candidates.then(origins => {
+  void candidates.then((origins) => {
     if (awaitingConfirmation.get(host) !== order) return
     awaitingConfirmation.delete(host)
     if (origins.includes(host)) confirm()
@@ -78,8 +83,8 @@ export function rememberImageHost(host: string, candidates?: Promise<string[]>) 
 
 /** 先复用最近成功的有效线路，其他候选在本轮内随机、不重复尝试。 */
 export function nextImageHost(hosts: string[], tried: Set<string>): string | undefined {
-  const recent = recentHosts.find(entry => !tried.has(entry.origin))
+  const recent = recentHosts.find((entry) => !tried.has(entry.origin))
   if (recent) return recent.origin
-  const remaining = hosts.filter(host => !tried.has(host))
+  const remaining = hosts.filter((host) => !tried.has(host))
   if (remaining.length) return remaining[Math.floor(Math.random() * remaining.length)]
 }

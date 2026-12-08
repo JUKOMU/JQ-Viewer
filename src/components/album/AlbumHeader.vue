@@ -11,10 +11,21 @@
       </button>
       <div class="header-body">
         <div class="cover-col">
-          <button class="cover-open" type="button" :disabled="!coverUrl"
-            aria-label="预览封面" @click="openPreview" />
-          <LoadableImage v-if="coverUrl" :src="coverUrl" class="cover-img" :alt="title"
-            album-cover @loaded="loadedCover = $event" />
+          <button
+            class="cover-open"
+            type="button"
+            :disabled="!coverUrl"
+            aria-label="预览封面"
+            @click="openPreview"
+          />
+          <LoadableImage
+            v-if="coverUrl"
+            :src="coverUrl"
+            class="cover-img"
+            :alt="title"
+            album-cover
+            @loaded="loadedCover = $event"
+          />
           <div v-else class="cover-placeholder" />
         </div>
         <div class="info-col">
@@ -111,8 +122,15 @@
           :style="previewImageStyle"
           draggable="false"
         />
-        <LoadableImage v-else :src="coverUrl" :alt="title" class="cover-preview-img"
-          album-cover :style="previewImageStyle" @dragstart.prevent />
+        <LoadableImage
+          v-else
+          :src="coverUrl"
+          :alt="title"
+          class="cover-preview-img"
+          album-cover
+          :style="previewImageStyle"
+          @dragstart.prevent
+        />
       </div>
     </Teleport>
   </header>
@@ -162,7 +180,12 @@ const PREVIEW_DISMISS_THRESHOLD = 120
 const showPreview = ref(false)
 // 主封面持有展示地址，背景和预览直接复用同一份图片。
 const loadedCover = ref('')
-watch(() => props.coverUrl, () => { loadedCover.value = '' })
+watch(
+  () => props.coverUrl,
+  () => {
+    loadedCover.value = ''
+  },
+)
 const previewOverlayRef = ref<HTMLElement | null>(null)
 const previewScale = ref(PREVIEW_ZOOM_MIN)
 const previewTx = ref(0)

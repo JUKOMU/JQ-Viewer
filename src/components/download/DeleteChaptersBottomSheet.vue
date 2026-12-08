@@ -35,13 +35,20 @@
             </div>
           </div>
 
-          <p class="delete-hint">{{ operation === 'remove' ? '仅移除选中的保留下载记录，实际导出文件保留。' : '选中章节会删除对应文件和下载记录；共享文件可能影响其他章节。' }}</p>
+          <p class="delete-hint">
+            {{
+              operation === 'remove'
+                ? '仅移除选中的保留下载记录，实际导出文件保留。'
+                : '选中章节会删除对应文件和下载记录；共享文件可能影响其他章节。'
+            }}
+          </p>
         </div>
 
         <div class="sheet-footer">
           <button class="btn-cancel" @click="close">取消</button>
           <button class="btn-confirm" :disabled="selectedKeys.size === 0" @click="onConfirm">
-            {{ operation === 'remove' ? '移除' : '删除' }}{{ selectedKeys.size > 0 ? ` (${selectedKeys.size})` : '' }}
+            {{ operation === 'remove' ? '移除' : '删除'
+            }}{{ selectedKeys.size > 0 ? ` (${selectedKeys.size})` : '' }}
           </button>
         </div>
       </div>

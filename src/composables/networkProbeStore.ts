@@ -46,7 +46,7 @@ let invalidationHandle: JmcomicListenerHandle | null = null
 let clientStateHandle: JmcomicListenerHandle | null = null
 
 function syncImageRoute() {
-  void refreshImageRouteSettings().catch(error => console.warn('刷新图片线路设置失败', error))
+  void refreshImageRouteSettings().catch((error) => console.warn('刷新图片线路设置失败', error))
 }
 
 export async function refreshDomainStates() {
@@ -160,7 +160,8 @@ function applyClientStateForGeneration(currentGeneration: number, snapshot: Clie
 }
 
 function applyClientState(snapshot: ClientStateSnapshot) {
-  if (probeHandle && snapshot.state === 'ready' && clientState.value.state !== 'ready') syncImageRoute()
+  if (probeHandle && snapshot.state === 'ready' && clientState.value.state !== 'ready')
+    syncImageRoute()
   clientState.value = snapshot
   if (snapshot.state === 'ready') {
     void refreshDomainStates()

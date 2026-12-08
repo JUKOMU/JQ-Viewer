@@ -9,5 +9,7 @@ export function checkImageRequest(signal: AbortSignal) {
 
 /** 原生取消接口只要求唯一标识；getRandomValues 在项目支持的旧 WebView 上也可用。 */
 export function createImageRequestId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('')
 }

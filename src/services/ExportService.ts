@@ -143,9 +143,8 @@ function sanitizeSegmentValue(segment: string, maxLength = 255): string {
   for (const character of sanitized) {
     const units = character.length
     const point = character.codePointAt(0)!
-    const length = exportPlatform === 'windows'
-      ? units
-      : point <= 0x7f ? 1 : point <= 0x7ff ? 2 : units + 2
+    const length =
+      exportPlatform === 'windows' ? units : point <= 0x7f ? 1 : point <= 0x7ff ? 2 : units + 2
     if (maxLength < length) break
     maxLength -= length
     end += units
@@ -292,9 +291,8 @@ function renderTemplateValue(
   let result = template
   for (const v of TEMPLATE_VARS) {
     const value = v.render(data)
-    result = result.replace(
-      new RegExp(escapeRegex(v.key), 'g'),
-      () => (sanitizeValues ? sanitizeSegmentValue(value) : value),
+    result = result.replace(new RegExp(escapeRegex(v.key), 'g'), () =>
+      sanitizeValues ? sanitizeSegmentValue(value) : value,
     )
   }
   return renderTagConditions(result, data.tags, sanitizeValues ? sanitizeSegmentValue : undefined)
@@ -356,9 +354,7 @@ function normalizeExportRelativePath(relativePath: string, format: ExportFormat)
   const fileIndex = rawSegments.length - 1
   const cleanSegments = rawSegments
     .map((segment, index) =>
-      index === fileIndex
-        ? sanitizeFileNameValue(segment, format)
-        : sanitizeSegmentValue(segment),
+      index === fileIndex ? sanitizeFileNameValue(segment, format) : sanitizeSegmentValue(segment),
     )
     .filter((segment, index) => index === fileIndex || segment.length > 0)
 
@@ -451,7 +447,10 @@ export const ExportService = {
 
   // ---- 设置读写 ----
 
-  async initialize(store: ExportPreferencesStore, platform: RuntimePlatform = 'windows'): Promise<void> {
+  async initialize(
+    store: ExportPreferencesStore,
+    platform: RuntimePlatform = 'windows',
+  ): Promise<void> {
     preferences = await store.get()
     preferencesStore = store
     exportPlatform = platform

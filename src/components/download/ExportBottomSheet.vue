@@ -461,8 +461,10 @@ async function onBrowseFolder() {
       const selection = { folderRef: result.ref, displayPath: path }
       await ExportService.setExportFolder(selection)
       if (pathEdited.value) {
-        const previousRoot = (exportFolder.value?.displayPath ?? exportPath.value)
-          .replace(/\\/g, '/').replace(/\/+$/, '') + '/'
+        const previousRoot =
+          (exportFolder.value?.displayPath ?? exportPath.value)
+            .replace(/\\/g, '/')
+            .replace(/\/+$/, '') + '/'
         const edited = editedPath.value.replace(/\\/g, '/')
         if (edited.startsWith(previousRoot)) {
           editedPath.value = path + edited.slice(previousRoot.length)

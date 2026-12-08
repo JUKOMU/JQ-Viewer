@@ -27,7 +27,8 @@ export function createResourceResolver(fetcher: BackendFetch): ResourceResolver 
             void fetcher(`/remote-image/cancel?requestId=${requestId}`, { method: 'POST' })
               .then((response) => {
                 if (!response.ok) throw new Error(`取消封面请求失败：${response.status}`)
-              }).catch((error) => console.warn('取消阅读快照封面请求失败', error))
+              })
+              .catch((error) => console.warn('取消阅读快照封面请求失败', error))
           }
           signal.addEventListener('abort', abort, { once: true })
           try {

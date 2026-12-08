@@ -15,7 +15,11 @@
             :class="{ 'resume-visible': resumeCard && titleReady, 'resume-closing': closingResume }"
             @animationend.self="finishDismissResume"
           >
-            <div class="home-title" :aria-hidden="resumeCard && titleReady ? true : undefined" @click="reDisplay">
+            <div
+              class="home-title"
+              :aria-hidden="resumeCard && titleReady ? true : undefined"
+              @click="reDisplay"
+            >
               <span class="title-text">{{ displayText }}</span>
               <span v-if="cursorVisible" class="title-cursor">|</span>
             </div>
@@ -55,10 +59,12 @@ const readerResume = inject(readerResumeKey)!
 const resumeCard = shallowRef(readerResume.snapshot.value)
 const closingResume = ref(false)
 const resumeRoute = computed(() => resumeCard.value && router.resolve(resumeCard.value.fullPath))
-const resumeTitle = computed(() => resumeCard.value?.title ||
-  (resumeRoute.value?.query.title as string) || '未命名作品')
-const resumeCoverUrl = computed(() => resumeCard.value?.coverUrl ||
-  (resumeRoute.value?.query.coverUrl as string))
+const resumeTitle = computed(
+  () => resumeCard.value?.title || (resumeRoute.value?.query.title as string) || '未命名作品',
+)
+const resumeCoverUrl = computed(
+  () => resumeCard.value?.coverUrl || (resumeRoute.value?.query.coverUrl as string),
+)
 
 watch(readerResume.snapshot, (snapshot) => {
   if (!closingResume.value) {
@@ -201,13 +207,21 @@ const reDisplay = async () => {
 }
 
 @keyframes resume-push {
-  from { transform: translateX(0); }
-  to { transform: translateX(-100%); }
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
 }
 
 @keyframes resume-return {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(0); }
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 
 @media (min-width: 768px) {

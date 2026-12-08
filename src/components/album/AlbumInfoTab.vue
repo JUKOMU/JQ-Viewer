@@ -176,7 +176,12 @@
             @click="$emit('navigate-album', related)"
           >
             <div class="related-cover-wrap">
-              <LoadableImage :src="related.coverUrl" :alt="related.title" class="related-cover" album-cover />
+              <LoadableImage
+                :src="related.coverUrl"
+                :alt="related.title"
+                class="related-cover"
+                album-cover
+              />
             </div>
             <p class="related-title">{{ related.title }}</p>
           </div>

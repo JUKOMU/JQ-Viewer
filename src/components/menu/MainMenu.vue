@@ -31,7 +31,12 @@
       <IonHeader class="ion-no-border menu-header">
         <div class="menu-header-row">
           <div class="menu-hero-layout">
-            <button type="button" class="menu-hero" :aria-label="accountButtonLabel" @click="handleAccountClick" />
+            <button
+              type="button"
+              class="menu-hero"
+              :aria-label="accountButtonLabel"
+              @click="handleAccountClick"
+            />
             <span class="menu-avatar-wrap">
               <LoadableImage
                 v-if="isLoggedIn && userInfo"

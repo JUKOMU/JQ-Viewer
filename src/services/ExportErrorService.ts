@@ -63,24 +63,21 @@ function runtimeErrorMessage(code: string): string | undefined {
   return undefined
 }
 
-export function getExportErrorMessage(
-  code: unknown,
-  context: ExportErrorContext = 'task',
-): string {
+export function getExportErrorMessage(code: unknown, context: ExportErrorContext = 'task'): string {
   const normalized = normalizedCode(code)
   if (!normalized) return contextFallbacks[context]
-  return exportErrorMessages[normalized] ?? runtimeErrorMessage(normalized) ?? contextFallbacks[context]
+  return (
+    exportErrorMessages[normalized] ?? runtimeErrorMessage(normalized) ?? contextFallbacks[context]
+  )
 }
 
-export function getExportErrorMessageFrom(
-  error: unknown,
-  context: ExportErrorContext,
-): string {
+export function getExportErrorMessageFrom(error: unknown, context: ExportErrorContext): string {
   const normalized = errorCode(error)
   // Android 适配器会在归一化的错误中保留原生业务错误码。
   if (normalized === 'INTERNAL' && error instanceof Error) {
     const causeCode = errorCode(error.cause)
-    if (causeCode && Object.hasOwn(exportErrorMessages, causeCode)) return exportErrorMessages[causeCode]
+    if (causeCode && Object.hasOwn(exportErrorMessages, causeCode))
+      return exportErrorMessages[causeCode]
   }
   return normalized ? getExportErrorMessage(normalized, context) : contextFallbacks[context]
 }

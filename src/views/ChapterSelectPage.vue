@@ -25,21 +25,38 @@
               :key="ch.chapterId"
               class="chapter-card downloaded"
             >
-              <button type="button" class="chapter-open" :aria-label="`阅读 ${chapterNum(ch)} ${ch.chapterId}`"
-                @click="openLocalChapter(ch)" />
+              <button
+                type="button"
+                class="chapter-open"
+                :aria-label="`阅读 ${chapterNum(ch)} ${ch.chapterId}`"
+                @click="openLocalChapter(ch)"
+              />
               <span class="chapter-num">{{ chapterNum(ch) }}</span>
               <span class="chapter-title">{{ ch.chapterId }}</span>
               <span v-if="ch.totalPages > 0" class="chapter-pages">{{ ch.totalPages }} 页</span>
               <span class="source-row">
-                <span v-if="ch.downloadTask && !isRetainedDownload(ch.downloadTask)" class="source-chip image">图片</span>
-                <span v-if="ch.downloadTask && isRetainedDownload(ch.downloadTask)" class="source-chip">
+                <span
+                  v-if="ch.downloadTask && !isRetainedDownload(ch.downloadTask)"
+                  class="source-chip image"
+                  >图片</span
+                >
+                <span
+                  v-if="ch.downloadTask && isRetainedDownload(ch.downloadTask)"
+                  class="source-chip"
+                >
                   {{ retainedDeletionFiles(ch.downloadTask)[0]?.format.toUpperCase() }}
                   {{ retainedFileStatusLabel(ch.downloadTask) }}
                 </span>
                 <span v-if="ch.sources.cbz" class="source-chip cbz">CBZ</span>
                 <span v-if="ch.sources.pdf" class="source-chip pdf">PDF</span>
               </span>
-              <LoadableImage v-if="chapterCover(ch)" :src="chapterCover(ch)!" class="chapter-thumb" alt="" album-cover />
+              <LoadableImage
+                v-if="chapterCover(ch)"
+                :src="chapterCover(ch)!"
+                class="chapter-thumb"
+                alt=""
+                album-cover
+              />
             </div>
           </div>
 
@@ -59,15 +76,24 @@
               class="chapter-card"
               :class="{ downloaded: downloadedIds.has(meta.id) }"
             >
-              <button type="button" class="chapter-open" :aria-label="`阅读第${meta.sortOrder}话 ${meta.title}`"
-                @click="onOpenChapter(meta)" />
+              <button
+                type="button"
+                class="chapter-open"
+                :aria-label="`阅读第${meta.sortOrder}话 ${meta.title}`"
+                @click="onOpenChapter(meta)"
+              />
               <span class="chapter-num">第{{ meta.sortOrder }}话</span>
               <span class="chapter-title">{{ meta.title }}</span>
               <span v-if="downloadedIds.has(meta.id)" class="chapter-pages"
                 >{{ getDownloadedPages(meta.id) }} 页</span
               >
               <span v-if="downloadedIds.has(meta.id)" class="source-row">
-                <span v-if="downloadedMap.get(meta.id)?.downloadTask && !isRetainedDownload(downloadedMap.get(meta.id)!.downloadTask!)" class="source-chip image"
+                <span
+                  v-if="
+                    downloadedMap.get(meta.id)?.downloadTask &&
+                    !isRetainedDownload(downloadedMap.get(meta.id)!.downloadTask!)
+                  "
+                  class="source-chip image"
                   >图片</span
                 >
                 <span v-if="downloadedMap.get(meta.id)?.sources.cbz" class="source-chip cbz"
@@ -112,7 +138,12 @@ import {
   IonToolbar,
 } from '@ionic/vue'
 import { getImageUrl, JmcomicService, sanitizeError, showToast } from '@/services/JmcomicService'
-import { isRetainedDownload, retainedDeletionFiles, retainedFileStatusLabel, verifyRetainedDownloads } from '@/services/RetainedDownloadService'
+import {
+  isRetainedDownload,
+  retainedDeletionFiles,
+  retainedFileStatusLabel,
+  verifyRetainedDownloads,
+} from '@/services/RetainedDownloadService'
 import { ChapterSourceService, type ChapterSourceSummary } from '@/services/ChapterSourceService'
 import type { PhotoMeta } from '@/services/JmcomicTypes'
 import { arrowBack } from 'ionicons/icons'
@@ -183,7 +214,11 @@ const toggleMode = async () => {
 
 const openLocalChapter = async (chapter: LocalChapter) => {
   const retained = chapter.downloadTask && isRetainedDownload(chapter.downloadTask)
-  const source = await ChapterSourceService.resolve(albumId.value, chapter.chapterId, retained ? 'download' : 'preferred')
+  const source = await ChapterSourceService.resolve(
+    albumId.value,
+    chapter.chapterId,
+    retained ? 'download' : 'preferred',
+  )
   if (!source) {
     await showToast('该章节文件不可用，请刷新查看文件状态', 'medium')
     return
@@ -229,14 +264,17 @@ onMounted(async () => {
   const sources = await ChapterSourceService.getAlbumSources(albumId.value).catch(
     () => new Map<string, ChapterSourceSummary>(),
   )
-  const downloads = [...sources.values()].flatMap((summary) => summary.download ? [summary.download] : [])
+  const downloads = [...sources.values()].flatMap((summary) =>
+    summary.download ? [summary.download] : [],
+  )
   let verified = downloads
   try {
     verified = await verifyRetainedDownloads(downloads)
   } catch (error) {
     // 文件校验失败仍保留章节入口，下一次打开时重新验证来源。
-    verified = downloads.map((task) => isRetainedDownload(task)
-      ? { ...task, retainedFileStatus: 'unknown' as const } : task)
+    verified = downloads.map((task) =>
+      isRetainedDownload(task) ? { ...task, retainedFileStatus: 'unknown' as const } : task,
+    )
     await showToast(sanitizeError(error, '保留文件校验失败，请重试'), 'danger')
   }
   for (const task of verified) sources.get(task.chapterId)!.download = task
@@ -415,7 +453,7 @@ onMounted(async () => {
   margin-top: 6px;
 }
 
-.chapter-thumb:not([data-state="loaded"]) {
+.chapter-thumb:not([data-state='loaded']) {
   aspect-ratio: 3 / 4;
 }
 

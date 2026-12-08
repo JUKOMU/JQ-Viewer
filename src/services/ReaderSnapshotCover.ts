@@ -19,8 +19,10 @@ async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal)
   try {
     const source = new URL(url, window.location.href)
     const remoteImage = getRuntime().resources.readRemoteImage
-    const isRemote = /^https?:$/.test(source.protocol) &&
-      source.origin !== window.location.origin && source.hostname !== 'jqviewer.local'
+    const isRemote =
+      /^https?:$/.test(source.protocol) &&
+      source.origin !== window.location.origin &&
+      source.hostname !== 'jqviewer.local'
     if (isRemote && remoteImage.available) {
       // 远程图片可能允许 img 展示却禁止跨域 fetch，交给原生 HTTP 取得字节。
       blob = await remoteImage.api.getBlob(url, {
@@ -45,7 +47,8 @@ async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal)
       signal.addEventListener('abort', abort, { once: true })
       reader.onloadend = () => {
         signal.removeEventListener('abort', abort)
-        if (signal.aborted || reader.error) reject(signal.aborted ? imageAbortReason(signal) : reader.error)
+        if (signal.aborted || reader.error)
+          reject(signal.aborted ? imageAbortReason(signal) : reader.error)
         else resolve(reader.result as string)
       }
       reader.readAsDataURL(blob)
@@ -70,8 +73,16 @@ async function readCover(url: string, isThumbnail: boolean, signal: AbortSignal)
 }
 
 /** JM 封面先读当前线路，失败后仅在本次快照请求内尝试其他线路。 */
-export async function loadReaderSnapshotCover(url: string, isThumbnail: boolean, signal: AbortSignal): Promise<string> {
-  if (!isThumbnail && initialImageRouteRead.value && isRemoteAlbumCover(new URL(url, window.location.href))) {
+export async function loadReaderSnapshotCover(
+  url: string,
+  isThumbnail: boolean,
+  signal: AbortSignal,
+): Promise<string> {
+  if (
+    !isThumbnail &&
+    initialImageRouteRead.value &&
+    isRemoteAlbumCover(new URL(url, window.location.href))
+  ) {
     await initialImageRouteRead.value
   }
   const firstUrl = isThumbnail ? url : selectedAlbumCoverUrl(url)

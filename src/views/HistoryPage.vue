@@ -117,7 +117,12 @@
                         @click="handleBrowseCardClick(item)"
                       >
                         <div class="card-cover-wrap">
-                          <LoadableImage :src="item.coverUrl" class="card-cover" alt="" album-cover />
+                          <LoadableImage
+                            :src="item.coverUrl"
+                            class="card-cover"
+                            alt=""
+                            album-cover
+                          />
                         </div>
                         <div class="card-body">
                           <h3 class="card-title">{{ item.albumTitle }}</h3>

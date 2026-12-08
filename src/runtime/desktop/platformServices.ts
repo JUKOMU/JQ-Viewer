@@ -661,7 +661,9 @@ function createLocalFileService(events: BackendEvents, fetcher: BackendFetch): L
         fileRef: String(file),
       }),
     getPdfInfo: (file) =>
-      requestBackend<{ pageCount: number; fileName?: string }>(fetcher, 'getPdfInfo', { fileRef: String(file) }),
+      requestBackend<{ pageCount: number; fileName?: string }>(fetcher, 'getPdfInfo', {
+        fileRef: String(file),
+      }),
     getCbzInfo: (file) => requestBackend(fetcher, 'getCbzInfo', { fileRef: String(file) }),
     onProgress: (handler) => events.onExportProgress(handler),
   }

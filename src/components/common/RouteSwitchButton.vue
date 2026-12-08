@@ -224,7 +224,7 @@ import { useApiRoute } from '@/composables/useApiRoute'
 import { useTimedReveal } from '@/composables/useTimedReveal'
 import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 import { JmcomicService } from '@/services/JmcomicService'
-import { SettingsStore } from '@/services/SettingsService'
+import { applyImageRoutePreference, refreshImageRouteSettings, SettingsStore } from '@/services/SettingsService'
 import type { NetworkProbeEvent } from '@/services/JmcomicTypes'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
 import { leftMenuOpen } from '@/composables/useSideMenuState'
@@ -240,8 +240,8 @@ const measuringDomains = ref(false)
 const measuringDomain = ref('')
 const imageHosts = ref<string[]>([])
 const imageHostResults = ref<Record<string, { available: boolean; bytesPerSecond: number }>>({})
-const imageRouteMode = ref<'auto' | 'manual'>('auto')
-const imageRouteHost = ref('')
+const imageRouteMode = computed(SettingsStore.getImageRouteMode)
+const imageRouteHost = computed(SettingsStore.getImageRouteHost)
 const imageRouteSettingsReady = ref(false)
 const imageRouteSelecting = ref(false)
 const imageMeasuring = ref(false)
@@ -345,30 +345,16 @@ function openPicker() {
     .finally(() => {
       probing.value = false
     })
-  void Promise.allSettled([
-    JmcomicService.getImageRouteCandidates(),
-    JmcomicService.getImageRoutePreference(),
-  ])
-    .then(([imageCandidatesResult, settingsResult]) => {
-      if (imageCandidatesResult.status === 'fulfilled') {
-        imageHosts.value = imageCandidatesResult.value.hosts
-      } else {
-        imageRouteError.value = normalizeRuntimeError(
-          imageCandidatesResult.reason,
-          '获取图片线路失败',
-        ).message
-      }
-      if (settingsResult.status === 'fulfilled') {
-        imageRouteMode.value = settingsResult.value.imageRouteMode === 'manual' ? 'manual' : 'auto'
-        imageRouteHost.value = settingsResult.value.imageRouteHost ?? ''
-        imageRouteSettingsReady.value = true
-      } else {
-        imageRouteSettingsReady.value = false
-        imageRouteError.value = normalizeRuntimeError(
-          settingsResult.reason,
-          '获取图片线路设置失败',
-        ).message
-      }
+  void refreshImageRouteSettings()
+    .then(() => { imageRouteSettingsReady.value = true })
+    .catch(error => {
+      imageRouteSettingsReady.value = false
+      imageRouteError.value = normalizeRuntimeError(error, '获取图片线路设置失败').message
+    })
+  void JmcomicService.getImageRouteCandidates()
+    .then(({ hosts }) => { imageHosts.value = hosts })
+    .catch(error => {
+      imageRouteError.value = normalizeRuntimeError(error, '获取图片线路失败').message
     })
     .finally(() => {
       imageHostsLoading.value = false
@@ -377,8 +363,7 @@ function openPicker() {
 
 function applyImageProbeEvent(event: NetworkProbeEvent) {
   if (event.phase === 'image_route_applied' && event.imageRouteMode && event.selectedHost) {
-    imageRouteMode.value = event.imageRouteMode
-    imageRouteHost.value = event.selectedHost
+    imageRouteSettingsReady.value = true
     return
   }
   if (!event.phase.startsWith('image_route_')) return
@@ -511,10 +496,7 @@ async function selectImageRoute(mode: 'auto' | 'manual', host = imageRouteHost.v
         imageMeasuring.value = false
       }
     }
-    await JmcomicService.applyImageRoute({ mode, host })
-    SettingsStore.setImageRoute(mode, host)
-    imageRouteMode.value = mode
-    imageRouteHost.value = host
+    await applyImageRoutePreference(mode, host)
   } catch (error) {
     imageRouteError.value = normalizeRuntimeError(error, '应用图片线路失败').message
   } finally {

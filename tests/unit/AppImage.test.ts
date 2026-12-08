@@ -211,6 +211,23 @@ test('旧封面在进入视口时读取所选线路，上一张的备用线路�
   expect(first.get('img').attributes('src')).toBe(cover('b.test'))
 })
 
+test('候选查询失败时也记录已成功的所选线路，下一张失败后优先使用它', async () => {
+  SettingsStore.setImageRoute('manual', 'b.test')
+  mocks.candidates.mockRejectedValueOnce(new Error('候选查询失败'))
+  const first = mountCover('legacy.test')
+  await visibility(first.element, true)
+  await first.get('img').trigger('load')
+  await flushPromises()
+  SettingsStore.setImageRoute('manual', 'a.test')
+  mocks.candidates.mockResolvedValue({ hosts: ['a.test', 'c.test'] })
+  const next = mountCover('legacy.test')
+  await visibility(next.element, true)
+  expect(next.get('img').attributes('src')).toBe(cover('a.test'))
+  await next.get('img').trigger('error')
+  await flushPromises()
+  expect(next.get('img').attributes('src')).toBe(cover('b.test'))
+})
+
 test('优选表保留最近四条，重复成功移到首位，失败从共享表移除', () => {
   const origins = hosts.map(host => `https://${host}`)
   origins.forEach(origin => rememberImageHost(origin))

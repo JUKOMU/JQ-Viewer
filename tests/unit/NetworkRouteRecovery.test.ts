@@ -108,6 +108,7 @@ import NetworkStatusPage from '@/views/NetworkStatusPage.vue'
 import { manualOffline } from '@/runtime/onlineCapability'
 import RouteSwitchButton from '@/components/common/RouteSwitchButton.vue'
 import { disposeNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
+import { SettingsStore } from '@/services/SettingsService'
 
 let clientStateListener: ((snapshot: { state: string; timestamp: number }) => void) | undefined
 
@@ -369,6 +370,46 @@ describe('线路弹窗测速能力', () => {
 })
 
 describe('图片线路手动模式', () => {
+  test.each(['线路弹窗', '网络状态页'])('%s 的旧偏好读取不会覆盖后到的切线事件', async (entry) => {
+    let finish!: (value: unknown) => void
+    mocks.getImageRoutePreference.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const picker = entry === '线路弹窗'
+    const wrapper = picker ? mount(RouteSwitchButton) : mount(NetworkStatusPage)
+    if (picker) await wrapper.get('button.route-switch-button').trigger('click')
+    await flushPromises()
+    for (const [listener] of mocks.addNetworkProbeListener.mock.calls) {
+      listener({ phase: 'image_route_applied', imageRouteMode: 'manual', selectedHost: 'new.example' })
+    }
+    finish({ imageRouteMode: 'manual', imageRouteHost: 'old.example', albumCoverHost: 'old.example' })
+    await flushPromises()
+    const host = picker ? wrapper.findAll('.route-modal-intro strong').at(-1)! : wrapper.get('.image-route-card .summary-domain')
+    expect(host.text()).toBe('new.example')
+    expect(SettingsStore.getAlbumCoverHost()).toBe('new.example')
+    wrapper.unmount()
+  })
+
+  test('切线响应迟于另一标签页的应用事件时，弹窗和封面都保留后端当前线路', async () => {
+    let finish!: () => void
+    mocks.applyImageRoute.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['a.test', 'b.test', 'c.test'] })
+    const wrapper = mount(RouteSwitchButton)
+    await wrapper.get('button.route-switch-button').trigger('click')
+    await flushPromises()
+    await wrapper.findAllComponents({ name: 'IonItem' }).find(item => item.text().includes('b.test'))!.trigger('click')
+    expect(mocks.applyImageRoute).toHaveBeenCalledWith({ mode: 'manual', host: 'b.test' })
+    for (const host of ['b.test', 'c.test']) {
+      for (const [listener] of mocks.addNetworkProbeListener.mock.calls) {
+        listener({ phase: 'image_route_applied', imageRouteMode: 'manual', selectedHost: host })
+      }
+    }
+    mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'c.test', albumCoverHost: 'c.test' })
+    finish()
+    await flushPromises()
+    expect(wrapper.findAll('.route-modal-intro strong').at(-1)!.text()).toBe('c.test')
+    expect(SettingsStore.getAlbumCoverHost()).toBe('c.test')
+    wrapper.unmount()
+  })
+
   test.each(['', 'expired.example', 'fixed.example'])('离线自动优选按已选 Host 决定能否切换：%s', async (host) => {
     manualOffline.value = true
     mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: host })

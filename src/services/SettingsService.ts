@@ -28,8 +28,7 @@ let cachedReaderWidthPercent: number | null = null
 let confirmedReaderWidthPercent: number | null = null
 let cachedApiRouteMode: 'auto' | 'manual' = 'auto'
 let cachedApiRouteDomain = ''
-let cachedImageRouteMode: 'auto' | 'manual' = 'auto'
-let cachedImageRouteHost = ''
+const imageRoute = shallowRef<{ mode: 'auto' | 'manual'; host: string }>({ mode: 'auto', host: '' })
 let albumCoverHost = ''
 let imageRouteRevision = 0
 let appliedImageRouteRevision = 0
@@ -53,12 +52,23 @@ export function initImageRoute() {
 /** 测速完成与实际应用线路是两个动作，读取已生效的设置。 */
 export async function refreshImageRouteSettings() {
   const revision = ++imageRouteRevision
-  const route = await JmcomicService.getImageRoutePreference()
-  if (revision < appliedImageRouteRevision) return
-  appliedImageRouteRevision = revision
-  cachedImageRouteMode = route.imageRouteMode
-  cachedImageRouteHost = route.imageRouteHost
-  albumCoverHost = route.albumCoverHost
+  try {
+    const route = await JmcomicService.getImageRoutePreference()
+    if (revision < appliedImageRouteRevision) return
+    appliedImageRouteRevision = revision
+    albumCoverHost = route.albumCoverHost
+    imageRoute.value = { mode: route.imageRouteMode, host: route.imageRouteHost }
+  } catch (error) {
+    if (revision >= appliedImageRouteRevision) throw error
+  }
+}
+
+/** 请求期间若已收到更新，按后端当前偏好确认结果，避免旧响应撤销其他页面的切线。 */
+export async function applyImageRoutePreference(mode: 'auto' | 'manual', host: string) {
+  const revision = appliedImageRouteRevision
+  await JmcomicService.applyImageRoute({ mode, host })
+  if (revision === appliedImageRouteRevision) SettingsStore.setImageRoute(mode, host)
+  else await refreshImageRouteSettings()
 }
 
 /** 加载通用设置（幂等）。 */
@@ -119,19 +129,18 @@ export const SettingsStore = {
     cachedApiRouteDomain = domain
   },
   getImageRouteMode(): 'auto' | 'manual' {
-    return cachedImageRouteMode
+    return imageRoute.value.mode
   },
   getImageRouteHost(): string {
-    return cachedImageRouteHost
+    return imageRoute.value.host
   },
   getAlbumCoverHost(): string {
     return albumCoverHost
   },
   setImageRoute(mode: 'auto' | 'manual', host: string) {
     appliedImageRouteRevision = ++imageRouteRevision
-    cachedImageRouteMode = mode
-    cachedImageRouteHost = host
     albumCoverHost = host
+    imageRoute.value = { mode, host }
   },
 
   // ---- 阅读：预加载页数 ----

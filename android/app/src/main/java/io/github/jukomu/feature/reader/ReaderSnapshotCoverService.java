@@ -2,10 +2,11 @@ package io.github.jukomu.feature.reader;
 
 import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import okhttp3.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Map;
@@ -21,6 +22,7 @@ public final class ReaderSnapshotCoverService implements AutoCloseable {
     }
 
     private static final long HTTP_CACHE_BYTES = 32L * 1024 * 1024;
+    private static final Logger LOGGER = LoggerFactory.getLogger(ReaderSnapshotCoverService.class);
     private final OkHttpClient http;
     private final Map<String, CompletableFuture<Cover>> requests = new ConcurrentHashMap<>();
 
@@ -109,7 +111,7 @@ public final class ReaderSnapshotCoverService implements AutoCloseable {
         try {
             http.cache().close();
         } catch (IOException error) {
-            throw new UncheckedIOException("关闭封面 HTTP 缓存失败", error);
+            LOGGER.warn("关闭封面 HTTP 缓存失败", error);
         }
     }
 }

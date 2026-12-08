@@ -19,6 +19,13 @@ import static org.junit.Assert.assertSame;
 public class ClientSessionTest {
 
     @Test
+    public void imageRouteOptimizationDefaultsToAutoUnlessManualWasSelected() {
+        assertEquals(true, JmcomicSessionManager.isAutoImageRoute(null));
+        assertEquals(true, JmcomicSessionManager.isAutoImageRoute("auto"));
+        assertEquals(false, JmcomicSessionManager.isAutoImageRoute("manual"));
+    }
+
+    @Test
     public void savedDomainMustBePresentInCurrentDomainList() {
         assertEquals(false, JmcomicSessionManager.isSavedDomainCurrent(
             "www.expired.example", Map.of("www.current.example", -1)));

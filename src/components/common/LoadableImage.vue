@@ -128,7 +128,8 @@ async function load(signal: AbortSignal) {
       checkImageRequest(request.signal)
       state.value = 'loaded'
       if (routed) {
-        rememberImageHost(address.origin, tried.size ? undefined : hosts)
+        // 所选线路和备用线路身份已知，仅原始封面域名需要候选表确认。
+        rememberImageHost(address.origin, firstRoute || tried.size ? undefined : hosts)
       }
       emit('loaded', url)
       return

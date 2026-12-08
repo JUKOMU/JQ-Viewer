@@ -552,9 +552,9 @@ public final class Backend implements AutoCloseable {
         if (ImageHostOptimizer.contains(host)) return;
         ImageHostOptimizer.INSTANCE.optimizeAsync(executor, progress ->
                 eventHub.publish("networkProbe", NetworkProbeEvent.imageRouteProgress(
-                    progress.currentHost() == null && progress.hosts().isEmpty()
+                    progress.currentHosts().isEmpty() && progress.hosts().isEmpty()
                         ? "image_route_probing" : "image_route_progress",
-                    progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                    progress.running() && progress.currentHosts().isEmpty() && progress.hosts().isEmpty()
                         ? "开始图片线路测速" : "", progress)))
             .thenAccept(result -> {
                 if (result.selectedHost() != null
@@ -566,8 +566,8 @@ public final class Backend implements AutoCloseable {
                         result, null));
                 } else if (result.selectedHost() == null) {
                     eventHub.publish("networkProbe", NetworkProbeEvent.imageRoute(
-                        "image_route_error", "没有可用的图片线路",
-                        result, "没有可用的图片线路"));
+                        "image_route_error", "本次测速没有可用线路",
+                        result, "本次测速没有可用线路"));
                 } else {
                     eventHub.publish("networkProbe", NetworkProbeEvent.imageRoute(
                         "image_route_result", "图片线路测速完成，保留手动选择",

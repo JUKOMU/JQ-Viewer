@@ -330,7 +330,7 @@ export interface JmcomicClient {
     runId: number
     revision: number
     running: boolean
-    currentHost?: string
+    currentHosts?: string[]
     selectedHost?: string | null
     hosts: {
       host: string

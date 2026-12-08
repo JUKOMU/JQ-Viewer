@@ -478,7 +478,7 @@ export interface NetworkProbeEvent {
   runId?: number
   revision?: number
   running?: boolean
-  currentHost?: string
+  currentHosts?: string[]
   selectedHost?: string | null
   imageRouteMode?: 'auto' | 'manual'
   error?: string

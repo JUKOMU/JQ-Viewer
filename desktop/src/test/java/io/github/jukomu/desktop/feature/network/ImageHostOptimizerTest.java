@@ -5,8 +5,6 @@ import io.github.jukomu.jmcomic.core.constant.JmConstants;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
-import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -42,10 +40,6 @@ class ImageHostOptimizerTest {
             "/media/photos/1064001/00001.webp", "/media/photos/1064001/00002.webp",
             "/media/photos/1064001/00003.webp", "/media/photos/1064001/00004.webp",
             "/media/photos/1064001/00005.webp");
-        List<String> twoRounds = new ArrayList<>(paths);
-        twoRounds.addAll(paths);
-        byte[] image = Base64.getDecoder().decode(
-            "UklGRioAAABXRUJQVlA4TB0AAAAvV8JKAAcQ0f/+BwQkSf//hxH9z/jPf/7zn/+fBwA=");
         var received = new ConcurrentLinkedQueue<String>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
@@ -60,6 +54,7 @@ class ImageHostOptimizerTest {
                     exchange.sendResponseHeaders(404, -1);
                     return;
                 }
+                byte[] image = new byte[paths.indexOf(path) + 1];
                 exchange.getResponseHeaders().set("Content-Type", "image/webp");
                 exchange.sendResponseHeaders(200, image.length);
                 exchange.getResponseBody().write(image);
@@ -75,8 +70,9 @@ class ImageHostOptimizerTest {
             var single = optimizer.measureHost(goodHost);
             assertTrue(single.available());
             assertTrue(single.bytesPerSecond() > 0);
-            assertEquals(5L * image.length, single.bytes());
-            assertEquals(twoRounds, List.copyOf(received));
+            assertEquals(3, received.size());
+            assertEquals(3, received.stream().distinct().count());
+            assertEquals(received.stream().mapToLong(path -> paths.indexOf(path) + 1).sum(), single.bytes());
             received.clear();
 
             var manual = optimizer.optimizeAsync(executor, progress -> {
@@ -98,7 +94,21 @@ class ImageHostOptimizerTest {
             assertEquals(goodHost, result.selectedHost());
             assertTrue(result.hosts().stream().filter(ImageHostOptimizer.HostResult::available)
                 .allMatch(host -> host.host().equals(goodHost) && host.bytesPerSecond() > 0));
-            assertEquals(twoRounds, List.copyOf(received));
+            assertEquals(3, received.size());
+            assertEquals(3, received.stream().distinct().count());
+            assertEquals(received.stream().mapToLong(path -> paths.indexOf(path) + 1).sum(),
+                result.hosts().get(0).bytes());
+
+            String current = ImageHostOptimizer.coverHost();
+            var offline = new ImageHostOptimizer(host -> origin + "/unavailable");
+            var failed = offline.optimizeAsync(executor, progress -> {
+            }).get(10, TimeUnit.SECONDS);
+            assertNull(failed.selectedHost());
+            assertEquals(ImageHostOptimizer.candidates().size(), failed.hosts().size());
+            assertTrue(failed.hosts().stream().allMatch(host -> !host.available()
+                && host.bytesPerSecond() == 0 && host.error().contains("503")));
+            assertEquals("本次测速没有可用线路", offline.status().error());
+            assertEquals(current, ImageHostOptimizer.coverHost());
         } finally {
             resume.countDown();
             server.stop(0);

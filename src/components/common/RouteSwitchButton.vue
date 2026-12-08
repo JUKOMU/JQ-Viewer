@@ -251,7 +251,7 @@ const imageRouteHost = computed(SettingsStore.getImageRouteHost)
 const imageRouteSettingsReady = ref(false)
 const imageRouteSelecting = ref(false)
 const imageMeasuring = ref(false)
-const imageCurrentHost = ref<string | null>(null)
+const imageCurrentHosts = ref<string[]>([])
 const measuringImageHost = ref('')
 const imageHostsLoading = ref(false)
 const imageRouteError = ref('')
@@ -383,7 +383,7 @@ function applyImageProbeEvent(event: NetworkProbeEvent) {
   imageProbeRunId = event.runId
   imageProbeRevision = event.revision
   imageMeasuring.value = event.running === true
-  imageCurrentHost.value = event.running ? (event.currentHost ?? null) : null
+  imageCurrentHosts.value = event.currentHosts ?? []
   if (event.hosts) {
     imageHostResults.value = {
       ...imageHostResults.value,
@@ -391,6 +391,7 @@ function applyImageProbeEvent(event: NetworkProbeEvent) {
     }
   }
   if (event.error) imageRouteError.value = event.error
+  else if (event.phase === 'image_route_error') imageRouteError.value = event.message
   else if (!event.running) imageRouteError.value = ''
 }
 
@@ -435,6 +436,7 @@ async function handleMeasureImageHosts() {
       ...imageHostResults.value,
       ...Object.fromEntries(result.hosts.map((item) => [item.host, item])),
     }
+    if (!result.selectedHost) imageRouteError.value = '本次测速没有可用线路'
   } catch (error) {
     imageRouteError.value = normalizeRuntimeError(error, '图片线路测速失败').message
   } finally {
@@ -444,7 +446,7 @@ async function handleMeasureImageHosts() {
 
 function imageHostIsMeasuring(host: string) {
   return (
-    measuringImageHost.value === host || (imageMeasuring.value && imageCurrentHost.value === host)
+    measuringImageHost.value === host || (imageMeasuring.value && imageCurrentHosts.value.includes(host))
   )
 }
 
@@ -481,7 +483,7 @@ function imageHostStatusClass(host: string) {
 function imageHostLatencyText(host: string) {
   const result = imageHostResults.value[host]
   if (!result) return '暂无测速'
-  if (!result.available) return '不可用'
+  if (!result.available) return '本次测速失败'
   const speed = result.bytesPerSecond
   if (speed >= 1024 * 1024) return `${(speed / (1024 * 1024)).toFixed(1)} MB/s`
   if (speed >= 1024) return `${(speed / 1024).toFixed(1)} KB/s`
@@ -498,7 +500,7 @@ async function selectImageRoute(mode: 'auto' | 'manual', host = imageRouteHost.v
       try {
         const result = await JmcomicService.measureImageHosts()
         if (!result.selectedHost) {
-          imageRouteError.value = '没有可用的图片线路'
+          imageRouteError.value = '本次测速没有可用线路'
           return
         }
         host = result.selectedHost

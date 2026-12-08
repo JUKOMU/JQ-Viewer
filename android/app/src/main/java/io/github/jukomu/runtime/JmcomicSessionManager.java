@@ -162,7 +162,9 @@ public final class JmcomicSessionManager {
         }
     }
 
-    /** 未保存图片线路模式时，与设置界面一样按自动模式处理。 */
+    /**
+     * 未保存图片线路模式时，与设置界面一样按自动模式处理。
+     */
     static boolean isAutoImageRoute(String mode) {
         return !"manual".equals(mode);
     }
@@ -174,10 +176,10 @@ public final class JmcomicSessionManager {
         ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(), progress -> publishImageRouteEvent(
                 !progress.running() && progress.error() != null
                     ? "image_route_error"
-                    : progress.currentHost() == null && progress.hosts().isEmpty()
+                    : progress.currentHosts().isEmpty() && progress.hosts().isEmpty()
                       ? "image_route_probing"
                       : "image_route_progress",
-                progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                progress.running() && progress.currentHosts().isEmpty() && progress.hosts().isEmpty()
                     ? "开始图片线路测速" : "",
                 progress, null))
             .thenAccept(result -> {
@@ -190,7 +192,7 @@ public final class JmcomicSessionManager {
                     publishImageRouteEvent("image_route_result",
                         "图片线路优选完成：" + result.selectedHost(), null, result);
                 } else if (result.selectedHost() == null) {
-                    publishImageRouteEvent("image_route_error", "没有可用的图片线路", null, result);
+                    publishImageRouteEvent("image_route_error", "本次测速没有可用线路", null, result);
                 } else {
                     publishImageRouteEvent("image_route_result",
                         "图片线路测速完成，保留手动选择", null, result);

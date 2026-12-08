@@ -105,9 +105,7 @@ public class JmcomicPlugin extends Plugin {
             event.put("runId", progress.runId());
             event.put("revision", progress.revision());
             event.put("running", progress.running());
-            if (progress.currentHost() != null) {
-                event.put("currentHost", progress.currentHost());
-            }
+            event.put("currentHosts", new JSArray(progress.currentHosts()));
             if (progress.error() != null) event.put("error", progress.error());
             event.put("hosts", imageHostResultsJson(progress.hosts()));
         }
@@ -313,7 +311,7 @@ public class JmcomicPlugin extends Plugin {
     }
 
     /**
-     * 测试固定样本图片并返回各 Host 的有效性与吞吐量。
+     * 并行测量图片 Host 并返回每条线路的吞吐量或失败原因。
      */
     @PluginMethod
     public void measureImageHosts(PluginCall call) {
@@ -322,10 +320,10 @@ public class JmcomicPlugin extends Plugin {
                 progress -> notifyListeners("networkProbe", imageRouteEventJson(
                     !progress.running() && progress.error() != null
                         ? "image_route_error"
-                        : progress.currentHost() == null && progress.hosts().isEmpty()
+                        : progress.currentHosts().isEmpty() && progress.hosts().isEmpty()
                           ? "image_route_probing"
                           : "image_route_progress",
-                    progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                    progress.running() && progress.currentHosts().isEmpty() && progress.hosts().isEmpty()
                         ? "开始图片线路测速"
                         : "",
                     progress,
@@ -355,7 +353,7 @@ public class JmcomicPlugin extends Plugin {
                 response.put("hosts", items);
                 notifyListeners("networkProbe", imageRouteEventJson(
                     result.selectedHost() == null ? "image_route_error" : "image_route_result",
-                    result.selectedHost() == null ? "没有可用的图片线路" : "图片线路测速完成",
+                    result.selectedHost() == null ? "本次测速没有可用线路" : "图片线路测速完成",
                     null, result));
                 call.resolve(response);
             });

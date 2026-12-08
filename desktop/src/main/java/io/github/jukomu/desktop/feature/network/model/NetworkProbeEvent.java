@@ -20,7 +20,7 @@ public record NetworkProbeEvent(
     Long runId,
     Long revision,
     Boolean running,
-    String currentHost,
+    List<String> currentHosts,
     String selectedHost,
     List<ImageHostResult> hosts,
     String error
@@ -75,7 +75,7 @@ public record NetworkProbeEvent(
     ) {
         return new NetworkProbeEvent(phase, message, System.currentTimeMillis(), null,
             null, null, null, progress.runId(), progress.revision(), progress.running(),
-            progress.currentHost(), null, toImageHostResults(progress.hosts()), error);
+            progress.currentHosts(), null, toImageHostResults(progress.hosts()), error);
     }
 
     public static NetworkProbeEvent imageRoute(

@@ -359,7 +359,7 @@ const imageHostResults = ref<
 >([])
 const imageMeasuring = ref(false)
 const measuringImageHost = ref('')
-const imageCurrentHost = ref<string | null>(null)
+const imageCurrentHosts = ref<string[]>([])
 const imageRunId = ref(0)
 const imageRevision = ref(0)
 const imageMeasureRequestPending = ref(false)
@@ -453,7 +453,7 @@ function applyImageRouteEvent(data: {
   runId?: number
   revision?: number
   running?: boolean
-  currentHost?: string
+  currentHosts?: string[]
   selectedHost?: string | null
   imageRouteMode?: 'auto' | 'manual'
   hosts?: typeof imageHostResults.value
@@ -471,9 +471,10 @@ function applyImageRouteEvent(data: {
   imageRunId.value = data.runId
   imageRevision.value = data.revision
   imageMeasuring.value = data.running === true
-  imageCurrentHost.value = data.running ? (data.currentHost ?? null) : null
+  imageCurrentHosts.value = data.currentHosts ?? []
   if (data.hosts) imageHostResults.value = data.hosts
   if (data.error) imageRouteError.value = data.error
+  else if (data.phase === 'image_route_error') imageRouteError.value = data.message
   else if (!data.running) imageRouteError.value = ''
 }
 
@@ -487,7 +488,7 @@ async function syncImageRouteStatus(clearLocalMeasurementOnError = false) {
     if (sequence !== imageStatusQuerySequence) return
     if (clearLocalMeasurementOnError) {
       imageMeasuring.value = false
-      imageCurrentHost.value = null
+      imageCurrentHosts.value = []
     }
     imageRouteError.value = normalizeRuntimeError(error, '获取图片线路状态失败').message
   }
@@ -504,14 +505,14 @@ function imageHostStatusClass(host: string): string {
 }
 
 function imageHostIsMeasuring(host: string): boolean {
-  return imageMeasuring.value && imageCurrentHost.value === host
+  return imageMeasuring.value && imageCurrentHosts.value.includes(host)
 }
 
 /** 将图片线路测速返回的字节吞吐量转换为便于阅读的速率文本。 */
 function imageHostLatencyText(host: string): string {
   const result = imageHostResult(host)
   if (!result) return '未测速'
-  if (!result.available) return '不可用'
+  if (!result.available) return '本次测速失败'
   const speed = result.bytesPerSecond
   if (speed >= 1024 * 1024) return `${(speed / (1024 * 1024)).toFixed(1)} MB/s`
   if (speed >= 1024) return `${(speed / 1024).toFixed(1)} KB/s`
@@ -549,7 +550,7 @@ async function handleMeasureImageHosts(applySelectedHost = imageRouteMode.value 
   imageStatusQuerySequence++
   imageMeasureRequestPending.value = true
   imageMeasuring.value = true
-  imageCurrentHost.value = null
+  imageCurrentHosts.value = []
   imageHostResults.value = []
   imageRouteError.value = ''
   imageMeasureError.value = ''
@@ -558,7 +559,7 @@ async function handleMeasureImageHosts(applySelectedHost = imageRouteMode.value 
     const result = await JmcomicService.measureImageHosts()
     applyImageRouteEvent({
       phase: result.selectedHost ? 'image_route_result' : 'image_route_error',
-      message: result.selectedHost ? '图片线路测速完成' : '没有可用的图片线路',
+      message: result.selectedHost ? '图片线路测速完成' : '本次测速没有可用线路',
       runId: result.runId,
       revision: result.revision,
       running: false,
@@ -566,7 +567,7 @@ async function handleMeasureImageHosts(applySelectedHost = imageRouteMode.value 
       hosts: result.hosts,
     })
     if (!result.selectedHost) {
-      imageMeasureError.value = '没有可用的图片线路'
+      imageMeasureError.value = '本次测速没有可用线路'
       return
     }
     if (!applySelectedHost || !imageRouteSettingsReady.value) return
@@ -578,7 +579,7 @@ async function handleMeasureImageHosts(applySelectedHost = imageRouteMode.value 
     }
   } catch (error) {
     imageMeasuring.value = false
-    imageCurrentHost.value = null
+    imageCurrentHosts.value = []
     imageMeasureError.value = normalizeRuntimeError(error, '图片线路测速失败').message
   } finally {
     imageMeasureRequestPending.value = false

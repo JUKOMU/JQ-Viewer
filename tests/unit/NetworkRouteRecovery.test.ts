@@ -339,6 +339,57 @@ describe('线路弹窗测速能力', () => {
     wrapper.unmount()
   })
 
+  test.each(['线路弹窗', '网络状态页'])('%s 同时展示两条在测线路，完成一条后立即补位', async (entry) => {
+    const hosts = ['a.test', 'b.test', 'c.test']
+    mocks.getImageRouteCandidates.mockResolvedValue({ hosts })
+    const picker = entry === '线路弹窗'
+    const wrapper = picker ? mount(RouteSwitchButton) : mount(NetworkStatusPage)
+    if (picker) await wrapper.get('button.route-switch-button').trigger('click')
+    await flushPromises()
+
+    const row = (host: string) => wrapper.get(`button[aria-label="测速 ${host}"]`).element.parentElement!
+    const spinner = picker ? '.status-spinner' : '.host-spinner'
+    for (const [listener] of mocks.addNetworkProbeListener.mock.calls) {
+      listener({ phase: 'image_route_progress', runId: 1, revision: 1, running: true,
+        currentHosts: ['a.test', 'b.test'], hosts: [] })
+    }
+    await nextTick()
+    expect(hosts.map(host => !!row(host).querySelector(spinner))).toEqual([true, true, false])
+
+    for (const [listener] of mocks.addNetworkProbeListener.mock.calls) {
+      listener({ phase: 'image_route_progress', runId: 1, revision: 2, running: true,
+        currentHosts: ['a.test', 'c.test'],
+        hosts: [{ host: 'b.test', available: true, elapsedMs: 1000, bytes: 2048, bytesPerSecond: 2048 }] })
+    }
+    await nextTick()
+    expect(hosts.map(host => !!row(host).querySelector(spinner))).toEqual([true, false, true])
+    expect(row('b.test').textContent).toContain('2.0 KB/s')
+    wrapper.unmount()
+  })
+
+  test.each(['线路弹窗', '网络状态页'])('%s 全部测速失败时展示逐条结果并保留选线', async (entry) => {
+    mocks.getClientState.mockResolvedValue({ state: 'ready', timestamp: 2 })
+    mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'auto', imageRouteHost: 'saved.test' })
+    mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['saved.test', 'other.test'] })
+    const hosts = ['saved.test', 'other.test'].map(host => ({
+      host, available: false, elapsedMs: 12, bytes: 0, bytesPerSecond: 0, error: 'HTTP 503',
+    }))
+    mocks.measureImageHosts.mockResolvedValue({ runId: 1, revision: 3, selectedHost: null, hosts })
+    const picker = entry === '线路弹窗'
+    const wrapper = picker ? mount(RouteSwitchButton) : mount(NetworkStatusPage)
+    if (picker) await wrapper.get('button.route-switch-button').trigger('click')
+    await flushPromises()
+    await wrapper.get('button[aria-label="测量图片线路"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('本次测速没有可用线路')
+    for (const { host } of hosts) {
+      expect(wrapper.get(`button[aria-label="测速 ${host}"]`).element.parentElement!.textContent).toContain('本次测速失败')
+    }
+    expect(mocks.applyImageRoute).not.toHaveBeenCalled()
+    expect(SettingsStore.getImageRouteHost()).toBe('saved.test')
+    wrapper.unmount()
+  })
+
   test('图片批量测速期间仍允许切换线路', async () => {
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fixed.example', 'fast.example'] })
     mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fixed.example' })

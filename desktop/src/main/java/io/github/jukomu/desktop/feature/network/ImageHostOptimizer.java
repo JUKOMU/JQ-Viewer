@@ -10,9 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -28,9 +26,6 @@ public final class ImageHostOptimizer {
                              long bytes, long bytesPerSecond, String error) {
     }
 
-    private record RoundResult(long elapsedMs, long bytes, long bytesPerSecond) {
-    }
-
     /**
      * 完整测速结果；未选出 Host 时 selectedHost 为 null。
      */
@@ -40,20 +35,20 @@ public final class ImageHostOptimizer {
     /**
      * 当前图片线路测速状态，供事件和页面快照查询共同使用。
      */
-    public record Progress(long runId, long revision, boolean running, String currentHost,
+    public record Progress(long runId, long revision, boolean running, List<String> currentHosts,
                            List<HostResult> hosts, String error) {
     }
 
-    // 每条 CDN 线路下载同一组样本，API 线路不可用时也可以比较吞吐量。
+    // 每条线路独立从固定章节抽样，测速无需依赖 API 线路。
     private static final List<String> SAMPLE_IMAGE_PATHS = List.of(
         "/media/photos/1064001/00001.webp",
         "/media/photos/1064001/00002.webp",
         "/media/photos/1064001/00003.webp",
         "/media/photos/1064001/00004.webp",
         "/media/photos/1064001/00005.webp");
-    private static final int SAMPLE_ROUNDS = 2;
+    private static final int SAMPLES_PER_HOST = 3;
+    private static final int PARALLEL_HOSTS = 2;
     private static final long IMAGE_PROBE_TIMEOUT_SECONDS = 3;
-    private static final long HOST_PROBE_TIMEOUT_SECONDS = 32;
     private static final HttpClient IMAGE_PROBE_CLIENT = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(IMAGE_PROBE_TIMEOUT_SECONDS))
         .followRedirects(HttpClient.Redirect.NORMAL)
@@ -67,7 +62,7 @@ public final class ImageHostOptimizer {
     private final AtomicLong runIds = new AtomicLong();
     private final AtomicLong revisions = new AtomicLong();
     private volatile Progress latestProgress = new Progress(
-        0, 0, false, null, List.of(), null);
+        0, 0, false, List.of(), List.of(), null);
 
     ImageHostOptimizer(Function<String, String> origin) {
         this.origin = origin;
@@ -88,12 +83,16 @@ public final class ImageHostOptimizer {
         return host != null && candidates().contains(host);
     }
 
-    /** 已应用的 Host 位于 JM 图片列表首位；尚未优选时使用内置首项。 */
+    /**
+     * 已应用的 Host 位于 JM 图片列表首位；尚未优选时使用内置首项。
+     */
     public static synchronized String coverHost() {
         return JmConstants.DEFAULT_IMAGE_DOMAINS.get(0);
     }
 
-    /** 离线读取旧封面时，在线客户端可能还没有恢复已保存的线路。 */
+    /**
+     * 离线读取旧封面时，在线客户端可能还没有恢复已保存的线路。
+     */
     public static String coverHost(String savedHost) {
         return savedHost == null || savedHost.isBlank() ? DEFAULT_COVER_HOST : savedHost;
     }
@@ -126,7 +125,7 @@ public final class ImageHostOptimizer {
         FutureTask<Result> task;
         synchronized (fullProbeLock) {
             if (fullProbe == null || fullProbe.isDone()) {
-                fullProbe = new FutureTask<>(() -> optimize(candidates(), progressListener, true));
+                fullProbe = new FutureTask<>(() -> optimize(candidates(), progressListener));
             }
             task = fullProbe;
         }
@@ -146,148 +145,106 @@ public final class ImageHostOptimizer {
     /**
      * 仅测量指定图片 Host，不改变客户端当前 Host。
      */
-    public HostResult measureHost(String host) {
-        return optimize(List.of(host), ignored -> {
-        }, false).hosts().get(0);
+    public synchronized HostResult measureHost(String host) {
+        return probeHost(host);
     }
 
-    private synchronized Result optimize(
-        List<String> hostCandidates, Consumer<Progress> progressListener,
-        boolean publishStatus) {
+    private synchronized Result optimize(List<String> hostCandidates, Consumer<Progress> progressListener) {
         long runId = runIds.incrementAndGet();
-        long runStarted = System.nanoTime();
+        long started = System.nanoTime();
+        var remaining = hostCandidates.iterator();
+        List<String> currentHosts = new ArrayList<>(PARALLEL_HOSTS);
         List<HostResult> results = new ArrayList<>();
-        LOGGER.info("image_route operation=optimize status=started runId={} hosts={} hostCount={}",
-            runId, hostCandidates, hostCandidates.size());
-        publishProgress(runId, true, null, results, null, progressListener, publishStatus);
-        try {
-            String selectedHost = null;
-            long selectedSpeed = -1;
+        LOGGER.info("image_route operation=optimize status=started runId={} hosts={}", runId, hostCandidates);
+        publishProgress(runId, true, currentHosts, results, null, progressListener);
 
-            for (int hostIndex = 0; hostIndex < hostCandidates.size(); hostIndex++) {
-                String host = hostCandidates.get(hostIndex);
-                String baseUrl = origin.apply(host);
-                long hostStarted = System.nanoTime();
-                long hostDeadline = hostStarted + Duration.ofSeconds(HOST_PROBE_TIMEOUT_SECONDS).toNanos();
-                LOGGER.info("image_route operation=host_probe status=started runId={} host={} index={} total={}",
-                    runId, host, hostIndex + 1, hostCandidates.size());
-                publishProgress(runId, true, host, results, null, progressListener, publishStatus);
-                List<RoundResult> rounds = new ArrayList<>();
-                String errorMessage = null;
-                boolean hostTimedOut = false;
-                int timedOutRound = 0;
-                int timedOutImage = 0;
-                for (int round = 0; round < SAMPLE_ROUNDS; round++) {
-                    if (System.nanoTime() >= hostDeadline) {
-                        hostTimedOut = true;
-                        timedOutRound = round + 1;
-                        timedOutImage = 1;
-                        break;
-                    }
-                    long started = System.nanoTime();
-                    long bytes = 0;
-                    int imageIndex = 0;
-                    boolean requestLimitedByHostDeadline = false;
-                    try {
-                        for (; imageIndex < SAMPLE_IMAGE_PATHS.size(); imageIndex++) {
-                            long remainingNanos = hostDeadline - System.nanoTime();
-                            if (remainingNanos <= 0) {
-                                hostTimedOut = true;
-                                timedOutRound = round + 1;
-                                timedOutImage = imageIndex + 1;
-                                break;
-                            }
-                            requestLimitedByHostDeadline = remainingNanos
-                                <= Duration.ofSeconds(IMAGE_PROBE_TIMEOUT_SECONDS).toNanos();
-                            byte[] content = fetchImageBytesWithTimeout(
-                                baseUrl + SAMPLE_IMAGE_PATHS.get(imageIndex), remainingNanos);
-                            requestLimitedByHostDeadline = false;
-                            bytes += content.length;
-                        }
-                        if (hostTimedOut) break;
-                        long elapsedMs = Math.max(1,
-                            Duration.ofNanos(System.nanoTime() - started).toMillis());
-                        rounds.add(new RoundResult(elapsedMs, bytes, bytes * 1000 / elapsedMs));
-                    } catch (IOException | RuntimeException error) {
-                        if (requestLimitedByHostDeadline || System.nanoTime() >= hostDeadline) {
-                            hostTimedOut = true;
-                            timedOutRound = round + 1;
-                            timedOutImage = imageIndex + 1;
-                            break;
-                        }
-                        if (errorMessage == null) {
-                            errorMessage = error.getMessage() == null
-                                ? error.getClass().getSimpleName() : error.getMessage();
-                        }
-                    }
+        // 两个工作线程共用候选队列。取下一条线路和发布快照串行，实际下载在锁外进行。
+        Runnable measure = () -> {
+            while (true) {
+                String host;
+                synchronized (currentHosts) {
+                    if (Thread.currentThread().isInterrupted() || !remaining.hasNext()) return;
+                    host = remaining.next();
+                    currentHosts.add(host);
+                    publishProgress(runId, true, currentHosts, results, null, progressListener);
                 }
-                long hostElapsedMs = elapsedMs(hostStarted);
-                long elapsedMs = 0;
-                long bytes = 0;
-                long speed = 0;
-                boolean available = !hostTimedOut && !rounds.isEmpty();
-                if (available) {
-                    elapsedMs = rounds.stream().mapToLong(RoundResult::elapsedMs).sum()
-                        / rounds.size();
-                    bytes = rounds.stream().mapToLong(RoundResult::bytes).sum() / rounds.size();
-                    speed = rounds.stream().mapToLong(RoundResult::bytesPerSecond).sum()
-                        / rounds.size();
-                }
-                String resultError = hostTimedOut
-                    ? "图片 Host 测速超时：" + HOST_PROBE_TIMEOUT_SECONDS + "s"
-                    : (rounds.isEmpty() ? errorMessage : null);
-                results.add(new HostResult(host, available, available ? elapsedMs : hostElapsedMs,
-                    available ? bytes : 0, available ? speed : 0, resultError));
-                if (hostTimedOut) {
-                    LOGGER.warn("image_route operation=host_probe status=timeout runId={} host={} "
-                            + "index={} total={} elapsedMs={} rounds={} round={} image={}",
-                        runId, host, hostIndex + 1, hostCandidates.size(), hostElapsedMs, rounds.size(),
-                        timedOutRound, timedOutImage);
-                } else if (!available) {
-                    LOGGER.warn("image_route operation=host_probe status=failed runId={} host={} "
-                            + "index={} total={} elapsedMs={} rounds={} error={}",
-                        runId, host, hostIndex + 1, hostCandidates.size(), hostElapsedMs,
-                        rounds.size(), resultError);
-                } else {
-                    LOGGER.info("image_route operation=host_probe status=success runId={} host={} "
-                            + "index={} total={} elapsedMs={} rounds={} bytes={} bytesPerSecond={}",
-                        runId, host, hostIndex + 1, hostCandidates.size(), hostElapsedMs,
-                        rounds.size(), bytes, speed);
-                }
-                publishProgress(runId, true, null, results, null, progressListener, publishStatus);
-                if (available && speed > selectedSpeed) {
-                    selectedHost = host;
-                    selectedSpeed = speed;
+                HostResult result = probeHost(host);
+                synchronized (currentHosts) {
+                    currentHosts.remove(host);
+                    results.add(result);
+                    publishProgress(runId, true, currentHosts, results, null, progressListener);
                 }
             }
-            Progress completed = publishProgress(
-                runId, false, null, results, null, progressListener, publishStatus);
-            LOGGER.info("image_route operation=optimize status=completed runId={} hosts={} selectedHost={} elapsedMs={}",
-                runId, hostCandidates.size(), selectedHost, elapsedMs(runStarted));
-            return new Result(selectedHost, List.copyOf(results), runId, completed.revision());
+        };
+        try {
+            // invokeAll 将协调线程的中断传给工作线程；关闭线程池后再发布终态快照。
+            try (var workers = Executors.newFixedThreadPool(PARALLEL_HOSTS,
+                    runnable -> new Thread(runnable, "jq-viewer-image-host-probe"))) {
+                var tasks = workers.invokeAll(Collections.nCopies(PARALLEL_HOSTS, Executors.callable(measure)));
+                for (var task : tasks) task.get();
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("图片测速被中断", error);
+            } catch (ExecutionException error) {
+                throw new CompletionException(error.getCause());
+            }
+            // 结果沿用候选顺序，速度相同时优先选择排在前面的线路。
+            results.sort(Comparator.comparingInt(result -> hostCandidates.indexOf(result.host())));
+            String selectedHost = results.stream().filter(HostResult::available)
+                .max(Comparator.comparingLong(HostResult::bytesPerSecond))
+                .map(HostResult::host).orElse(null);
+            Progress completed = publishProgress(runId, false, List.of(), results,
+                selectedHost == null ? "本次测速没有可用线路" : null, progressListener);
+            LOGGER.info("image_route operation=optimize status=completed runId={} selectedHost={} elapsedMs={}",
+                runId, selectedHost, elapsedMs(started));
+            return new Result(selectedHost, completed.hosts(), runId, completed.revision());
         } catch (RuntimeException error) {
-            LOGGER.warn("image_route operation=optimize status=failed runId={} elapsedMs={} errorType={}",
-                runId, elapsedMs(runStarted), error.getClass().getSimpleName(), error);
-            publishProgress(runId, false, null, results, error.getMessage(), progressListener, publishStatus);
+            LOGGER.warn("image_route operation=optimize status=failed runId={}", runId, error);
+            publishProgress(runId, false, List.of(), results, error.getMessage(), progressListener);
             throw error;
         }
     }
 
     /**
+     * 每次独立抽取三张不同的图片，只有全部下载成功才计算吞吐量。
+     */
+    private HostResult probeHost(String host) {
+        var samples = new ArrayList<>(SAMPLE_IMAGE_PATHS);
+        Collections.shuffle(samples, ThreadLocalRandom.current());
+        long started = System.nanoTime();
+        long bytes = 0;
+        try {
+            String baseUrl = origin.apply(host);
+            for (String path : samples.subList(0, SAMPLES_PER_HOST)) {
+                bytes += fetchImageBytesWithTimeout(baseUrl + path).length;
+            }
+        } catch (IOException | IllegalArgumentException error) {
+            long elapsed = elapsedMs(started);
+            String reason = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+            LOGGER.warn("image_route operation=host_probe status=failed host={} elapsedMs={} error={}",
+                host, elapsed, reason);
+            return new HostResult(host, false, elapsed, 0, 0, reason);
+        }
+        long elapsed = Math.max(1, elapsedMs(started));
+        long speed = bytes * 1000 / elapsed;
+        LOGGER.info("image_route operation=host_probe status=success host={} elapsedMs={} bytes={} bytesPerSecond={}",
+            host, elapsed, bytes, speed);
+        return new HostResult(host, true, elapsed, bytes, speed, null);
+    }
+
+    /**
      * 图片测速使用短时限请求，避免 JM 正常下载策略延长单张图片的等待。
      */
-    private static byte[] fetchImageBytesWithTimeout(String url, long remainingNanos)
-        throws IOException {
-        long timeoutNanos = Math.min(
-            Duration.ofSeconds(IMAGE_PROBE_TIMEOUT_SECONDS).toNanos(), remainingNanos);
-        HttpRequest.Builder request = HttpRequest.newBuilder()
+    private static byte[] fetchImageBytesWithTimeout(String url) throws IOException {
+        HttpRequest request = HttpRequest.newBuilder()
             .uri(URI.create(url))
-            .timeout(Duration.ofNanos(Math.max(1, timeoutNanos)))
+            .timeout(Duration.ofSeconds(IMAGE_PROBE_TIMEOUT_SECONDS))
             .header("user-agent", JmConstants.DEFAULT_API_HEADERS.get("user-agent"))
-            .GET();
+            .GET().build();
+        // 等待完整响应体也计入单图时限。
+        var download = IMAGE_PROBE_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
         try {
-            HttpResponse<byte[]> response = IMAGE_PROBE_CLIENT.send(
-                request.build(), HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> response = download.get(IMAGE_PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IOException("图片测速请求失败：HTTP " + response.statusCode());
             }
@@ -296,9 +253,16 @@ public final class ImageHostOptimizer {
                 throw new IOException("图片测速响应为空");
             }
             return content;
+        } catch (TimeoutException error) {
+            download.cancel(true);
+            throw new IOException("单张图片测速超时", error);
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof IOException failure) throw failure;
+            throw new CompletionException(error.getCause());
         } catch (InterruptedException error) {
+            download.cancel(true);
             Thread.currentThread().interrupt();
-            throw new IOException("图片测速被中断", error);
+            throw new IllegalStateException("图片测速被中断", error);
         }
     }
 
@@ -307,12 +271,12 @@ public final class ImageHostOptimizer {
     }
 
     private Progress publishProgress(
-        long runId, boolean running, String currentHost, List<HostResult> hosts, String error,
-        Consumer<Progress> progressListener, boolean publishStatus
+        long runId, boolean running, List<String> currentHosts, List<HostResult> hosts, String error,
+        Consumer<Progress> progressListener
     ) {
         Progress progress = new Progress(
-            runId, revisions.incrementAndGet(), running, currentHost, List.copyOf(hosts), error);
-        if (publishStatus) latestProgress = progress;
+            runId, revisions.incrementAndGet(), running, List.copyOf(currentHosts), List.copyOf(hosts), error);
+        latestProgress = progress;
         progressListener.accept(progress);
         return progress;
     }

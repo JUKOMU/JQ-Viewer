@@ -184,10 +184,10 @@ public final class SystemPluginHandler {
             try {
                 result = ImageHostOptimizer.INSTANCE.optimizeAsync(Runnable::run, progress ->
                     eventPublisher.accept(NetworkProbeEvent.imageRouteProgress(
-                        progress.currentHost() == null && progress.hosts().isEmpty()
+                        progress.currentHosts().isEmpty() && progress.hosts().isEmpty()
                             ? "image_route_probing"
                             : "image_route_progress",
-                        progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
+                        progress.running() && progress.currentHosts().isEmpty() && progress.hosts().isEmpty()
                             ? "开始图片线路测速"
                             : "", progress))).join();
             } catch (RuntimeException error) {
@@ -198,8 +198,8 @@ public final class SystemPluginHandler {
             }
             eventPublisher.accept(NetworkProbeEvent.imageRoute(
                 result.selectedHost() == null ? "image_route_error" : "image_route_result",
-                result.selectedHost() == null ? "没有可用的图片线路" : "图片线路测速完成",
-                result, result.selectedHost() == null ? "没有可用的图片线路" : null));
+                result.selectedHost() == null ? "本次测速没有可用线路" : "图片线路测速完成",
+                result, result.selectedHost() == null ? "本次测速没有可用线路" : null));
             return result;
         });
     }

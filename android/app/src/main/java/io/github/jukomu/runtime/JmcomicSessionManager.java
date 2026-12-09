@@ -162,35 +162,33 @@ public final class JmcomicSessionManager {
         }
     }
 
-    /** 未保存图片线路模式时，与设置界面一样按自动模式处理。 */
+    /**
+     * 未保存图片线路模式时，与设置界面一样按自动模式处理。
+     */
     static boolean isAutoImageRoute(String mode) {
         return !"manual".equals(mode);
+    }
+
+    /** 手动全测和启动优选共用一个进度监听，由该监听发布本批次的失败事件。 */
+    public CompletableFuture<ImageHostOptimizer.Result> measureImageHosts() {
+        return ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(), progress ->
+            publishImageRouteEvent(progress.eventPhase(), progress.eventMessage(), progress, null));
     }
 
     private void scheduleImageHostOptimization() {
         if (!isAutoImageRoute(settingsStore.getString("image_route_mode"))
             || ImageHostOptimizer.contains(settingsStore.getString("image_route_host"))) return;
         if (!imageHostOptimizationStarted.compareAndSet(false, true)) return;
-        ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(), progress -> publishImageRouteEvent(
-                !progress.running() && progress.error() != null
-                    ? "image_route_error"
-                    : progress.currentHost() == null && progress.hosts().isEmpty()
-                      ? "image_route_probing"
-                      : "image_route_progress",
-                progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
-                    ? "开始图片线路测速" : "",
-                progress, null))
+        measureImageHosts()
             .thenAccept(result -> {
-                if (result.selectedHost() != null
-                    && isAutoImageRoute(settingsStore.getString("image_route_mode"))) {
+                if (result.selectedHost() == null) return;
+                if (isAutoImageRoute(settingsStore.getString("image_route_mode"))) {
                     ImageHostOptimizer.apply(result.selectedHost());
                     settingsStore.putString("image_route_host", result.selectedHost());
                     LOGGER.info("图片线路优选完成 host={} candidates={}",
                         result.selectedHost(), result.hosts().size());
                     publishImageRouteEvent("image_route_result",
                         "图片线路优选完成：" + result.selectedHost(), null, result);
-                } else if (result.selectedHost() == null) {
-                    publishImageRouteEvent("image_route_error", "没有可用的图片线路", null, result);
                 } else {
                     publishImageRouteEvent("image_route_result",
                         "图片线路测速完成，保留手动选择", null, result);

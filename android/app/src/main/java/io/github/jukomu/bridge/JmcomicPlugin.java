@@ -20,7 +20,6 @@ import okhttp3.Response;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -105,9 +104,7 @@ public class JmcomicPlugin extends Plugin {
             event.put("runId", progress.runId());
             event.put("revision", progress.revision());
             event.put("running", progress.running());
-            if (progress.currentHost() != null) {
-                event.put("currentHost", progress.currentHost());
-            }
+            event.put("currentHosts", new JSArray(progress.currentHosts()));
             if (progress.error() != null) event.put("error", progress.error());
             event.put("hosts", imageHostResultsJson(progress.hosts()));
         }
@@ -313,23 +310,12 @@ public class JmcomicPlugin extends Plugin {
     }
 
     /**
-     * 测试固定样本图片并返回各 Host 的有效性与吞吐量。
+     * 并行测量图片 Host 并返回每条线路的吞吐量或失败原因。
      */
     @PluginMethod
     public void measureImageHosts(PluginCall call) {
         call.setKeepAlive(true);
-        ImageHostOptimizer.INSTANCE.optimizeAsync(ForkJoinPool.commonPool(),
-                progress -> notifyListeners("networkProbe", imageRouteEventJson(
-                    !progress.running() && progress.error() != null
-                        ? "image_route_error"
-                        : progress.currentHost() == null && progress.hosts().isEmpty()
-                          ? "image_route_probing"
-                          : "image_route_progress",
-                    progress.running() && progress.currentHost() == null && progress.hosts().isEmpty()
-                        ? "开始图片线路测速"
-                        : "",
-                    progress,
-                    null)))
+        sessionManager.measureImageHosts()
             .whenComplete((result, failure) -> {
                 if (failure != null) {
                     android.util.Log.e(TAG, "图片线路测速失败", failure);
@@ -353,10 +339,10 @@ public class JmcomicPlugin extends Plugin {
                 response.put("runId", result.runId());
                 response.put("revision", result.revision());
                 response.put("hosts", items);
-                notifyListeners("networkProbe", imageRouteEventJson(
-                    result.selectedHost() == null ? "image_route_error" : "image_route_result",
-                    result.selectedHost() == null ? "没有可用的图片线路" : "图片线路测速完成",
-                    null, result));
+                if (result.selectedHost() != null) {
+                    notifyListeners("networkProbe", imageRouteEventJson(
+                        "image_route_result", "图片线路测速完成", null, result));
+                }
                 call.resolve(response);
             });
     }

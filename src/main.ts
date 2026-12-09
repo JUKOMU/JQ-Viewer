@@ -23,17 +23,8 @@ import '@ionic/vue/css/text-transformation.css'
 import '@ionic/vue/css/flex-utils.css'
 import '@ionic/vue/css/display.css'
 
-/**
- * Ionic Dark Mode
- * -----------------------------------------------------
- * For more info, please see:
- * https://ionicframework.com/docs/theming/dark-mode
- */
-/* @import '@ionic/vue/css/palettes/dark.always.css'; */
-/* @import '@ionic/vue/css/palettes/dark.class.css'; */
-import '@ionic/vue/css/palettes/dark.system.css'
-
-/* Theme variables */
+/* 项目配色先于全局组件样式加载，供两个运行平台共用。 */
+import './theme/jq-colors.css'
 import './theme/variables.css'
 
 const app = createApp(App).use(IonicVue, { hardwareBackButton: true }).use(router)

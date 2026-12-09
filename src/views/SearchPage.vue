@@ -1180,7 +1180,7 @@ onMounted(async () => {
   align-items: flex-start;
   justify-content: center;
   padding: calc(10px + var(--ion-safe-area-top)) 14px 14px;
-  background: rgb(16 12 10 / 0.16);
+  background: var(--jq-backdrop-search);
 }
 
 .search-overlay-panel {
@@ -1205,7 +1205,7 @@ onMounted(async () => {
   top: 0;
   z-index: 8;
   padding-bottom: 10px;
-  background: linear-gradient(180deg, #fff 0%, #fff 78%, rgb(255 255 255 / 0) 100%);
+  background: linear-gradient(180deg, var(--jq-surface-toolbar-pinned) 0%, var(--jq-surface-toolbar-pinned) 78%, var(--jq-surface-toolbar-fade) 100%);
 }
 
 .toolbar-search {
@@ -1248,14 +1248,14 @@ onMounted(async () => {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 18px;
   cursor: pointer;
   z-index: 2;
 }
 
 :deep(.card-more-btn.active) {
-  background: rgb(250 156 105 / 0.15);
-  color: #c96d3a;
+  background: var(--jq-action-menu-active-bg);
+  color: var(--jq-action-emphasis-text);
 }
 </style>

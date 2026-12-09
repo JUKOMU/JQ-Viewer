@@ -276,7 +276,7 @@ onBeforeUnmount(() => {
   bottom: 0;
   left: 0;
   right: 0;
-  background: rgb(150 120 100 / 8%);
+  background: var(--jq-loading-image-wash);
   pointer-events: none;
 }
 .image-retry {
@@ -288,8 +288,8 @@ onBeforeUnmount(() => {
   z-index: 1;
   padding: 0;
   border: 0;
-  background: var(--ion-color-light, #f4f4f4);
-  color: var(--ion-color-dark, #333);
+  background: var(--jq-loading-retry-bg);
+  color: var(--jq-loading-retry-text);
   font: inherit;
   font-size: 12px;
   cursor: pointer;

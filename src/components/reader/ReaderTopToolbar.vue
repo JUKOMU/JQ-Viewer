@@ -86,7 +86,7 @@ import {
   min-height: calc(50px + var(--jq-reader-safe-area-top, var(--ion-safe-area-top, 0px)));
   padding: 8px 14px;
   padding-top: calc(8px + var(--jq-reader-safe-area-top, var(--ion-safe-area-top, 0px)));
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--jq-reader-top-toolbar);
   backdrop-filter: blur(8px);
 }
 
@@ -107,8 +107,8 @@ import {
   height: 34px;
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.12);
-  color: #fff;
+  background: var(--jq-reader-control-bg);
+  color: var(--jq-reader-toolbar-text);
   font-size: 20px;
   flex-shrink: 0;
 }
@@ -116,7 +116,7 @@ import {
 .chapter-title {
   min-width: 0;
   flex: 1;
-  color: #fff;
+  color: var(--jq-reader-toolbar-text);
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -139,14 +139,14 @@ import {
   height: 34px;
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.12);
-  color: #fff;
+  background: var(--jq-reader-control-bg);
+  color: var(--jq-reader-toolbar-text);
   font-size: 18px;
 }
 
 .back-btn:focus-visible,
 .control-btn:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--jq-reader-focus-ring);
   outline-offset: 2px;
 }
 </style>

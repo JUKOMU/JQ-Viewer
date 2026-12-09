@@ -102,9 +102,9 @@ const resetQuery = () => {
   max-width: 1000px;
   margin: 0 auto;
   padding: 10px 16px;
-  background: #fffbf8;
+  background: var(--jq-surface-toolbar);
   border-radius: 20px;
-  box-shadow: 0 8px 22px rgb(76 42 24 / 0.12);
+  box-shadow: 0 8px 22px var(--jq-shadow-toolbar);
 }
 
 .option-section + .option-section {
@@ -113,7 +113,7 @@ const resetQuery = () => {
 
 .option-title {
   margin-bottom: 10px;
-  color: #555;
+  color: var(--jq-text-search-option);
   font-size: 13px;
 }
 
@@ -132,10 +132,10 @@ const resetQuery = () => {
   height: 30px;
   padding: 0 12px;
   border-radius: 999px;
-  background: #fff;
-  color: #555;
+  background: var(--jq-surface-action);
+  color: var(--jq-text-search-option);
   font-size: 12px;
-  border: 1px solid rgb(250, 156, 105);
+  border: 1px solid var(--jq-border-accent-selected);
   transition:
     transform 0.15s ease-out,
     background-color 0.15s ease,
@@ -144,8 +144,8 @@ const resetQuery = () => {
 
 .option-chip.active {
   transform: scale(0.97);
-  background: rgb(250, 156, 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 
 .action-row {
@@ -163,14 +163,14 @@ const resetQuery = () => {
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: #fff3ec;
-  color: rgb(237 123 62);
+  background: var(--jq-action-category-toolbar-bg);
+  color: var(--jq-action-link-accent);
   font-size: 20px;
 }
 
 .action-btn.primary {
-  background: rgb(250, 156, 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 
 .action-btn:active {

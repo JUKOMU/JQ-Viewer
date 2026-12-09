@@ -720,7 +720,7 @@ function formatBytes(bytes: number): string {
 .toolbar-title {
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 .cache-content,
@@ -739,9 +739,9 @@ function formatBytes(bytes: number): string {
 .cache-summary {
   margin: 8px 0 22px;
   padding: 14px 16px;
-  background: #fff;
+  background: var(--jq-surface-card);
   border-radius: 12px;
-  box-shadow: 0 2px 12px rgba(115, 67, 38, 0.06);
+  box-shadow: 0 2px 12px var(--jq-shadow-card);
 }
 
 .summary-main,
@@ -759,12 +759,12 @@ function formatBytes(bytes: number): string {
 .summary-capacity,
 .summary-detail,
 .group-summary {
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-size: 12px;
 }
 
 .summary-value {
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
   font-size: 18px;
   font-weight: 700;
 }
@@ -778,13 +778,13 @@ function formatBytes(bytes: number): string {
   height: 6px;
   margin-top: 12px;
   overflow: hidden;
-  background: #f0e4db;
+  background: var(--jq-progress-track);
   border-radius: 3px;
 }
 
 .usage-fill {
   height: 100%;
-  background: #e8843c;
+  background: var(--jq-progress-fill-end);
   border-radius: 3px;
   transition: width 0.3s ease;
 }
@@ -796,8 +796,8 @@ function formatBytes(bytes: number): string {
 .cache-group {
   overflow: hidden;
   border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 2px 10px rgba(115, 67, 38, 0.08);
+  background: var(--jq-surface-card);
+  box-shadow: 0 2px 10px var(--jq-shadow-card-raised);
 }
 
 .group-header {
@@ -813,7 +813,7 @@ function formatBytes(bytes: number): string {
 
 .id-tag:focus-visible,
 .group-header-meta:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: 1px;
 }
 
@@ -836,7 +836,7 @@ function formatBytes(bytes: number): string {
 
 .group-toggle-icon {
   flex-shrink: 0;
-  color: #9b5a35;
+  color: var(--jq-text-tag);
   font-size: 16px;
   transition: transform 0.24s ease;
 }
@@ -859,19 +859,19 @@ function formatBytes(bytes: number): string {
   flex-shrink: 0;
   padding: 3px 8px;
   border: 0;
-  background: #fff7f2;
-  color: #9b5a35;
+  background: var(--jq-surface-chip-light);
+  color: var(--jq-text-tag);
   font-size: 12px;
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 1px 2px rgb(113 72 45 / 0.2);
+  box-shadow: 0 1px 2px var(--jq-shadow-tag);
 }
 
 .group-title {
   padding: 0 10px 9px;
-  color: #9a7a68;
+  color: var(--jq-text-cache-group-title);
   font-size: 10px;
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -919,9 +919,9 @@ function formatBytes(bytes: number): string {
 .cache-card {
   min-width: 0;
   overflow: hidden;
-  background: #fff;
+  background: var(--jq-surface-card);
   border-radius: 8px;
-  box-shadow: 0 2px 10px rgba(115, 67, 38, 0.08);
+  box-shadow: 0 2px 10px var(--jq-shadow-card-raised);
 }
 
 .image-frame {
@@ -931,13 +931,13 @@ function formatBytes(bytes: number): string {
   padding: 0;
   overflow: hidden;
   border: 0;
-  background: #f8f1ed;
+  background: var(--jq-surface-image-frame);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
 .image-frame:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: -2px;
 }
 
@@ -961,7 +961,7 @@ function formatBytes(bytes: number): string {
 .page-number {
   min-width: 0;
   overflow: hidden;
-  color: #6d4a37;
+  color: var(--jq-text-page-number);
   font-size: 11px;
   text-align: center;
   text-overflow: ellipsis;
@@ -983,13 +983,13 @@ function formatBytes(bytes: number): string {
 }
 
 .type-badge.full {
-  background: #fff0e7;
-  color: #e8843c;
+  background: var(--jq-action-tinted-bg);
+  color: var(--jq-action-primary);
 }
 
 .type-badge.small {
-  background: #e9f5ec;
-  color: #4f9964;
+  background: var(--jq-cache-thumbnail-bg);
+  color: var(--jq-cache-thumbnail-text);
 }
 
 .state-message {
@@ -998,7 +998,7 @@ function formatBytes(bytes: number): string {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-size: 14px;
 }
 
@@ -1009,10 +1009,10 @@ function formatBytes(bytes: number): string {
 .retry-button {
   min-height: 36px;
   padding: 0 16px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 8px;
-  background: #fff;
-  color: #9b5a35;
+  background: var(--jq-surface-action);
+  color: var(--jq-text-tag);
   font: inherit;
 }
 
@@ -1025,7 +1025,7 @@ function formatBytes(bytes: number): string {
 }
 
 .cache-preview-modal::part(backdrop) {
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--jq-backdrop-cache-preview);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }

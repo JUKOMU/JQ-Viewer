@@ -1,54 +1,6 @@
 /* Ionic 主题覆盖 — 暖色调设计语言 */
 
 :root {
-  /* 主色 → 项目橙色（替代 Ionic 蓝） */
-  --ion-color-primary: #e8843c;
-  --ion-color-primary-rgb: 232, 132, 60;
-  --ion-color-primary-contrast: #ffffff;
-  --ion-color-primary-contrast-rgb: 255, 255, 255;
-  --ion-color-primary-shade: #cc7435;
-  --ion-color-primary-tint: #eb904f;
-
-  /* 次要色 */
-  --ion-color-secondary: #f0a060;
-  --ion-color-secondary-rgb: 240, 160, 96;
-  --ion-color-secondary-contrast: #ffffff;
-  --ion-color-secondary-contrast-rgb: 255, 255, 255;
-  --ion-color-secondary-shade: #d38d55;
-  --ion-color-secondary-tint: #f2aa70;
-
-  /* 中灰色 → 暖棕色 */
-  --ion-color-medium: #8c6b5a;
-  --ion-color-medium-rgb: 140, 107, 90;
-  --ion-color-medium-contrast: #ffffff;
-  --ion-color-medium-contrast-rgb: 255, 255, 255;
-  --ion-color-medium-shade: #7b5e4f;
-  --ion-color-medium-tint: #987a6b;
-
-  /* 危险色 → 项目红 */
-  --ion-color-danger: #d4533e;
-  --ion-color-danger-rgb: 212, 83, 62;
-  --ion-color-danger-contrast: #ffffff;
-  --ion-color-danger-contrast-rgb: 255, 255, 255;
-  --ion-color-danger-shade: #bb4937;
-  --ion-color-danger-tint: #d86451;
-
-  /* 成功色 */
-  --ion-color-success: #5cb85c;
-  --ion-color-success-rgb: 92, 184, 92;
-  --ion-color-success-contrast: #ffffff;
-  --ion-color-success-contrast-rgb: 255, 255, 255;
-  --ion-color-success-shade: #51a251;
-  --ion-color-success-tint: #6cbf6c;
-
-  /* 文本颜色 */
-  --ion-text-color: #3a261d;
-  --ion-text-color-rgb: 58, 38, 29;
-
-  /* 页面背景 */
-  --ion-background-color: #ffffff;
-  --ion-background-color-rgb: 255, 255, 255;
-
   /* 全局圆角 */
   --ion-border-radius: 14px;
 }
@@ -56,7 +8,7 @@
 /* 桌面滚动条外观；Android 保持触摸滚动且不显示滚动条。 */
 :root:not([data-runtime-platform='android']) * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(176 128 96 / 0.58) transparent;
+  scrollbar-color: var(--jq-desktop-scrollbar-thumb) transparent;
 }
 
 :root:not([data-runtime-platform='android']) *::-webkit-scrollbar {
@@ -71,18 +23,18 @@
 :root:not([data-runtime-platform='android']) *::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgb(176 128 96 / 0.58);
+  background: var(--jq-desktop-scrollbar-thumb);
   background-clip: padding-box;
 }
 
 :root:not([data-runtime-platform='android']) *::-webkit-scrollbar-thumb:hover {
-  background: rgb(161 109 76 / 0.76);
+  background: var(--jq-desktop-scrollbar-thumb-hover);
   background-clip: padding-box;
 }
 
 :root:not([data-runtime-platform='android']) ion-content::part(scroll) {
   scrollbar-width: thin;
-  scrollbar-color: rgb(176 128 96 / 0.58) transparent;
+  scrollbar-color: var(--jq-desktop-scrollbar-thumb) transparent;
 }
 
 :root:not([data-runtime-platform='android']) ion-content::part(scroll)::-webkit-scrollbar {
@@ -97,13 +49,13 @@
 :root:not([data-runtime-platform='android']) ion-content::part(scroll)::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgb(176 128 96 / 0.58);
+  background: var(--jq-desktop-scrollbar-thumb);
   background-clip: padding-box;
 }
 
 :root:not([data-runtime-platform='android'])
   ion-content::part(scroll)::-webkit-scrollbar-thumb:hover {
-  background: rgb(161 109 76 / 0.76);
+  background: var(--jq-desktop-scrollbar-thumb-hover);
   background-clip: padding-box;
 }
 
@@ -139,8 +91,8 @@ ion-modal.app-alert-modal {
   --height: auto;
   --max-height: calc(100% - 64px);
   --border-radius: 16px;
-  --background: #fffbf8;
-  --box-shadow: 0 14px 40px rgb(76 42 24 / 0.22);
+  --background: var(--jq-surface-popup);
+  --box-shadow: 0 14px 40px var(--jq-shadow-popup);
   --backdrop-opacity: 0.48;
 }
 
@@ -151,7 +103,7 @@ ion-modal.app-alert-modal.app-alert-modal--message {
 
 ion-modal.app-alert-modal::part(content) {
   overflow: hidden;
-  border: 1px solid rgb(232 132 60 / 0.14);
+  border: 1px solid var(--jq-border-dialog);
 }
 
 /* 应用更新说明弹窗 — 单一表面，避免 Ionic Alert 的边框叠加 */
@@ -159,8 +111,8 @@ ion-modal.update-prompt-modal {
   --width: min(520px, calc(100% - 32px));
   --height: min(720px, calc(100% - 48px));
   --border-radius: 16px;
-  --background: #fffbf8;
-  --box-shadow: 0 18px 54px rgb(76 42 24 / 0.24);
+  --background: var(--jq-surface-popup);
+  --box-shadow: 0 18px 54px var(--jq-shadow-modal);
   --backdrop-opacity: 0.48;
 }
 
@@ -180,18 +132,18 @@ ion-modal.route-switch-modal {
   --width: min(480px, calc(100% - 48px));
   --height: min(800px, calc(100% - 64px));
   --border-radius: 16px;
-  --background: #fffaf7;
-  --box-shadow: 0 18px 54px rgb(76 42 24 / 0.24);
+  --background: var(--jq-surface-route-dialog);
+  --box-shadow: 0 18px 54px var(--jq-shadow-modal);
   --backdrop-opacity: 0.48;
 }
 
 ion-modal.route-switch-modal::part(content) {
   overflow: hidden;
-  border: 1px solid #ead9cf;
+  border: 1px solid var(--jq-border-dialog-frame);
 }
 
 .release-markdown {
-  color: #6b4e3e;
+  color: var(--jq-text-prose);
   font-size: 14px;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -210,7 +162,7 @@ ion-modal.route-switch-modal::part(content) {
 .release-markdown h3,
 .release-markdown h4 {
   margin: 20px 0 8px;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-weight: 650;
   line-height: 1.35;
 }
@@ -246,15 +198,15 @@ ion-modal.route-switch-modal::part(content) {
 }
 
 .release-markdown strong {
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-weight: 650;
 }
 
 .release-markdown code {
   padding: 2px 5px;
   border-radius: 5px;
-  background: #f3e9e2;
-  color: #6a422a;
+  background: var(--jq-surface-code);
+  color: var(--jq-text-code);
   font-size: 0.92em;
 }
 
@@ -262,7 +214,7 @@ ion-modal.route-switch-modal::part(content) {
   padding: 12px 14px;
   overflow-x: auto;
   border-radius: 8px;
-  background: #f3e9e2;
+  background: var(--jq-surface-code);
 }
 
 .release-markdown pre code {
@@ -272,49 +224,49 @@ ion-modal.route-switch-modal::part(content) {
 
 .release-markdown blockquote {
   padding-inline-start: 12px;
-  border-inline-start: 3px solid #e8b083;
-  color: #8c6b5a;
+  border-inline-start: 3px solid var(--jq-border-quote);
+  color: var(--jq-text-secondary);
 }
 
 .release-markdown a {
-  color: #bd652a;
+  color: var(--jq-action-link-text);
   text-decoration: underline;
-  text-decoration-color: rgb(189 101 42 / 0.4);
+  text-decoration-color: var(--jq-action-link-underline);
   text-underline-offset: 2px;
 }
 
 /* Toast 提示 — 匹配上下文菜单风格 */
 ion-toast.warm-toast {
-  --background: #fffbf8;
-  --color: #3a261d;
+  --background: var(--jq-surface-popup);
+  --color: var(--jq-text-body);
   --border-radius: 14px;
-  --box-shadow: 0 8px 22px rgb(76 42 24 / 0.14);
+  --box-shadow: 0 8px 22px var(--jq-shadow-floating);
   --border-style: solid;
   --border-width: 1px;
-  --border-color: rgb(245 210 188 / 0.5);
+  --border-color: var(--jq-border-toolbar);
 }
 
 /* Toast 颜色变体 */
 ion-toast.toast-danger {
-  --color: #d4533e;
+  --color: var(--jq-status-danger);
 }
 
 ion-toast.toast-success {
-  --color: #5cb85c;
+  --color: var(--jq-status-success);
 }
 
 /* Popover 弹出菜单 — 匹配上下文菜单风格 */
 ion-popover {
-  --background: #fffbf8;
+  --background: var(--jq-surface-popup);
   --border-radius: 14px;
   --backdrop-opacity: 0.28;
-  --box-shadow: 0 8px 22px rgb(76 42 24 / 0.14);
+  --box-shadow: 0 8px 22px var(--jq-shadow-floating);
   --width: auto;
   --max-width: 280px;
 }
 
 ion-popover .popover-content {
-  --background: #fffbf8;
+  --background: var(--jq-surface-popup);
 }
 
 /* Refresher 下拉刷新 — 由 --ion-color-primary 自动变为橙色，无需额外设置 */

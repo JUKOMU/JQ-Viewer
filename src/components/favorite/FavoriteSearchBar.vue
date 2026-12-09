@@ -154,8 +154,8 @@ defineExpose({ focusInput })
   box-sizing: border-box;
   overflow: hidden;
   border-radius: 18px;
-  background: #fffbf8;
-  border: 1px solid rgb(85 85 85 / 0.1);
+  background: var(--jq-surface-toolbar);
+  border: 1px solid var(--jq-border-search-neutral);
 }
 
 ion-searchbar.compact-searchbar {
@@ -183,8 +183,8 @@ ion-searchbar.compact-searchbar {
   width: 36px;
   height: 36px;
   border-radius: 16px;
-  background: rgb(250 156 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 
 .submit-btn:disabled {

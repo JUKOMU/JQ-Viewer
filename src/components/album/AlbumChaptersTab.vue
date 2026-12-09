@@ -305,10 +305,10 @@ const toggleDisplayMode = () => {
 .toolbar-btn {
   height: 28px;
   padding: 0 10px;
-  border: 1px solid rgb(245 210 188 / 0.5);
+  border: 1px solid var(--jq-border-toolbar);
   border-radius: 6px;
-  background: #fffaf6;
-  color: #8a6048;
+  background: var(--jq-surface-content);
+  color: var(--jq-action-label);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -319,7 +319,7 @@ const toggleDisplayMode = () => {
 }
 
 .toolbar-btn:active {
-  background: #ffe4d1;
+  background: var(--jq-action-current-bg);
 }
 
 .toolbar-btn-icon {
@@ -332,19 +332,19 @@ const toggleDisplayMode = () => {
 }
 
 .toolbar-btn-primary {
-  background: linear-gradient(145deg, #fa9c69, #f28752);
-  color: #fff;
+  background: linear-gradient(145deg, var(--jq-action-accent), var(--jq-action-gradient-active-end));
+  color: var(--jq-action-primary-text);
   border-color: transparent;
 }
 
 .toolbar-btn-primary:active {
-  background: linear-gradient(145deg, #f28752, #e07030);
+  background: linear-gradient(145deg, var(--jq-action-gradient-active-end), var(--jq-action-accent-pressed));
 }
 
 .toolbar-btn-primary.disabled,
 .toolbar-btn.disabled {
-  background: #d0c7c0;
-  color: #9a9088;
+  background: var(--jq-action-disabled-bg);
+  color: var(--jq-control-unavailable-text);
   border-color: transparent;
   pointer-events: none;
 }
@@ -361,9 +361,9 @@ const toggleDisplayMode = () => {
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid rgb(245 210 188 / 0.5);
+  border: 1px solid var(--jq-border-toolbar);
   border-radius: 8px;
-  background: #fffaf6;
+  background: var(--jq-surface-content-card);
   cursor: pointer;
   transition:
     background-color 0.18s ease,
@@ -371,21 +371,21 @@ const toggleDisplayMode = () => {
 }
 
 .list-item:active {
-  background: #fff0e7;
+  background: var(--jq-action-item-pressed-bg);
 }
 
 .list-item.selected {
-  border-color: #fa9c69;
+  border-color: var(--jq-border-accent-selected);
 }
 
 .list-item.downloaded {
-  background: #f0faf3;
-  border-color: #6dbf87;
+  background: var(--jq-download-chapter-bg);
+  border-color: var(--jq-download-chapter-border);
 }
 
 .list-item.batch-selected {
-  border-color: #fa9c69;
-  background: #fff0e7;
+  border-color: var(--jq-border-accent-selected);
+  background: var(--jq-control-selected-tinted-bg);
 }
 
 .list-item.batch-disabled {
@@ -398,7 +398,7 @@ const toggleDisplayMode = () => {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: #5a3d2e;
+  color: var(--jq-text-list-item);
   min-width: 0;
 }
 
@@ -416,17 +416,17 @@ const toggleDisplayMode = () => {
   height: 22px;
   flex-shrink: 0;
   cursor: pointer;
-  color: #d0c7c0;
+  color: var(--jq-control-unchecked);
   font-size: 20px;
   border-radius: 50%;
 }
 
 .batch-check-inline.checked {
-  color: #ffffff;
+  color: var(--jq-action-primary-text);
 }
 
 .batch-check-inline.checked ion-icon {
-  background-color: #fa9c69;
+  background-color: var(--jq-control-check-selected-bg);
   border-radius: 50%;
   font-size: 16px;
   padding: 1px;
@@ -440,7 +440,7 @@ const toggleDisplayMode = () => {
 .check-empty {
   width: 18px;
   height: 18px;
-  border: 2px solid #d0c7c0;
+  border: 2px solid var(--jq-control-unchecked);
   border-radius: 50%;
   box-sizing: border-box;
 }
@@ -467,10 +467,10 @@ const toggleDisplayMode = () => {
   min-height: 76px;
   box-sizing: border-box;
   padding: 10px 8px;
-  border: 1px solid rgb(245 210 188 / 0.7);
+  border: 1px solid var(--jq-border-chapter-card);
   border-radius: 12px;
-  background: #fffaf6;
-  color: #5a3d2e;
+  background: var(--jq-surface-content-card);
+  color: var(--jq-text-list-item);
   text-align: center;
   transition:
     background-color 0.18s ease,
@@ -478,47 +478,47 @@ const toggleDisplayMode = () => {
 }
 
 .chapter-card.selected {
-  background: #fff0e7;
-  border-color: #fa9c69;
+  background: var(--jq-control-selected-tinted-bg);
+  border-color: var(--jq-border-accent-selected);
 }
 
 .chapter-card.downloaded {
-  background: #f0faf3;
-  border-color: #6dbf87;
+  background: var(--jq-download-chapter-bg);
+  border-color: var(--jq-download-chapter-border);
 }
 
 .chapter-card.selected.downloaded {
-  background: #fff0e7;
-  border-color: #fa9c69;
+  background: var(--jq-control-selected-tinted-bg);
+  border-color: var(--jq-border-accent-selected);
 }
 
 .chapter-card.batch-selected {
-  background: #fff0e7;
-  border-color: #fa9c69;
-  box-shadow: 0 0 0 1px #fa9c69;
+  background: var(--jq-control-selected-tinted-bg);
+  border-color: var(--jq-border-accent-selected);
+  box-shadow: 0 0 0 1px var(--jq-shadow-selection-outline);
 }
 
 .chapter-num {
   font-size: 11px;
   font-weight: 700;
-  color: #a07858;
+  color: var(--jq-text-item-caption);
   line-height: 28px; /* 与 .action-btn 高度一致，消除切换时高度跳变 */
 }
 
 .chapter-card.selected .chapter-num {
-  color: #5e8afd;
+  color: var(--jq-download-chapter-selected-text);
 }
 
 .chapter-card.downloaded .chapter-num {
-  color: #3a8c52;
+  color: var(--jq-download-chapter-text);
 }
 
 .chapter-card.selected.downloaded .chapter-num {
-  color: #e07030;
+  color: var(--jq-download-chapter-accent);
 }
 
 .chapter-card.batch-selected .chapter-num {
-  color: #e07030;
+  color: var(--jq-download-chapter-accent);
 }
 
 .chapter-card.batch-disabled {
@@ -554,29 +554,29 @@ const toggleDisplayMode = () => {
   justify-content: center;
   width: 20px;
   height: 20px;
-  border: 1px solid #d0c7c0;
+  border: 1px solid var(--jq-source-unavailable-border);
   border-radius: 6px;
-  background: #f2f0ee;
-  color: #9a9088;
+  background: var(--jq-source-unavailable-bg);
+  color: var(--jq-source-unavailable-text);
   font-size: 11px;
 }
 
 .source-chip-image {
-  border-color: #4a9fd8;
-  background: #e8f4fc;
-  color: #2d7ab5;
+  border-color: var(--jq-source-image-border);
+  background: var(--jq-source-image-bg);
+  color: var(--jq-source-image-text);
 }
 
 .source-chip-pdf {
-  border-color: #e05555;
-  background: #fdf0f0;
-  color: #c03939;
+  border-color: var(--jq-source-pdf-border);
+  background: var(--jq-source-pdf-bg);
+  color: var(--jq-source-pdf-text);
 }
 
 .source-chip-cbz {
-  border-color: #4f9168;
-  background: #edf8f1;
-  color: #397d54;
+  border-color: var(--jq-source-cbz-border);
+  background: var(--jq-source-cbz-bg);
+  color: var(--jq-source-cbz-text);
 }
 
 /* ---- 批量勾选框（网格模式） ---- */
@@ -590,7 +590,7 @@ const toggleDisplayMode = () => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: #d0c7c0;
+  color: var(--jq-control-unchecked);
   font-size: 20px;
   z-index: 1;
   transition: color 0.18s ease;
@@ -598,11 +598,11 @@ const toggleDisplayMode = () => {
 }
 
 .batch-check.checked {
-  color: #ffffff;
+  color: var(--jq-action-primary-text);
 }
 
 .batch-check.checked ion-icon {
-  background-color: #fa9c69;
+  background-color: var(--jq-control-check-selected-bg);
   border-radius: 50%;
   font-size: 16px;
   padding: 1px;
@@ -629,8 +629,8 @@ const toggleDisplayMode = () => {
   height: 28px;
   border: 0;
   border-radius: 50%;
-  background: #ffe4d1;
-  color: #e07030;
+  background: var(--jq-action-current-bg);
+  color: var(--jq-action-accent-text);
   font-size: 16px;
   transition:
     background-color 0.18s ease,
@@ -665,7 +665,7 @@ const toggleDisplayMode = () => {
   align-items: center;
   justify-content: center;
   min-height: 120px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 13px;
 }
 
@@ -677,16 +677,16 @@ const toggleDisplayMode = () => {
   justify-content: center;
   gap: 8px;
   padding: 14px 10px;
-  border: 1px solid rgb(245 210 188 / 0.3);
+  border: 1px solid var(--jq-border-skeleton);
   border-radius: 12px;
-  background: #fffaf6;
+  background: var(--jq-surface-content-card);
 }
 
 .skeleton-card .sk-line {
   height: 12px;
   width: 70%;
   border-radius: 6px;
-  background: linear-gradient(90deg, #f3ded0 25%, #ffece0 50%, #f3ded0 75%);
+  background: linear-gradient(90deg, var(--jq-skeleton-base) 25%, var(--jq-skeleton-highlight) 50%, var(--jq-skeleton-base) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.4s ease infinite;
 }

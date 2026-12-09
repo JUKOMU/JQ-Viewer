@@ -243,7 +243,7 @@ const reDisplay = async () => {
 .title-text {
   font-size: 44px;
   font-weight: 700;
-  color: #3a261d;
+  color: var(--jq-text-title);
   letter-spacing: 2px;
   transition: transform 0.3s ease-out;
   margin-bottom: 20px;
@@ -251,7 +251,7 @@ const reDisplay = async () => {
 
 .title-cursor {
   font-size: 42px;
-  color: #e87c4b;
+  color: var(--jq-text-title-cursor);
   font-weight: 400;
   animation: cursor-blink 0.7s step-end infinite;
 }

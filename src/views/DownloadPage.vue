@@ -2414,7 +2414,7 @@ const clearFailed = async () => {
   margin-bottom: 10px;
   padding: 4px 14px;
   border-radius: 18px;
-  background: #fffbf8;
+  background: var(--jq-surface-toolbar);
 }
 
 .tab-btn {
@@ -2423,7 +2423,7 @@ const clearFailed = async () => {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-tab-text);
   font-size: 12px;
   font-weight: 600;
   transition:
@@ -2432,13 +2432,13 @@ const clearFailed = async () => {
 }
 
 .tab-btn.active {
-  background: linear-gradient(145deg, #fa9c69, #f28752);
-  color: #fff;
+  background: linear-gradient(145deg, var(--jq-action-accent), var(--jq-action-gradient-active-end));
+  color: var(--jq-tab-selected-text);
 }
 
 .toolbar-action-label {
   flex: 0 0 4em;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 12px;
   line-height: 1;
   white-space: nowrap;
@@ -2453,15 +2453,15 @@ const clearFailed = async () => {
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: #fff;
-  color: #8a6048;
+  background: var(--jq-surface-action);
+  color: var(--jq-action-label);
   font-size: 16px;
   cursor: pointer;
-  box-shadow: 0 2px 10px rgba(115, 67, 38, 0.06);
+  box-shadow: 0 2px 10px var(--jq-shadow-card);
 }
 
 .sort-btn:active {
-  background: #f5d2bc;
+  background: var(--jq-action-pressed);
 }
 
 /* 分组底板比按钮上下各收进 4px，白色滑块随当前模式移动。 */
@@ -2476,7 +2476,7 @@ const clearFailed = async () => {
   position: absolute;
   inset: 4px 0;
   border-radius: 10px;
-  background: #f0e3da;
+  background: var(--jq-surface-segment-track);
 }
 
 .sort-modes::after {
@@ -2485,8 +2485,8 @@ const clearFailed = async () => {
   inset: 0 auto 0 0;
   width: 34px;
   border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 2px 10px rgba(115, 67, 38, 0.1);
+  background: var(--jq-surface-action);
+  box-shadow: 0 2px 10px var(--jq-shadow-control);
   transform: translateX(calc(var(--sort-index) * 40px));
   transition: transform 0.18s ease;
   pointer-events: none;
@@ -2502,7 +2502,7 @@ const clearFailed = async () => {
 }
 
 .sort-mode-btn.active {
-  color: #a95128;
+  color: var(--jq-control-segment-selected-text);
 }
 
 .sort-mode-btn span {
@@ -2524,7 +2524,7 @@ const clearFailed = async () => {
   align-items: center;
   justify-content: center;
   padding-top: 36vh;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .empty-icon {
@@ -2540,9 +2540,9 @@ const clearFailed = async () => {
 .storage-card {
   margin: 0 0 14px;
   padding: 14px 16px 12px;
-  background: #fff;
+  background: var(--jq-surface-card);
   border-radius: 12px;
-  box-shadow: 0 2px 12px rgba(115, 67, 38, 0.06);
+  box-shadow: 0 2px 12px var(--jq-shadow-card);
 }
 
 .storage-heading {
@@ -2558,11 +2558,11 @@ const clearFailed = async () => {
   flex: 0 0 34px;
   place-items: center;
   border-radius: 10px;
-  background: #fff0e7;
+  background: var(--jq-action-tinted-bg);
 }
 
 .storage-icon {
-  color: #e8843c;
+  color: var(--jq-action-primary);
   font-size: 18px;
 }
 
@@ -2573,7 +2573,7 @@ const clearFailed = async () => {
 
 .storage-label {
   display: block;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-size: 12px;
 }
 
@@ -2582,19 +2582,19 @@ const clearFailed = async () => {
   align-items: baseline;
   gap: 5px;
   margin-top: 2px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-size: 12px;
 }
 
 .storage-value-row strong {
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 18px;
   font-weight: 700;
 }
 
 .storage-percent {
   flex: 0 0 auto;
-  color: #e8843c;
+  color: var(--jq-progress-accent);
   font-size: 13px;
   font-weight: 700;
 }
@@ -2605,7 +2605,7 @@ const clearFailed = async () => {
   margin-top: 12px;
   overflow: hidden;
   border-radius: 3px;
-  background: #f0e4db;
+  background: var(--jq-progress-track);
 }
 
 .storage-progress-download,
@@ -2616,11 +2616,11 @@ const clearFailed = async () => {
 }
 
 .storage-progress-download {
-  background: #e8843c;
+  background: var(--jq-progress-accent);
 }
 
 .storage-progress-available {
-  background: #f8dfcd;
+  background: var(--jq-progress-storage-available);
 }
 
 .storage-meta {
@@ -2629,7 +2629,7 @@ const clearFailed = async () => {
   flex-wrap: wrap;
   gap: 4px 12px;
   margin-top: 6px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-size: 11px;
 }
 
@@ -2678,7 +2678,7 @@ const clearFailed = async () => {
   left: 50%;
   width: 100vw;
   transform: translateX(-50%);
-  background: var(--ion-background-color);
+  background: var(--jq-surface-page);
   pointer-events: none;
   content: '';
 }
@@ -2693,7 +2693,7 @@ const clearFailed = async () => {
   padding: 4px 0;
   border: 0;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -2701,7 +2701,7 @@ const clearFailed = async () => {
 }
 
 .section-toggle:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: 1px;
   border-radius: 6px;
 }
@@ -2733,7 +2733,7 @@ const clearFailed = async () => {
   justify-items: end;
   margin-inline-end: -4px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 14px;
 }
 
@@ -2744,9 +2744,9 @@ const clearFailed = async () => {
 }
 
 .completed-search-toggle.is-expanded ion-icon {
-  background: #ffe7da;
-  color: #e8843c;
-  box-shadow: 0 1px 2px rgb(113 72 45 / 0.2);
+  background: var(--jq-action-expanded-bg);
+  color: var(--jq-action-primary);
+  box-shadow: 0 1px 2px var(--jq-shadow-tag);
 }
 
 .completed-search-drawer {
@@ -2783,9 +2783,9 @@ const clearFailed = async () => {
   align-items: center;
   margin-bottom: 8px;
   padding: 2px 36px 2px var(--search-submit-start);
-  border: 1px solid rgb(250 156 105 / 0.3);
+  border: 1px solid var(--jq-border-search);
   border-radius: 15px;
-  background: #fffbf8;
+  background: var(--jq-surface-toolbar);
 }
 
 .completed-search-enter-active .completed-search-form {
@@ -2832,8 +2832,8 @@ const clearFailed = async () => {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: #fa9c69;
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
   font-size: 14px;
 }
 
@@ -2880,7 +2880,7 @@ const clearFailed = async () => {
 .completed-search-empty {
   margin: 0;
   padding: 12px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 14px;
   text-align: center;
 }
@@ -2897,7 +2897,7 @@ const clearFailed = async () => {
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  color: #fa9c69;
+  color: var(--jq-action-accent);
 }
 
 .download-list-loader {
@@ -2916,13 +2916,13 @@ const clearFailed = async () => {
 
 .browse-group-retry {
   border-radius: 6px;
-  background: #fff0e8;
-  color: #c96d3a;
+  background: var(--jq-action-retry-bg);
+  color: var(--jq-action-emphasis-text);
 }
 
 .browse-group-retry:focus-visible,
 .group-previous:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: 1px;
   border-radius: 6px;
 }
@@ -2940,11 +2940,11 @@ const clearFailed = async () => {
 
 .section-title {
   font-weight: 600;
-  color: #8a6048;
+  color: var(--jq-text-label);
 }
 
 .section-count {
-  color: #b89078;
+  color: var(--jq-text-count);
   font-weight: 500;
 }
 
@@ -2952,14 +2952,14 @@ const clearFailed = async () => {
   font-size: 12px;
   border: 0;
   background: transparent;
-  color: #d9534f;
+  color: var(--jq-action-destructive-text);
   cursor: pointer;
   padding: 2px 8px;
   border-radius: 4px;
 }
 
 .clear-btn:active {
-  background: #ffeaea;
+  background: var(--jq-action-destructive-tinted);
 }
 
 .task-card {
@@ -2974,7 +2974,7 @@ const clearFailed = async () => {
 .completed-search-toggle:focus-visible,
 .completed-search-submit:focus-visible,
 .clear-btn:focus-visible {
-  outline: 2px solid #c06f45;
+  outline: 2px solid var(--jq-focus-ring-emphasis);
   outline-offset: 2px;
 }
 

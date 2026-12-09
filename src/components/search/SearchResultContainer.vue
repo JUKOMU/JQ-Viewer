@@ -474,7 +474,7 @@ defineExpose<SearchResultContainerExposed>({
 .result-shell {
   --desktop-page-max-width: 1000px;
   margin: 12px 14px 86px;
-  color: #31251f;
+  color: var(--jq-text-search-body);
 }
 
 .result-toolbar {
@@ -486,8 +486,8 @@ defineExpose<SearchResultContainerExposed>({
   margin-bottom: 10px;
   padding: 9px 12px;
   border-radius: 18px;
-  background: #fffbf8;
-  box-shadow: 0 10px 24px rgb(76 42 24 / 0.08);
+  background: var(--jq-surface-toolbar);
+  box-shadow: 0 10px 24px var(--jq-shadow-toolbar-subtle);
 }
 
 .toolbar-main {
@@ -499,7 +499,7 @@ defineExpose<SearchResultContainerExposed>({
 
 .result-summary {
   min-width: 0;
-  color: #785947;
+  color: var(--jq-text-progress-detail);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -515,8 +515,8 @@ defineExpose<SearchResultContainerExposed>({
   flex-shrink: 0;
   padding: 3px;
   border-radius: 999px;
-  background: #fff;
-  border: 1px solid rgb(250 156 105 / 0.42);
+  background: var(--jq-surface-action);
+  border: 1px solid var(--jq-border-results-layout-control);
 }
 
 .grid-columns-switch {
@@ -538,7 +538,7 @@ defineExpose<SearchResultContainerExposed>({
   padding: 0 12px;
   border-radius: 999px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 12px;
   transition:
     background-color 0.2s ease,
@@ -551,10 +551,10 @@ defineExpose<SearchResultContainerExposed>({
   min-width: 36px;
   padding: 0 10px;
   border-radius: 999px;
-  background: #fff;
-  color: #8a6048;
+  background: var(--jq-surface-action);
+  color: var(--jq-action-label);
   font-size: 12px;
-  border: 1px solid rgb(250 156 105 / 0.42);
+  border: 1px solid var(--jq-border-results-layout-control);
   transition:
     background-color 0.2s ease,
     color 0.2s ease,
@@ -563,14 +563,14 @@ defineExpose<SearchResultContainerExposed>({
 }
 
 .mode-btn.active {
-  background: rgb(250 156 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 
 .grid-columns-btn.active {
-  background: rgb(250 156 105);
-  color: #fff;
-  border-color: rgb(250 156 105);
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
+  border-color: var(--jq-border-accent-selected);
 }
 
 .mode-btn:active,
@@ -587,7 +587,7 @@ defineExpose<SearchResultContainerExposed>({
 }
 
 .pull-indicator {
-  color: #9b6e57;
+  color: var(--jq-loading-pull-text);
   pointer-events: none;
   transition:
     transform 0.18s ease,
@@ -618,16 +618,16 @@ defineExpose<SearchResultContainerExposed>({
 
 .pull-indicator-row.ready .pull-arrow {
   transform: rotate(180deg);
-  color: #fa9c69;
+  color: var(--jq-loading-indicator);
 }
 
 .pull-indicator-row.active {
-  color: #8e644c;
+  color: var(--jq-loading-pull-active-text);
 }
 
 .pull-indicator-row.loading,
 .pull-indicator-row.ready {
-  color: #fa9c69;
+  color: var(--jq-loading-indicator);
 }
 
 .result-content {
@@ -641,23 +641,23 @@ defineExpose<SearchResultContainerExposed>({
   min-height: 220px;
   padding: 24px;
   border-radius: 24px;
-  background: linear-gradient(145deg, #fff8f2, #fff0e6);
-  color: #8a6048;
+  background: linear-gradient(145deg, var(--jq-surface-loading-start), var(--jq-surface-loading-end));
+  color: var(--jq-text-label);
   text-align: center;
 }
 
 .state-card.error {
   flex-direction: column;
   gap: 14px;
-  color: #a43d2c;
+  color: var(--jq-status-search-error);
 }
 
 .retry-btn {
   height: 34px;
   padding: 0 18px;
   border-radius: 999px;
-  background: rgb(250 156 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 
 .result-list {
@@ -674,8 +674,8 @@ defineExpose<SearchResultContainerExposed>({
   min-height: 108px;
   padding: 0 10px 0 0;
   border-radius: 12px;
-  background: #fffaf6;
-  box-shadow: 5px 12px 28px rgb(76 42 24 / 0.2);
+  background: var(--jq-surface-content-card);
+  box-shadow: 5px 12px 28px var(--jq-shadow-content-card);
   transition: transform 0.16s ease;
 }
 
@@ -697,7 +697,7 @@ defineExpose<SearchResultContainerExposed>({
   height: 18px;
   flex-shrink: 0;
   transform: translateY(-50%);
-  accent-color: #bf8350;
+  accent-color: var(--jq-control-checkbox-accent);
 }
 .multi-selected {
   opacity: 1 !important;
@@ -715,7 +715,7 @@ defineExpose<SearchResultContainerExposed>({
   align-items: center;
   justify-content: center;
   min-height: 52px;
-  color: #fa9c69;
+  color: var(--jq-loading-indicator);
 }
 
 .grid-loader {
@@ -726,14 +726,14 @@ defineExpose<SearchResultContainerExposed>({
   position: relative;
   overflow: hidden;
   border-radius: 12px;
-  background: #fffaf6;
-  box-shadow: 5px 12px 28px rgb(76 42 24 / 0.2);
+  background: var(--jq-surface-content-card);
+  box-shadow: 5px 12px 28px var(--jq-shadow-content-card);
   transition: transform 0.16s ease;
 }
 
 .list-card.downloaded,
 .grid-card.downloaded {
-  background: #f0faf3;
+  background: var(--jq-download-chapter-bg);
 }
 
 .list-card.entry-removing,
@@ -755,7 +755,7 @@ defineExpose<SearchResultContainerExposed>({
 .cover-wrap {
   overflow: hidden;
   border-radius: 6px;
-  background: linear-gradient(145deg, #f3ded0, #ffece0);
+  background: linear-gradient(145deg, var(--jq-cover-placeholder-start), var(--jq-cover-placeholder-end));
 }
 
 .list-card .cover-wrap {
@@ -800,7 +800,7 @@ defineExpose<SearchResultContainerExposed>({
   display: -webkit-box;
   overflow: hidden;
   margin: 0;
-  color: #30201a;
+  color: var(--jq-text-content-title);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.4;
@@ -814,7 +814,7 @@ defineExpose<SearchResultContainerExposed>({
 }
 
 .item-meta {
-  color: #876653;
+  color: var(--jq-text-metadata);
   font-size: 11px;
   line-height: 1.35;
   flex-shrink: 0;
@@ -830,13 +830,13 @@ defineExpose<SearchResultContainerExposed>({
   position: absolute;
   right: 8px;
   bottom: 4px;
-  color: rgb(154 122 103 / 0.6);
+  color: var(--jq-text-item-serial);
   font-size: 9px;
   line-height: 1.3;
 }
 
 .grid-card .item-serial {
-  color: rgb(154 122 103 / 0.6);
+  color: var(--jq-text-item-serial);
   font-size: 9px;
   line-height: 1.3;
   padding: 0 9px 8px;
@@ -848,8 +848,8 @@ defineExpose<SearchResultContainerExposed>({
   overflow: hidden;
   padding: 3px 7px;
   border-radius: 999px;
-  background: #fff0e7;
-  color: #9b5a35;
+  background: var(--jq-surface-tag);
+  color: var(--jq-text-tag);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -857,7 +857,7 @@ defineExpose<SearchResultContainerExposed>({
 
 .tag-more {
   background: transparent;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-weight: 600;
 }
 

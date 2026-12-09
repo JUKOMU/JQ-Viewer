@@ -359,9 +359,9 @@ const onCardClick = () => {
   gap: 10px;
   min-height: 108px;
   padding: 0 10px 0 0;
-  background: #fffaf6;
+  background: var(--jq-surface-content-card);
   border-radius: 12px;
-  box-shadow: 5px 12px 28px rgb(76 42 24 / 0.2);
+  box-shadow: 5px 12px 28px var(--jq-shadow-content-card);
   position: relative;
   user-select: none;
   transition: transform 0.16s ease;
@@ -384,7 +384,7 @@ const onCardClick = () => {
   height: 18px;
   flex-shrink: 0;
   transform: translateY(-50%);
-  accent-color: #bf8350;
+  accent-color: var(--jq-control-checkbox-accent);
 }
 
 .card.clickable {
@@ -398,7 +398,7 @@ const onCardClick = () => {
   align-self: flex-start;
   border-radius: 6px;
   overflow: hidden;
-  background: linear-gradient(145deg, #f3ded0, #ffece0);
+  background: linear-gradient(145deg, var(--jq-cover-placeholder-start), var(--jq-cover-placeholder-end));
 }
 
 .cover {
@@ -410,8 +410,8 @@ const onCardClick = () => {
 .cover-placeholder {
   width: 100%;
   height: 100%;
-  background: linear-gradient(145deg, #f3ded0, #ffece0);
-  color: #b89a84;
+  background: linear-gradient(145deg, var(--jq-cover-placeholder-start), var(--jq-cover-placeholder-end));
+  color: var(--jq-text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -447,7 +447,7 @@ const onCardClick = () => {
   display: -webkit-box;
   overflow: hidden;
   margin: 0;
-  color: #30201a;
+  color: var(--jq-text-content-title);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.4;
@@ -460,8 +460,8 @@ const onCardClick = () => {
   align-items: center;
   gap: 3px;
   font-size: 10px;
-  color: #8a6048;
-  background: #f0ede8;
+  color: var(--jq-text-label);
+  background: var(--jq-surface-chip-neutral);
   padding: 2px 8px;
   border-radius: 4px;
   margin-top: 0;
@@ -503,8 +503,8 @@ const onCardClick = () => {
   overflow: hidden;
   padding: 3px 7px;
   border-radius: 999px;
-  background: #fff0e7;
-  color: #9b5a35;
+  background: var(--jq-surface-tag);
+  color: var(--jq-text-tag);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -512,13 +512,13 @@ const onCardClick = () => {
 
 .pdf-icon {
   font-size: 11px;
-  color: #d9534f;
+  color: var(--jq-source-pdf-icon);
   flex-shrink: 0;
 }
 
 .local-file-tag-icon {
   font-size: 15px;
-  color: #e03030;
+  color: var(--jq-source-local-file-icon);
 }
 
 .chapter-bubbles {
@@ -531,8 +531,8 @@ const onCardClick = () => {
 .bubble {
   display: inline-block;
   font-size: 10px;
-  color: #8a6048;
-  background: #f0ede8;
+  color: var(--jq-text-label);
+  background: var(--jq-surface-chip-neutral);
   padding: 2px 6px;
   border-radius: 4px;
   font-family: monospace;
@@ -549,7 +549,7 @@ const onCardClick = () => {
   transform: translateY(-50%);
   border: 0;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 18px;
   display: flex;
   align-items: center;
@@ -560,13 +560,13 @@ const onCardClick = () => {
 
 .more-btn:active,
 .more-btn.active {
-  background: rgb(250 156 105 / 0.15);
-  color: #c96d3a;
+  background: var(--jq-action-menu-active-bg);
+  color: var(--jq-action-emphasis-text);
 }
 
 .progress-bar {
   height: 5px;
-  background: #e8d5c4;
+  background: var(--jq-progress-download-track);
   border-radius: 3px;
   margin-top: 0;
   overflow: hidden;
@@ -574,35 +574,35 @@ const onCardClick = () => {
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, #fa9c69, #f28752);
+  background: linear-gradient(90deg, var(--jq-progress-download-start), var(--jq-progress-download-end));
   border-radius: 3px;
   transition: width 0.3s ease;
 }
 
 .progress-fill.partial {
-  background: linear-gradient(90deg, #fa9c69, #e08860);
+  background: linear-gradient(90deg, var(--jq-progress-download-start), var(--jq-progress-partial-end));
 }
 
 .progress-text {
   font-size: 11px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   margin-top: 0;
 }
 
 .progress-pct {
-  color: #f28752;
+  color: var(--jq-progress-download-text-strong);
   margin-left: 6px;
 }
 
 .failed-count {
-  color: #d9534f;
+  color: var(--jq-download-failed-text);
   margin-left: 8px;
   font-weight: 600;
 }
 
 .speed-text {
   font-size: 11px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   margin-top: 0;
 }
 
@@ -615,18 +615,18 @@ const onCardClick = () => {
 }
 
 .status-tag.queued {
-  background: #fffbf8;
-  color: #fa9c69;
+  background: var(--jq-download-queued-bg);
+  color: var(--jq-download-queued-text);
 }
 
 .status-tag.paused {
-  background: #fff8e1;
-  color: #f0a030;
+  background: var(--jq-download-paused-bg);
+  color: var(--jq-download-paused-text);
 }
 
 .status-tag.verifying {
-  background: #eef3ff;
-  color: #5a78c8;
+  background: var(--jq-download-verifying-bg);
+  color: var(--jq-download-verifying-text);
 }
 
 .status-row {
@@ -644,32 +644,32 @@ const onCardClick = () => {
 }
 
 .tag.completed {
-  background: #eaf7ea;
-  color: #52a86b;
+  background: var(--jq-download-completed-bg);
+  color: var(--jq-download-completed-text);
 }
 
 .tag.export-format-tag {
-  background: #fff0e7;
-  color: #a95128;
+  background: var(--jq-surface-tag);
+  color: var(--jq-text-format-emphasis);
   font-weight: 700;
 }
 
 .tag.failed {
-  background: #ffeaea;
-  color: #d9534f;
+  background: var(--jq-download-failed-bg);
+  color: var(--jq-download-failed-text);
 }
 
 .tag.retained-file-status {
   flex: 0 0 auto;
   white-space: nowrap;
   padding: 2px 6px;
-  background: #ffe3df;
-  color: #a52d27;
+  background: var(--jq-download-retained-bg);
+  color: var(--jq-download-retained-text);
 }
 
 .size-text {
   font-size: 11px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .size-standalone {

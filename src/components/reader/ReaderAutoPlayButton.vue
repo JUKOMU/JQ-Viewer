@@ -147,9 +147,9 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #fff;
+  background: var(--jq-reader-speed-surface);
   opacity: 0.75;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  box-shadow: 0 2px 8px var(--jq-shadow-fab);
   transition: opacity 0.2s;
 }
 
@@ -158,7 +158,7 @@ onBeforeUnmount(() => {
   inset: 0;
   overflow: hidden;
   border-radius: 50%;
-  background: #d7dadd;
+  background: var(--jq-reader-speed-track);
 }
 
 .reader-auto-play-speed-half {
@@ -169,9 +169,9 @@ onBeforeUnmount(() => {
   /* 左右两端各填充四分之一圆周，填满时在半环中央汇合。 */
   background: conic-gradient(
     from 270deg at 50% 100%,
-    #cc7435 0 calc(var(--speed-fill) / 4),
+    var(--jq-reader-speed-fill) 0 calc(var(--speed-fill) / 4),
     transparent calc(var(--speed-fill) / 4) calc(50% - var(--speed-fill) / 4),
-    #cc7435 calc(50% - var(--speed-fill) / 4) 50%,
+    var(--jq-reader-speed-fill) calc(50% - var(--speed-fill) / 4) 50%,
     transparent 50% 100%
   );
 }
@@ -186,9 +186,9 @@ onBeforeUnmount(() => {
   border-radius: 0 0 100% 100%;
   background: conic-gradient(
     from 90deg at 50% 0%,
-    #cc7435 0 calc(var(--speed-fill) / 4),
+    var(--jq-reader-speed-fill) 0 calc(var(--speed-fill) / 4),
     transparent calc(var(--speed-fill) / 4) calc(50% - var(--speed-fill) / 4),
-    #cc7435 calc(50% - var(--speed-fill) / 4) 50%,
+    var(--jq-reader-speed-fill) calc(50% - var(--speed-fill) / 4) 50%,
     transparent 50% 100%
   );
 }
@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
   left: 0;
   height: 1px;
   transform: translateY(-50%);
-  background: #8c6b5a;
+  background: var(--jq-reader-speed-midline);
   pointer-events: none;
 }
 
@@ -216,8 +216,8 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #f0a060;
-  color: #fff;
+  background: var(--jq-reader-speed-face);
+  color: var(--jq-reader-speed-text);
 }
 
 .reader-auto-play-button:disabled {
@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
 }
 
 .reader-auto-play-button:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--jq-reader-focus-ring);
   outline-offset: 2px;
 }
 

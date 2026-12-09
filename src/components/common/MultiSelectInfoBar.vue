@@ -51,8 +51,8 @@ defineEmits<{ cancel: []; 'select-all': []; invert: [] }>()
   width: 100%;
   box-sizing: border-box;
   padding: calc(10px + var(--ion-safe-area-top, 0px)) 14px 10px;
-  background: #fffaf6;
-  box-shadow: 0 3px 14px rgb(76 42 24 / 0.16);
+  background: var(--jq-surface-content);
+  box-shadow: 0 3px 14px var(--jq-shadow-sheet);
 }
 .multi-select-info-content {
   display: flex;
@@ -81,8 +81,8 @@ defineEmits<{ cancel: []; 'select-all': []; invert: [] }>()
   border: 0;
   border-radius: 8px;
   padding: 8px 10px;
-  background: #fff0e7;
-  color: #75472f;
+  background: var(--jq-action-tinted-bg);
+  color: var(--jq-action-multiselect-text);
   font: inherit;
 }
 .multi-select-info button:disabled {
@@ -101,12 +101,12 @@ defineEmits<{ cancel: []; 'select-all': []; invert: [] }>()
   align-items: center;
   gap: 5px;
   min-height: 18px;
-  color: #75472f;
+  color: var(--jq-action-multiselect-text);
   font-size: 13px;
 }
 .selection-count :deep(ion-spinner) {
   width: 15px;
   height: 15px;
-  color: #bf8350;
+  color: var(--jq-loading-selection);
 }
 </style>

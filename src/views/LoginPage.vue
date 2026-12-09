@@ -114,7 +114,7 @@ async function doLogin() {
 .toolbar-title {
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 .login-container {
@@ -136,25 +136,25 @@ async function doLogin() {
 .login-card {
   width: 100%;
   max-width: 400px;
-  background: #fff;
+  background: var(--jq-surface-card);
   border-radius: 16px;
   padding: 24px 20px 20px;
-  box-shadow: 0 2px 14px rgba(115, 67, 38, 0.07);
+  box-shadow: 0 2px 14px var(--jq-shadow-profile-card);
   display: flex;
   flex-direction: column;
   gap: 18px;
 }
 
 .login-card :deep(ion-input) {
-  --background: #fdfaf8;
-  --border-color: #e0cfc4;
+  --background: var(--jq-surface-control);
+  --border-color: var(--jq-border-control);
   --border-radius: 8px;
   --padding-start: 12px;
-  --highlight-color-focused: #f0a060;
+  --highlight-color-focused: var(--jq-focus-ring-control);
 }
 
 .error-msg {
-  color: #d44;
+  color: var(--jq-status-error-text);
   font-size: 13px;
   padding: 0 4px;
 }
@@ -162,11 +162,11 @@ async function doLogin() {
 .login-card ion-checkbox {
   align-self: flex-start;
   font-size: 13px;
-  color: #8d634a;
+  color: var(--jq-text-hero-subtitle);
 }
 
 .login-btn {
   margin-top: 4px;
-  --background: linear-gradient(145deg, #fa9c69, #f07e49);
+  --background: linear-gradient(145deg, var(--jq-action-accent), var(--jq-action-gradient-end));
 }
 </style>

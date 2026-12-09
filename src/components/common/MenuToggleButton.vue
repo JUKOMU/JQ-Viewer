@@ -31,9 +31,9 @@ const openMenu = () => {
   height: 42px;
   border: 0;
   border-radius: 15px;
-  background: #fff3ea;
-  color: #7f553b;
+  background: var(--jq-surface-chip);
+  color: var(--jq-action-menu-toggle-text);
   font-size: 20px;
-  box-shadow: -1px 5px 5px 0 rgb(76 42 24 / 0.08);
+  box-shadow: -1px 5px 5px 0 var(--jq-shadow-toolbar-subtle);
 }
 </style>

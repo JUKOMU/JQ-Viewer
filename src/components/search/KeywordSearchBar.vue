@@ -338,10 +338,10 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   gap: 0;
   padding: 4px 4px 4px 10px;
-  background: #fffbf8;
-  border: 1px solid rgb(250 156 105 / 0.3);
+  background: var(--jq-surface-toolbar);
+  border: 1px solid var(--jq-border-search);
   border-radius: 22px;
-  box-shadow: 0 4px 6px 0 rgb(62 39 26 / 0.2);
+  box-shadow: 0 4px 6px 0 var(--jq-shadow-search-panel);
 }
 
 .searchbar-box {
@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: 10px;
   background: transparent;
-  color: #30201a;
+  color: var(--jq-text-content-title);
   font-size: 14px;
   font-family: inherit;
   line-height: 1.5;
@@ -368,7 +368,7 @@ onBeforeUnmount(() => {
 }
 
 .batch-textarea::placeholder {
-  color: #a0a0a0;
+  color: var(--jq-text-input-placeholder);
 }
 
 ion-searchbar.custom {
@@ -393,8 +393,8 @@ ion-searchbar.custom {
   height: 38px;
   border: 0;
   border-radius: 18px;
-  background: rgb(250, 156, 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
   font-size: 16px;
 }
 
@@ -417,7 +417,7 @@ ion-searchbar.custom {
   margin-top: 8px;
   padding: 0 16px;
   background: transparent;
-  color: rgb(237 123 62);
+  color: var(--jq-action-link-accent);
   font-size: 12px;
 }
 
@@ -433,8 +433,8 @@ ion-searchbar.custom {
   margin-top: 12px;
   padding: 10px 16px 15px 16px;
   border-radius: 16px;
-  background: #fffbf8;
-  box-shadow: 0 4px 6px 0 rgb(62 39 26 / 0.2);
+  background: var(--jq-surface-popup);
+  box-shadow: 0 4px 6px 0 var(--jq-shadow-search-panel);
 }
 
 .option-section + .option-section {
@@ -443,7 +443,7 @@ ion-searchbar.custom {
 
 .option-title {
   margin-bottom: 8px;
-  color: #555;
+  color: var(--jq-text-search-option);
   font-size: 10px;
 }
 
@@ -457,10 +457,10 @@ ion-searchbar.custom {
   height: 30px;
   padding: 0 12px;
   border-radius: 999px;
-  background: #fff;
-  color: #555;
+  background: var(--jq-surface-action);
+  color: var(--jq-text-search-option);
   font-size: 10px;
-  border: 1px solid rgb(250, 156, 105);
+  border: 1px solid var(--jq-border-accent-selected);
   transition:
     transform 0.15s ease-out,
     background-color 0.15s ease,
@@ -469,8 +469,8 @@ ion-searchbar.custom {
 
 .option-chip.active {
   transform: scale(0.97);
-  background: rgb(250, 156, 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 
 .toolbar-row {
@@ -495,9 +495,9 @@ ion-searchbar.custom {
   justify-content: center;
   height: 28px;
   width: 28px;
-  border: 1px solid rgb(250, 156, 105);
-  background: #fff;
-  color: rgb(237 123 62);
+  border: 1px solid var(--jq-border-accent-selected);
+  background: var(--jq-surface-action);
+  color: var(--jq-action-link-accent);
   border-radius: 999px;
   font-size: 18px;
   cursor: pointer;
@@ -510,12 +510,12 @@ ion-searchbar.custom {
 
 .upload-btn:active {
   transform: scale(0.92);
-  background: #fff2ea;
-  box-shadow: 0 0 0 3px rgba(250, 156, 105, 0.12);
+  background: var(--jq-action-search-tool-pressed-bg);
+  box-shadow: 0 0 0 3px var(--jq-shadow-action-pressed);
 }
 
 .upload-btn:hover {
-  background: #fff7f2;
+  background: var(--jq-surface-chip-light);
 }
 
 .upload-slide-enter-active,
@@ -540,7 +540,7 @@ ion-searchbar.custom {
 .help-btn {
   width: 20px;
   height: 20px;
-  background: #fff;
+  background: var(--jq-surface-action);
   border-radius: 999px;
   font-size: 16px;
   display: inline-flex;
@@ -550,8 +550,8 @@ ion-searchbar.custom {
 
 .help-btn:active {
   transform: scale(0.92);
-  background: #fff2ea;
-  box-shadow: 0 0 0 3px rgba(250, 156, 105, 0.12);
+  background: var(--jq-action-search-tool-pressed-bg);
+  box-shadow: 0 0 0 3px var(--jq-shadow-action-pressed);
 }
 
 .mode-switch {
@@ -559,8 +559,8 @@ ion-searchbar.custom {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  background: #fff;
-  border: 1px solid rgb(250, 156, 105);
+  background: var(--jq-surface-action);
+  border: 1px solid var(--jq-border-accent-selected);
   border-radius: 999px;
 }
 
@@ -571,12 +571,12 @@ ion-searchbar.custom {
   background: transparent;
   border-radius: 999px;
   font-size: 12px;
-  color: #222;
+  color: var(--jq-control-mode-text);
   transition: background-color 0.4s ease;
 }
 
 .mode-btn.active {
-  background: rgb(250, 156, 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 </style>

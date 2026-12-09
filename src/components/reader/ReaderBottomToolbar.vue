@@ -243,7 +243,7 @@ const onRangeInput = (ev: RangeCustomEvent) => {
   box-sizing: border-box;
   min-height: calc(56px + var(--jq-reader-safe-area-bottom, var(--ion-safe-area-bottom, 0px)));
   padding: 8px 12px calc(8px + var(--jq-reader-safe-area-bottom, var(--ion-safe-area-bottom, 0px)));
-  background: rgba(0, 0, 0, 0.68);
+  background: var(--jq-reader-bottom-toolbar);
   backdrop-filter: blur(8px);
 }
 
@@ -275,7 +275,7 @@ const onRangeInput = (ev: RangeCustomEvent) => {
 .settings-btn,
 .chapter-option {
   border: 0;
-  color: #fff;
+  color: var(--jq-reader-toolbar-text);
 }
 
 .chapter-step-btn {
@@ -286,7 +286,7 @@ const onRangeInput = (ev: RangeCustomEvent) => {
   flex: 0 0 84px;
   height: 38px;
   border-radius: 6px;
-  background: rgb(255 255 255 / 0.12);
+  background: var(--jq-reader-control-bg);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -304,8 +304,8 @@ const onRangeInput = (ev: RangeCustomEvent) => {
 }
 
 .chapter-step-btn:disabled {
-  background: rgb(255 255 255 / 0.06);
-  color: rgb(255 255 255 / 0.32);
+  background: var(--jq-reader-control-disabled-bg);
+  color: var(--jq-reader-control-disabled-text);
 }
 
 .current-chapter-btn {
@@ -317,12 +317,12 @@ const onRangeInput = (ev: RangeCustomEvent) => {
   height: 52px;
   padding: 5px 8px;
   border-radius: 6px;
-  background: rgb(255 255 255 / 0.16);
+  background: var(--jq-reader-chapter-toggle-bg);
   transition: background-color 0.18s ease;
 }
 
 .current-chapter-btn.is-open {
-  background: rgb(0 0 0 / 0.3);
+  background: var(--jq-reader-chapter-toggle-open-bg);
 }
 
 .current-chapter-btn:disabled {
@@ -342,7 +342,7 @@ const onRangeInput = (ev: RangeCustomEvent) => {
   display: block;
   overflow: hidden;
   max-width: 100%;
-  color: #fff;
+  color: var(--jq-reader-toolbar-text);
   font-size: 14px;
   font-weight: 700;
   line-height: 1.25;
@@ -355,7 +355,7 @@ const onRangeInput = (ev: RangeCustomEvent) => {
   overflow: hidden;
   max-width: 100%;
   margin-top: 2px;
-  color: rgb(255 255 255 / 0.68);
+  color: var(--jq-reader-chapter-title);
   font-size: 11px;
   font-weight: 400;
   line-height: 1.2;
@@ -376,7 +376,7 @@ const onRangeInput = (ev: RangeCustomEvent) => {
   position: absolute;
   top: 50%;
   left: 50%;
-  color: rgb(255 255 255 / 0.72);
+  color: var(--jq-reader-picker-icon);
   font-size: 14px;
   transition: transform 0.18s ease;
 }
@@ -405,14 +405,14 @@ const onRangeInput = (ev: RangeCustomEvent) => {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.12);
+  background: var(--jq-reader-control-bg);
   font-size: 18px;
 }
 
 .page-number {
   flex: 0 0 auto;
   min-width: 20px;
-  color: #fff;
+  color: var(--jq-reader-toolbar-text);
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -423,9 +423,9 @@ const onRangeInput = (ev: RangeCustomEvent) => {
 .progress-bar {
   flex: 1;
   min-width: 48px;
-  --bar-background: rgba(255, 255, 255, 0.25);
-  --bar-background-active: #fa9c69;
-  --knob-background: #fa9c69;
+  --bar-background: var(--jq-reader-progress-track);
+  --bar-background-active: var(--jq-reader-progress-fill);
+  --knob-background: var(--jq-reader-progress-fill);
   --knob-size: 18px;
   --height: 4px;
   padding: 0;
@@ -442,10 +442,10 @@ const onRangeInput = (ev: RangeCustomEvent) => {
   max-height: min(364px, calc(100vh - 156px));
   margin: 0;
   padding: 4px;
-  border: 1px solid rgb(255 255 255 / 0.14);
+  border: 1px solid var(--jq-reader-picker-border);
   border-radius: 6px;
-  background: rgb(24 24 24 / 0.96);
-  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.32);
+  background: var(--jq-reader-picker-bg);
+  box-shadow: 0 -8px 24px var(--jq-reader-picker-shadow);
   list-style: none;
   overscroll-behavior: contain;
   touch-action: pan-y;
@@ -484,18 +484,18 @@ const onRangeInput = (ev: RangeCustomEvent) => {
 }
 
 .chapter-option.current {
-  background: rgb(250 156 105 / 0.2);
+  background: var(--jq-reader-chapter-selected-bg);
 }
 
 .chapter-option.current .chapter-order {
-  color: #ffb58e;
+  color: var(--jq-reader-chapter-selected-text);
 }
 
 .chapter-option:focus-visible,
 .chapter-step-btn:focus-visible,
 .current-chapter-btn:focus-visible,
 .settings-btn:focus-visible {
-  outline: 2px solid #ffb58e;
+  outline: 2px solid var(--jq-reader-focus-accent);
   outline-offset: 1px;
 }
 

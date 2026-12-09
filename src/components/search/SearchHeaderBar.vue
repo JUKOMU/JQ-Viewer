@@ -202,8 +202,8 @@ defineExpose({ focusInput })
 .expanded-panel {
   padding: 8px;
   border-radius: 22px;
-  background: #fffbf8;
-  box-shadow: 0 8px 22px rgb(76 42 24 / 0.12);
+  background: var(--jq-surface-popup);
+  box-shadow: 0 8px 22px var(--jq-shadow-toolbar);
 }
 
 .search-row {
@@ -212,8 +212,8 @@ defineExpose({ focusInput })
   gap: 6px;
   padding: 2px 2px 2px 8px;
   border-radius: 18px;
-  background: #fffbf8;
-  border: 1px solid rgb(85 85 85 / 0.1);
+  background: var(--jq-surface-toolbar);
+  border: 1px solid var(--jq-border-search-neutral);
 }
 
 ion-searchbar.compact-searchbar {
@@ -241,8 +241,8 @@ ion-searchbar.compact-searchbar {
   width: 36px;
   height: 36px;
   border-radius: 16px;
-  background: rgb(250 156 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 
 .submit-btn:disabled {
@@ -259,7 +259,7 @@ ion-searchbar.compact-searchbar {
 
 .option-title {
   margin-bottom: 7px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 11px;
 }
 
@@ -272,15 +272,15 @@ ion-searchbar.compact-searchbar {
 .option-chip {
   height: 28px;
   padding: 0 10px;
-  border: 1px solid rgb(250 156 105 / 0.68);
+  border: 1px solid var(--jq-border-option-accent);
   border-radius: 999px;
-  background: #fff;
-  color: #6f5141;
+  background: var(--jq-surface-action);
+  color: var(--jq-text-description);
   font-size: 11px;
 }
 
 .option-chip.active {
-  background: rgb(250 156 105);
-  color: #fff;
+  background: var(--jq-action-accent);
+  color: var(--jq-action-primary-text);
 }
 </style>

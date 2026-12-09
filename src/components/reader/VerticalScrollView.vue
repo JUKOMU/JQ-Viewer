@@ -1121,7 +1121,7 @@ defineExpose({
   overflow-anchor: none;
   overscroll-behavior: none;
   overflow-x: hidden;
-  background: #000;
+  background: var(--jq-reader-canvas);
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
 }
@@ -1158,7 +1158,7 @@ defineExpose({
   width: 100%;
   font-size: 0;
   line-height: 0;
-  background: #111;
+  background: var(--jq-reader-page-bg);
   will-change: transform;
   overflow: hidden;
 }
@@ -1185,7 +1185,7 @@ defineExpose({
   width: 100%;
   height: 100%;
   min-height: 320px;
-  background: linear-gradient(90deg, #222 25%, #3a3a3a 50%, #222 75%);
+  background: linear-gradient(90deg, var(--jq-reader-skeleton-base) 25%, var(--jq-reader-skeleton-highlight) 50%, var(--jq-reader-skeleton-base) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
 }
@@ -1199,10 +1199,10 @@ defineExpose({
   align-items: center;
   justify-content: center;
   gap: 12px;
-  color: #aaa;
+  color: var(--jq-reader-error-text);
   font-size: 14px;
   line-height: normal;
-  background: #111;
+  background: var(--jq-reader-page-bg);
 }
 
 .image-retry-button {
@@ -1213,16 +1213,16 @@ defineExpose({
   justify-content: center;
   gap: 8px;
   padding: 0 16px;
-  border: 1px solid #666;
+  border: 1px solid var(--jq-reader-retry-border);
   border-radius: 4px;
-  color: #eee;
-  background: #222;
+  color: var(--jq-reader-retry-text);
+  background: var(--jq-reader-retry-bg);
   font: inherit;
 }
 
 .image-retry-button:disabled {
-  color: #888;
-  border-color: #444;
+  color: var(--jq-reader-retry-disabled-text);
+  border-color: var(--jq-reader-retry-disabled-border);
 }
 
 .image-retry-button ion-icon {
@@ -1260,7 +1260,7 @@ defineExpose({
   justify-content: center;
   padding: 0;
   text-align: center;
-  color: #666;
+  color: var(--jq-reader-edge-text);
   font-size: 14px;
   letter-spacing: 2px;
   user-select: none;

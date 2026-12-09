@@ -562,12 +562,12 @@ onBeforeUnmount(() => {
   width: 42px;
   height: 42px;
   place-items: center;
-  border: 1px solid var(--ion-color-medium-shade);
+  border: 1px solid var(--jq-text-secondary-shade);
   border-radius: 50%;
-  background: var(--ion-background-color);
-  color: var(--ion-text-color);
+  background: var(--jq-surface-page);
+  color: var(--jq-text-body);
   opacity: 0.42;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  box-shadow: 0 2px 8px var(--jq-shadow-fab);
 }
 
 .route-switch-button:hover,
@@ -590,12 +590,12 @@ onBeforeUnmount(() => {
 
 .route-error {
   padding: 8px 16px;
-  color: var(--ion-color-danger);
+  color: var(--jq-status-danger);
   font-size: 14px;
 }
 
 .route-modal-content {
-  --background: #fffaf7;
+  --background: var(--jq-surface-route-dialog);
 }
 
 .route-modal-header {
@@ -604,12 +604,12 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   min-height: 70px;
   padding: 0 22px;
-  background: #fffbf8;
+  background: var(--jq-surface-popup);
 }
 
 .route-modal-header h2 {
   margin: 0;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 22px;
   font-weight: 600;
   line-height: 1.2;
@@ -623,12 +623,12 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
   cursor: pointer;
 }
 
 .route-modal-close:hover {
-  background: #f5ebe4;
+  background: var(--jq-action-secondary-bg);
 }
 .route-modal-close ion-icon {
   font-size: 22px;
@@ -637,7 +637,7 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 5px;
   padding: 22px 22px 16px;
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
 }
 .route-modal-intro strong {
   font-size: 18px;
@@ -645,23 +645,23 @@ onBeforeUnmount(() => {
 }
 .eyebrow,
 .group-title {
-  color: #b38d73;
+  color: var(--jq-text-group-caption);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .intro-hint {
-  color: #9b8578;
+  color: var(--jq-text-route-hint);
   font-size: 12px;
 }
 .route-group {
   margin: 0 16px 16px;
   overflow: hidden;
-  border: 1px solid #f1e3db;
+  border: 1px solid var(--jq-border-route-card);
   border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 4px 16px rgb(115 67 38 / 6%);
+  background: var(--jq-surface-card);
+  box-shadow: 0 4px 16px var(--jq-shadow-card);
 }
 .group-heading {
   display: flex;
@@ -669,7 +669,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   min-height: 42px;
   padding-right: 10px;
-  background: #fffaf7;
+  background: var(--jq-surface-route-dialog);
 }
 .measure-button,
 .row-measure-button {
@@ -680,7 +680,7 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #9b6748;
+  color: var(--jq-action-route-measure-text);
 }
 .measure-button:disabled,
 .row-measure-button:disabled {
@@ -692,7 +692,7 @@ onBeforeUnmount(() => {
 }
 .group-title {
   padding: 13px 16px 7px;
-  background: #fffaf7;
+  background: var(--jq-surface-route-dialog);
 }
 .row-measure-button.spinning ion-icon {
   animation: route-measure-spin 1s linear infinite;
@@ -703,8 +703,8 @@ onBeforeUnmount(() => {
   }
 }
 .route-group ion-item {
-  --background: #fff;
-  --border-color: #f1e8e2;
+  --background: var(--jq-surface-card);
+  --border-color: var(--jq-border-route-group);
   --padding-start: 12px;
   --inner-padding-end: 12px;
   min-height: 66px;
@@ -714,19 +714,19 @@ onBeforeUnmount(() => {
   --inner-border-width: 0;
 }
 .route-group ion-label h2 {
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 15px;
   font-weight: 600;
 }
 .route-group ion-label p {
-  color: #9b8578;
+  color: var(--jq-text-route-hint);
   font-size: 12px;
 }
 .status-ok {
-  color: #4eaa73;
+  color: var(--jq-network-route-available);
 }
 .status-bad {
-  color: #d15d55;
+  color: var(--jq-network-route-unavailable);
 }
 .status-spinner {
   width: 12px;

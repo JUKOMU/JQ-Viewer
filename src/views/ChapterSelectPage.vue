@@ -319,15 +319,15 @@ onMounted(async () => {
 .toolbar-title {
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   padding: 0;
 }
 
 .mode-btn {
   font-size: 12px;
-  border: 1px solid rgb(245 210 188 / 0.7);
-  background: #fffaf6;
-  color: #8a6048;
+  border: 1px solid var(--jq-border-chapter-mode);
+  background: var(--jq-surface-content);
+  color: var(--jq-action-label);
   padding: 4px 10px;
   border-radius: 6px;
   cursor: pointer;
@@ -335,12 +335,12 @@ onMounted(async () => {
 }
 
 .mode-btn:active {
-  background: #f5d2bc;
+  background: var(--jq-action-pressed);
 }
 
 .mode-btn:focus-visible,
 .chapter-card:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: 2px;
 }
 
@@ -361,10 +361,10 @@ onMounted(async () => {
   gap: 4px;
   min-width: 0;
   padding: 14px 10px;
-  border: 1px solid rgb(245 210 188 / 0.7);
+  border: 1px solid var(--jq-border-chapter-card);
   border-radius: 12px;
-  background: #fffaf6;
-  color: #5a3d2e;
+  background: var(--jq-surface-content-card);
+  color: var(--jq-text-list-item);
   text-align: center;
   transition:
     background-color 0.18s ease,
@@ -373,8 +373,8 @@ onMounted(async () => {
 }
 
 .chapter-card.downloaded {
-  background: #fff0e7;
-  border-color: #fa9c69;
+  background: var(--jq-action-tinted-bg);
+  border-color: var(--jq-border-accent-selected);
 }
 
 .chapter-open {
@@ -389,17 +389,17 @@ onMounted(async () => {
 }
 
 .chapter-card:active {
-  background: #f5d2bc;
+  background: var(--jq-action-pressed);
 }
 
 .chapter-num {
   font-size: 11px;
   font-weight: 700;
-  color: #a07858;
+  color: var(--jq-text-item-caption);
 }
 
 .chapter-card.downloaded .chapter-num {
-  color: #e07030;
+  color: var(--jq-download-chapter-accent);
 }
 
 .chapter-title {
@@ -411,7 +411,7 @@ onMounted(async () => {
 
 .chapter-pages {
   font-size: 10px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .source-row {
@@ -429,18 +429,18 @@ onMounted(async () => {
 }
 
 .source-chip.image {
-  background: #eaf7ea;
-  color: #52a86b;
+  background: var(--jq-source-image-badge-bg);
+  color: var(--jq-source-image-badge-text);
 }
 
 .source-chip.pdf {
-  background: #ffeaea;
-  color: #d9534f;
+  background: var(--jq-source-pdf-badge-bg);
+  color: var(--jq-source-pdf-badge-text);
 }
 
 .source-chip.cbz {
-  background: #edf8f1;
-  color: #397d54;
+  background: var(--jq-source-cbz-bg);
+  color: var(--jq-source-cbz-text);
 }
 
 .chapter-thumb {
@@ -470,16 +470,16 @@ onMounted(async () => {
   justify-content: center;
   gap: 8px;
   padding: 14px 10px;
-  border: 1px solid rgb(245 210 188 / 0.3);
+  border: 1px solid var(--jq-border-skeleton);
   border-radius: 12px;
-  background: #fffaf6;
+  background: var(--jq-surface-content-card);
 }
 
 .skeleton-card .sk-line {
   height: 12px;
   width: 70%;
   border-radius: 6px;
-  background: linear-gradient(90deg, #f3ded0 25%, #ffece0 50%, #f3ded0 75%);
+  background: linear-gradient(90deg, var(--jq-skeleton-base) 25%, var(--jq-skeleton-highlight) 50%, var(--jq-skeleton-base) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.4s ease infinite;
 }
@@ -516,18 +516,18 @@ onMounted(async () => {
 
 @media (hover: hover) and (pointer: fine) {
   .mode-btn:hover:not(:disabled) {
-    background: #fff0e7;
-    border-color: #fa9c69;
+    background: var(--jq-action-tinted-bg);
+    border-color: var(--jq-border-accent-selected);
   }
 
   .chapter-card:hover {
-    background: #fff4ed;
-    border-color: #f2b58f;
+    background: var(--jq-action-row-hover);
+    border-color: var(--jq-border-row-hover);
   }
 
   .chapter-card.downloaded:hover {
-    background: #ffe5d6;
-    border-color: #e8843c;
+    background: var(--jq-download-chapter-hover-bg);
+    border-color: var(--jq-action-primary);
   }
 }
 

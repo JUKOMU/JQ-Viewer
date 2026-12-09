@@ -502,7 +502,7 @@ onBeforeUnmount(() => {
   right: 0;
   bottom: 0;
   left: 0;
-  background: linear-gradient(180deg, rgb(125 125 125 / 0.4) 0%, rgb(125 125 125 / 0.2) 100%);
+  background: linear-gradient(180deg, var(--jq-cover-overlay-start) 0%, var(--jq-cover-overlay-end) 100%);
 }
 
 .header-content {
@@ -520,8 +520,8 @@ onBeforeUnmount(() => {
   margin-bottom: 10px;
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.15);
-  color: #fff;
+  background: var(--jq-cover-action-bg);
+  color: var(--jq-text-on-image);
   font-size: 20px;
   backdrop-filter: blur(6px);
 }
@@ -541,7 +541,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   overflow: hidden;
   background: transparent;
-  box-shadow: 0 8px 30px rgb(0 0 0 / 0.4);
+  box-shadow: 0 8px 30px var(--jq-cover-shadow);
 }
 
 .cover-open {
@@ -571,7 +571,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
   width: 100%;
   aspect-ratio: 3 / 4;
-  background: rgb(255 255 255 / 0.1);
+  background: var(--jq-cover-placeholder-overlay);
   border-radius: 10px;
 }
 
@@ -587,7 +587,7 @@ onBeforeUnmount(() => {
 
 .album-title {
   margin: 0;
-  color: #fff;
+  color: var(--jq-text-on-image);
   font-size: 17px;
   font-weight: 700;
   line-height: 1.35;
@@ -605,14 +605,14 @@ onBeforeUnmount(() => {
 
 .album-authors {
   margin: 0;
-  color: rgb(255 255 255 / 0.7);
+  color: var(--jq-text-on-image-secondary);
   font-size: 12px;
   line-height: 1.3;
 }
 
 .album-pages {
   margin: 0;
-  color: rgb(255 255 255 / 0.55);
+  color: var(--jq-text-on-image-muted);
   font-size: 11px;
 }
 
@@ -627,9 +627,9 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   background: linear-gradient(
     90deg,
-    rgb(255 255 255 / 0.08) 25%,
-    rgb(255 255 255 / 0.18) 50%,
-    rgb(255 255 255 / 0.08) 75%
+    var(--jq-cover-skeleton-base) 25%,
+    var(--jq-cover-skeleton-highlight) 50%,
+    var(--jq-cover-skeleton-base) 75%
   );
   background-size: 200% 100%;
   animation: shimmer 1.4s ease infinite;
@@ -664,11 +664,11 @@ onBeforeUnmount(() => {
   padding: 0 22px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(145deg, #fa9c69, #f07e49);
-  color: #fff;
+  background: linear-gradient(145deg, var(--jq-action-accent), var(--jq-action-gradient-end));
+  color: var(--jq-action-primary-text);
   font-size: 13px;
   font-weight: 700;
-  box-shadow: 0 4px 14px rgb(240 126 73 / 0.4);
+  box-shadow: 0 4px 14px var(--jq-shadow-read-action);
   transition:
     transform 0.16s ease,
     box-shadow 0.16s ease;
@@ -676,7 +676,7 @@ onBeforeUnmount(() => {
 
 .read-btn:active {
   transform: scale(0.96);
-  box-shadow: 0 2px 8px rgb(240 126 73 / 0.3);
+  box-shadow: 0 2px 8px var(--jq-shadow-read-action-pressed);
 }
 
 .source-toggle-btn,
@@ -687,9 +687,9 @@ onBeforeUnmount(() => {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  border: 1px solid rgb(255 255 255 / 0.28);
-  background: rgb(255 255 255 / 0.13);
-  color: rgb(255 255 255 / 0.72);
+  border: 1px solid var(--jq-cover-action-border);
+  background: var(--jq-cover-source-bg);
+  color: var(--jq-cover-source-text);
   font-size: 18px;
   backdrop-filter: blur(6px);
   transition:
@@ -701,8 +701,8 @@ onBeforeUnmount(() => {
 }
 
 .source-toggle-btn.active {
-  background: rgb(255 255 255 / 0.24);
-  color: #fff;
+  background: var(--jq-cover-source-selected-bg);
+  color: var(--jq-text-on-image);
 }
 
 .source-toggle-btn:active,
@@ -719,14 +719,14 @@ onBeforeUnmount(() => {
   gap: 8px;
   margin-top: 6px;
   z-index: 20;
-  background: rgb(0 0 0 / 0.4);
+  background: var(--jq-cover-source-menu-bg);
   padding: 8px;
   border-radius: 24px;
   backdrop-filter: blur(8px);
 }
 
 .source-btn {
-  color: rgb(255 255 255 / 0.38);
+  color: var(--jq-cover-source-disabled-text);
   opacity: 0.72;
 }
 
@@ -735,21 +735,21 @@ onBeforeUnmount(() => {
 }
 
 .source-network.available {
-  border-color: #6dbf87;
-  background: #eaf7ef;
-  color: #3a8c52;
+  border-color: var(--jq-source-network-border);
+  background: var(--jq-source-network-bg);
+  color: var(--jq-source-network-text);
 }
 
 .source-image.available {
-  border-color: #4a9fd8;
-  background: #e8f4fc;
-  color: #2d7ab5;
+  border-color: var(--jq-source-image-border);
+  background: var(--jq-source-image-bg);
+  color: var(--jq-source-image-text);
 }
 
 .source-pdf.available {
-  border-color: #e05555;
-  background: #fdf0f0;
-  color: #c03939;
+  border-color: var(--jq-source-pdf-border);
+  background: var(--jq-source-pdf-bg);
+  color: var(--jq-source-pdf-text);
 }
 
 .source-btn:disabled {
@@ -801,8 +801,8 @@ onBeforeUnmount(() => {
     z-index: 0;
     width: 100cqw;
     transform: none;
-    background: #f7f8f6;
-    border-top: 1px solid rgb(92 75 65 / 0.08);
+    background: var(--jq-cover-panel-bg);
+    border-top: 1px solid var(--jq-cover-panel-divider);
   }
 
   .header-bg-img {
@@ -812,7 +812,7 @@ onBeforeUnmount(() => {
   }
 
   .header-bg-mask {
-    background: linear-gradient(90deg, rgb(250 249 247 / 0.46), rgb(247 248 246 / 0.72));
+    background: linear-gradient(90deg, var(--jq-cover-panel-overlay-start), var(--jq-cover-panel-overlay-end));
   }
 
   .header-content {
@@ -828,10 +828,10 @@ onBeforeUnmount(() => {
     width: 40px;
     height: 40px;
     margin: 0;
-    border: 1px solid rgb(92 75 65 / 0.14);
-    background: rgb(255 255 255 / 0.72);
-    color: #5a4539;
-    box-shadow: 0 4px 14px rgb(76 42 24 / 0.08);
+    border: 1px solid var(--jq-cover-panel-action-border);
+    background: var(--jq-cover-panel-back-bg);
+    color: var(--jq-cover-panel-action-text);
+    box-shadow: 0 4px 14px var(--jq-shadow-toolbar-subtle);
   }
 
   .header-body {
@@ -844,7 +844,7 @@ onBeforeUnmount(() => {
   .cover-col {
     width: 180px;
     border-radius: 8px;
-    box-shadow: 0 14px 32px rgb(57 43 35 / 0.18);
+    box-shadow: 0 14px 32px var(--jq-cover-panel-shadow);
   }
 
   .info-col {
@@ -863,25 +863,25 @@ onBeforeUnmount(() => {
   }
 
   .album-title {
-    color: #30251f;
+    color: var(--jq-cover-panel-title);
     font-size: 28px;
     line-height: 1.3;
     -webkit-line-clamp: 3;
   }
 
   .album-authors {
-    color: #775f52;
+    color: var(--jq-cover-panel-author);
     font-size: 13px;
   }
 
   .album-pages {
-    color: #8d786c;
+    color: var(--jq-cover-panel-pages);
     font-size: 12px;
   }
 
   .album-description {
     display: -webkit-box;
-    color: #5d4c43;
+    color: var(--jq-cover-panel-description);
     font-size: 13px;
     line-height: 1.65;
     -webkit-box-orient: vertical;
@@ -891,7 +891,7 @@ onBeforeUnmount(() => {
 
   .pages-skeleton {
     width: 88px;
-    background: linear-gradient(90deg, #e9e2dc 25%, #f6f2ee 50%, #e9e2dc 75%);
+    background: linear-gradient(90deg, var(--jq-cover-panel-skeleton-base) 25%, var(--jq-cover-panel-skeleton-highlight) 50%, var(--jq-cover-panel-skeleton-base) 75%);
     background-size: 200% 100%;
   }
 
@@ -908,28 +908,28 @@ onBeforeUnmount(() => {
   .read-btn {
     flex: 1;
     height: 42px;
-    box-shadow: 0 6px 16px rgb(240 126 73 / 0.24);
+    box-shadow: 0 6px 16px var(--jq-cover-panel-read-shadow);
   }
 
   .source-toggle-btn {
     width: 42px;
     height: 42px;
-    border-color: rgb(92 75 65 / 0.18);
-    background: rgb(255 255 255 / 0.74);
-    color: #72594b;
+    border-color: var(--jq-cover-panel-source-border);
+    background: var(--jq-cover-panel-source-bg);
+    color: var(--jq-cover-panel-source-text);
     backdrop-filter: none;
   }
 
   .source-toggle-btn.active {
-    background: #fff0e7;
-    color: #d86932;
+    background: var(--jq-control-selected-tinted-bg);
+    color: var(--jq-cover-panel-source-selected-text);
   }
 
   .source-menu {
     z-index: 30;
-    border: 1px solid rgb(92 75 65 / 0.12);
-    background: rgb(255 255 255 / 0.94);
-    box-shadow: 0 10px 24px rgb(76 42 24 / 0.12);
+    border: 1px solid var(--jq-cover-panel-menu-border);
+    background: var(--jq-cover-panel-menu-bg);
+    box-shadow: 0 10px 24px var(--jq-shadow-toolbar);
   }
 }
 
@@ -951,7 +951,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: rgb(0 0 0 / 0.85);
+  background: var(--jq-backdrop-cover-preview);
   backdrop-filter: blur(12px);
   touch-action: none;
   user-select: none;

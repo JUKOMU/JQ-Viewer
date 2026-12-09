@@ -214,27 +214,27 @@ async function handleButton(button: AlertButton) {
   max-height: calc(100vh - 64px);
   flex-direction: column;
   overflow: hidden;
-  background: #fffbf8;
-  color: #3a261d;
+  background: var(--jq-surface-popup);
+  color: var(--jq-text-body);
 }
 
 .app-alert__header {
   flex: 0 0 auto;
   padding: 20px 20px 10px;
-  background: #fff4ec;
+  background: var(--jq-surface-dialog-header);
 }
 
 .app-alert--danger .app-alert__header {
-  background: #fce8e4;
+  background: var(--jq-status-danger-header-bg);
 }
 
 .app-alert--info .app-alert__header {
-  background: #fff0df;
+  background: var(--jq-status-info-header-bg);
 }
 
 .app-alert__subheader {
   margin: 0 0 4px;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
@@ -243,7 +243,7 @@ async function handleButton(button: AlertButton) {
 
 .app-alert__title {
   margin: 0;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 18px;
   font-weight: 600;
   line-height: 1.4;
@@ -252,7 +252,7 @@ async function handleButton(button: AlertButton) {
 }
 
 .app-alert--danger .app-alert__title {
-  color: #9f392c;
+  color: var(--jq-status-danger-title);
 }
 
 .app-alert__body {
@@ -264,7 +264,7 @@ async function handleButton(button: AlertButton) {
 
 .app-alert__message {
   margin: 0;
-  color: #6b4e3e;
+  color: var(--jq-text-prose);
   font-size: 14px;
   line-height: 1.65;
   letter-spacing: 0;
@@ -288,7 +288,7 @@ async function handleButton(button: AlertButton) {
 }
 
 .app-alert__field-label {
-  color: #6b4e3e;
+  color: var(--jq-text-prose);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
@@ -299,11 +299,11 @@ async function handleButton(button: AlertButton) {
 .app-alert__textarea {
   box-sizing: border-box;
   width: 100%;
-  border: 1px solid #e7d7cc;
+  border: 1px solid var(--jq-border-dialog-input);
   border-radius: 10px;
   outline: none;
-  background: #fff;
-  color: #3a261d;
+  background: var(--jq-surface-field);
+  color: var(--jq-text-body);
   font: inherit;
   font-size: 15px;
   letter-spacing: 0;
@@ -325,8 +325,8 @@ async function handleButton(button: AlertButton) {
 
 .app-alert__input:focus,
 .app-alert__textarea:focus {
-  border-color: #e8843c;
-  box-shadow: 0 0 0 3px rgb(232 132 60 / 14%);
+  border-color: var(--jq-focus-ring);
+  box-shadow: 0 0 0 3px var(--jq-focus-ring-halo);
 }
 
 .app-alert__input:disabled,
@@ -338,7 +338,7 @@ async function handleButton(button: AlertButton) {
   max-height: 42vh;
   padding: 0;
   overflow-y: auto;
-  border: 1px solid #eadbd1;
+  border: 1px solid var(--jq-border-choice-group);
   border-radius: 10px;
 }
 
@@ -349,16 +349,16 @@ async function handleButton(button: AlertButton) {
   align-items: center;
   gap: 12px;
   padding: 0 14px;
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
   cursor: pointer;
 }
 
 .app-alert__choice + .app-alert__choice {
-  border-top: 1px solid #f0e4da;
+  border-top: 1px solid var(--jq-border-dialog-divider);
 }
 
 .app-alert__choice--selected {
-  background: rgb(232 132 60 / 8%);
+  background: var(--jq-control-choice-selected-bg);
   font-weight: 600;
 }
 
@@ -374,17 +374,17 @@ async function handleButton(button: AlertButton) {
   width: 20px;
   height: 20px;
   flex: 0 0 20px;
-  border: 2px solid #a88a78;
+  border: 2px solid var(--jq-control-choice-border);
   border-radius: 50%;
-  background: #fff;
+  background: var(--jq-surface-action);
 }
 
 .app-alert__choice--selected .app-alert__choice-mark {
-  border: 5px solid #e8843c;
+  border: 5px solid var(--jq-action-primary);
 }
 
 .app-alert__choice-input:focus-visible + .app-alert__choice-mark {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: 3px;
 }
 
@@ -402,8 +402,8 @@ async function handleButton(button: AlertButton) {
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   gap: 10px;
   padding: 12px 16px 16px;
-  border-top: 1px solid #f0e4da;
-  background: #fffbf8;
+  border-top: 1px solid var(--jq-border-dialog-divider);
+  background: var(--jq-surface-popup);
 }
 
 .app-alert__actions--stacked {
@@ -430,24 +430,24 @@ async function handleButton(button: AlertButton) {
 }
 
 .app-alert__button--cancel {
-  background: #f5ebe4;
-  color: #6b4e3e;
+  background: var(--jq-action-secondary-bg);
+  color: var(--jq-text-prose);
 }
 
 .app-alert__button--primary {
-  background: #e8843c;
-  color: #fff;
+  background: var(--jq-action-primary);
+  color: var(--jq-action-primary-text);
 }
 
 .app-alert__button--danger {
-  background: #d4533e;
-  color: #fff;
+  background: var(--jq-status-danger);
+  color: var(--jq-action-primary-text);
 }
 
 .app-alert__button--outline {
-  border: 1px solid #e8843c;
-  background: #fff;
-  color: #bd652a;
+  border: 1px solid var(--jq-action-primary);
+  background: var(--jq-surface-action);
+  color: var(--jq-action-link-text);
 }
 
 .app-alert__button:active {
@@ -455,7 +455,7 @@ async function handleButton(button: AlertButton) {
 }
 
 .app-alert__button:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: 2px;
 }
 

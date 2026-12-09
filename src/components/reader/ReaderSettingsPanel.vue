@@ -106,7 +106,7 @@
             <IonToggle
               :checked="isFollowSystem"
               :disabled="!readerCapabilities.brightness.available"
-              color="warning"
+              color="jq-control"
               @ion-change="onFollowSystemChange"
             />
           </div>
@@ -121,7 +121,7 @@
             :max="1"
             :step="0.05"
             :value="localBrightness"
-            color="warning"
+            color="jq-control"
             @ion-change="onBrightnessChange"
           />
         </div>
@@ -141,7 +141,7 @@
             <IonToggle
               :checked="localKeepScreenOn"
               :disabled="!readerCapabilities.keepAwake.available"
-              color="warning"
+              color="jq-control"
               @ion-change="onKeepScreenOnChange"
             />
           </div>
@@ -162,7 +162,7 @@
             <IonToggle
               :checked="localVolumeNavigation"
               :disabled="!readerCapabilities.volumeKeys.available"
-              color="warning"
+              color="jq-control"
               @ion-change="onVolumeNavigationChange"
             />
           </div>
@@ -261,7 +261,7 @@
             <IonToggle
               :checked="localAutoShowToolbarAtEnd"
               aria-label="阅读结束时展开工具栏"
-              color="warning"
+              color="jq-control"
               @ion-change="onAutoShowToolbarAtEndChange"
             />
           </div>
@@ -610,7 +610,7 @@ function onPreloadConcurrencyChange(e: Event) {
   outline: 0;
   box-shadow: none;
   background: transparent;
-  accent-color: #f0a060;
+  accent-color: var(--jq-control-range-fill);
 }
 
 .width-control input[type='range']::-webkit-slider-runnable-track {
@@ -618,10 +618,10 @@ function onPreloadConcurrencyChange(e: Event) {
   border-radius: 3px;
   background: linear-gradient(
     to right,
-    #f0a060 0%,
-    #f0a060 var(--width-progress),
-    #f0e4db var(--width-progress),
-    #f0e4db 100%
+    var(--jq-control-range-fill) 0%,
+    var(--jq-control-range-fill) var(--width-progress),
+    var(--jq-control-range-track) var(--width-progress),
+    var(--jq-control-range-track) 100%
   );
 }
 
@@ -633,20 +633,20 @@ function onPreloadConcurrencyChange(e: Event) {
   -webkit-appearance: none;
   border: 0;
   border-radius: 50%;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
   box-shadow: none;
 }
 
 .width-control input[type='range']::-moz-range-track {
   height: 4px;
   border-radius: 3px;
-  background: #f0e4db;
+  background: var(--jq-control-range-track);
 }
 
 .width-control input[type='range']::-moz-range-progress {
   height: 4px;
   border-radius: 3px;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
 }
 
 .width-control input[type='range']::-moz-range-thumb {
@@ -654,12 +654,12 @@ function onPreloadConcurrencyChange(e: Event) {
   height: 18px;
   border: 0;
   border-radius: 50%;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
   box-shadow: none;
 }
 
 .width-control input[type='range']:focus-visible {
-  outline: 2px solid #f0a060;
+  outline: 2px solid var(--jq-focus-ring-control);
   outline-offset: 2px;
 }
 
@@ -667,7 +667,7 @@ function onPreloadConcurrencyChange(e: Event) {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--jq-reader-settings-backdrop);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -677,7 +677,7 @@ function onPreloadConcurrencyChange(e: Event) {
   width: 100%;
   max-width: 720px;
   max-height: 80vh;
-  background: #fff;
+  background: var(--jq-surface-panel);
   border-radius: 16px 16px 0 0;
   overflow-y: auto;
   padding-bottom: calc(16px + var(--ion-safe-area-bottom, 0px));
@@ -693,7 +693,7 @@ function onPreloadConcurrencyChange(e: Event) {
 .panel-title {
   font-size: 17px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 .close-btn {
@@ -704,8 +704,8 @@ function onPreloadConcurrencyChange(e: Event) {
   height: 32px;
   border: 0;
   border-radius: 50%;
-  background: #f5ebe4;
-  color: #8c6b5a;
+  background: var(--jq-action-secondary-bg);
+  color: var(--jq-text-secondary);
   font-size: 20px;
   cursor: pointer;
 }
@@ -723,7 +723,7 @@ function onPreloadConcurrencyChange(e: Event) {
 }
 
 .setting-row.divider {
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
 }
 
 .setting-left {
@@ -737,7 +737,7 @@ function onPreloadConcurrencyChange(e: Event) {
 
 .setting-label {
   font-size: 15px;
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
   font-weight: 500;
 }
 
@@ -754,14 +754,14 @@ function onPreloadConcurrencyChange(e: Event) {
   width: 20px;
   height: 20px;
   padding: 0;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   background: transparent;
   font-size: 16px;
 }
 
 .setting-sub {
   font-size: 12px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .setting-right {
@@ -790,7 +790,7 @@ function onPreloadConcurrencyChange(e: Event) {
   left: 50%;
   width: 2px;
   height: 16px;
-  background: #b89a84;
+  background: var(--jq-control-range-tick);
   content: '';
   pointer-events: none;
   transform: translate(-50%, -50%);
@@ -805,7 +805,7 @@ function onPreloadConcurrencyChange(e: Event) {
   outline: 0;
   box-shadow: none;
   background: transparent;
-  accent-color: #f0a060;
+  accent-color: var(--jq-control-range-fill);
 }
 
 .auto-play-slider::-webkit-slider-runnable-track {
@@ -813,19 +813,19 @@ function onPreloadConcurrencyChange(e: Event) {
   border-radius: 3px;
   background: linear-gradient(
     to right,
-    #f0e4db 0%,
-    #f0e4db var(--slider-fill-start),
-    #f0a060 var(--slider-fill-start),
-    #f0a060 var(--slider-fill-end),
-    #f0e4db var(--slider-fill-end),
-    #f0e4db 100%
+    var(--jq-control-range-track) 0%,
+    var(--jq-control-range-track) var(--slider-fill-start),
+    var(--jq-control-range-fill) var(--slider-fill-start),
+    var(--jq-control-range-fill) var(--slider-fill-end),
+    var(--jq-control-range-track) var(--slider-fill-end),
+    var(--jq-control-range-track) 100%
   );
 }
 
 .auto-play-slider::-moz-range-track {
   height: 4px;
   border-radius: 3px;
-  background: #f0e4db;
+  background: var(--jq-control-range-track);
 }
 
 .auto-play-slider::-moz-range-progress {
@@ -842,7 +842,7 @@ function onPreloadConcurrencyChange(e: Event) {
   -webkit-appearance: none;
   border: 0;
   border-radius: 50%;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
   box-shadow: none;
 }
 
@@ -851,12 +851,12 @@ function onPreloadConcurrencyChange(e: Event) {
   height: 18px;
   border: 0;
   border-radius: 50%;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
   box-shadow: none;
 }
 
 .auto-play-slider:focus-visible {
-  outline: 2px solid #f0a060;
+  outline: 2px solid var(--jq-focus-ring-control);
   outline-offset: 2px;
 }
 
@@ -867,17 +867,17 @@ function onPreloadConcurrencyChange(e: Event) {
 .capability-status {
   flex-shrink: 0;
   font-size: 12px;
-  color: #4f7a52;
+  color: var(--jq-status-capability-available);
 }
 
 .capability-status.unavailable {
-  color: #9a7560;
+  color: var(--jq-status-capability-unavailable);
 }
 
 /* 分段按钮 */
 .segmented {
   display: flex;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -885,8 +885,8 @@ function onPreloadConcurrencyChange(e: Event) {
 .seg-btn {
   padding: 6px 14px;
   border: 0;
-  background: #fdfaf8;
-  color: #8c6b5a;
+  background: var(--jq-surface-control);
+  color: var(--jq-text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -896,21 +896,21 @@ function onPreloadConcurrencyChange(e: Event) {
 }
 
 .seg-btn:not(:last-child) {
-  border-right: 1px solid #e0cfc4;
+  border-right: 1px solid var(--jq-border-control);
 }
 
 .seg-btn.active {
-  background: #f0a060;
-  color: #fff;
+  background: var(--jq-control-segment-selected-bg);
+  color: var(--jq-action-primary-text);
 }
 
 .reset-mini-btn {
   height: 32px;
   padding: 0 8px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 8px;
-  background: #fdfaf8;
-  color: #b89a84;
+  background: var(--jq-surface-control);
+  color: var(--jq-text-muted);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -919,7 +919,7 @@ function onPreloadConcurrencyChange(e: Event) {
 }
 
 .reset-mini-btn:active {
-  background: #f0e4db;
+  background: var(--jq-action-neutral-bg);
 }
 
 .seg-btn:disabled {
@@ -934,9 +934,9 @@ function onPreloadConcurrencyChange(e: Event) {
 
 .brightness-slider {
   width: 100%;
-  --bar-background: #f0e4db;
-  --bar-background-active: #f0a060;
-  --knob-background: #f0a060;
+  --bar-background: var(--jq-control-range-track);
+  --bar-background-active: var(--jq-control-range-fill);
+  --knob-background: var(--jq-control-range-fill);
   --knob-size: 18px;
   --height: 4px;
   padding: 0;
@@ -946,22 +946,22 @@ function onPreloadConcurrencyChange(e: Event) {
 .num-input {
   width: 56px;
   height: 32px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 8px;
   text-align: center;
   font-size: 14px;
-  color: #4c2a18;
-  background: #fdfaf8;
+  color: var(--jq-text-field);
+  background: var(--jq-surface-control);
   outline: none;
 }
 
 .num-input:focus {
-  border-color: #f0a060;
+  border-color: var(--jq-focus-ring-control);
 }
 
 .unit {
   font-size: 13px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 /* 过渡动画 */

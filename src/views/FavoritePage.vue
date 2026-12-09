@@ -2455,7 +2455,7 @@ onActivated(async () => {
   top: 0;
   z-index: 8;
   padding-bottom: 10px;
-  background: linear-gradient(180deg, #fff 0%, #fff 78%, rgb(255 255 255 / 0) 100%);
+  background: linear-gradient(180deg, var(--jq-surface-toolbar-pinned) 0%, var(--jq-surface-toolbar-pinned) 78%, var(--jq-surface-toolbar-fade) 100%);
 }
 
 .toolbar-favorite {
@@ -2483,10 +2483,10 @@ onActivated(async () => {
   height: 40px;
   border: 0;
   border-radius: 16px;
-  background: #fff3ea;
-  color: #7f553b;
+  background: var(--jq-surface-chip);
+  color: var(--jq-action-menu-toggle-text);
   font-size: 20px;
-  box-shadow: -1px 5px 5px 0 rgb(76 42 24 / 0.08);
+  box-shadow: -1px 5px 5px 0 var(--jq-shadow-toolbar-subtle);
   cursor: pointer;
 }
 
@@ -2495,7 +2495,7 @@ onActivated(async () => {
 }
 
 .folders-toggle-btn:focus-visible {
-  outline: 3px solid rgb(201 109 58 / 0.45);
+  outline: 3px solid var(--jq-focus-ring-soft);
   outline-offset: 2px;
 }
 
@@ -2503,8 +2503,8 @@ onActivated(async () => {
   margin-top: 6px;
   padding: 2px 10px;
   font-size: 11px;
-  color: #8a6048;
-  background: #fff0e7;
+  color: var(--jq-text-label);
+  background: var(--jq-surface-tag);
   border-radius: 999px;
   display: inline-block;
 }
@@ -2524,22 +2524,22 @@ onActivated(async () => {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 18px;
   cursor: pointer;
 }
 
 .card-more-btn:active,
 .card-more-btn.active {
-  background: rgb(250 156 105 / 0.15);
-  color: #c96d3a;
+  background: var(--jq-action-menu-active-bg);
+  color: var(--jq-action-emphasis-text);
 }
 
 /* --- 操作进度弹窗 --- */
 .progress-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--jq-backdrop-dialog);
   z-index: 9999;
   display: flex;
   align-items: center;
@@ -2547,31 +2547,31 @@ onActivated(async () => {
 }
 
 .progress-dialog {
-  background: #fff;
+  background: var(--jq-surface-panel);
   border-radius: 16px;
   padding: 32px 28px 24px;
   width: 300px;
   text-align: center;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 8px 30px var(--jq-shadow-dialog);
 }
 
 .progress-title {
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   margin-bottom: 20px;
 }
 
 .progress-bar {
   height: 8px;
-  background: #f0e4db;
+  background: var(--jq-progress-track);
   border-radius: 4px;
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  background: linear-gradient(135deg, #f0a060, #e8843c);
+  background: linear-gradient(135deg, var(--jq-progress-fill-start), var(--jq-progress-fill-end));
   border-radius: 4px;
   transition: width 0.25s ease;
 }
@@ -2579,19 +2579,19 @@ onActivated(async () => {
 .progress-percent {
   font-size: 28px;
   font-weight: 700;
-  color: #e8843c;
+  color: var(--jq-progress-accent);
   margin: 12px 0 8px;
 }
 
 .progress-count {
   font-size: 13px;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   margin-bottom: 4px;
 }
 
 .progress-file {
   font-size: 11px;
-  color: #c4a494;
+  color: var(--jq-text-placeholder);
   margin-bottom: 16px;
   word-break: break-all;
   max-height: 32px;
@@ -2600,7 +2600,7 @@ onActivated(async () => {
 
 .progress-warning {
   font-size: 12px;
-  color: #d4a08a;
+  color: var(--jq-status-progress-warning);
   margin-top: 8px;
 }
 .multi-select-overlay {

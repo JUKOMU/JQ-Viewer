@@ -413,11 +413,11 @@ const goBack = () => router.back()
 .preview-thumb {
   object-fit: cover;
   display: block;
-  background: linear-gradient(145deg, #f3ded0, #ffece0);
+  background: linear-gradient(145deg, var(--jq-cover-placeholder-start), var(--jq-cover-placeholder-end));
 }
 
 .skeleton-thumb {
-  background: linear-gradient(145deg, #e8d5c5, #f3e0d2);
+  background: linear-gradient(145deg, var(--jq-skeleton-thumb-base), var(--jq-skeleton-thumb-highlight));
   animation: skeleton-pulse 1.5s ease-in-out infinite;
 }
 
@@ -433,7 +433,7 @@ const goBack = () => router.back()
 
 .preview-page-num {
   text-align: center;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 10px;
   line-height: 1.4;
 }
@@ -449,13 +449,13 @@ const goBack = () => router.back()
   justify-content: center;
   gap: 6px;
   margin: 0;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 12px;
 }
 
 .footer-text {
   margin: 0;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 12px;
 }
 
@@ -464,7 +464,7 @@ const goBack = () => router.back()
   align-items: center;
   justify-content: center;
   min-height: 180px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 13px;
 }
 

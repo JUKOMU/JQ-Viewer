@@ -55,8 +55,8 @@ async function dismiss(role: 'cancel' | 'confirm') {
 .update-prompt-page {
   position: relative;
   height: 100%;
-  background: #fffbf8;
-  color: #3a261d;
+  background: var(--jq-surface-popup);
+  color: var(--jq-text-body);
 }
 
 .update-prompt-shell {
@@ -69,12 +69,12 @@ async function dismiss(role: 'cancel' | 'confirm') {
 .update-prompt-header {
   flex: 0 0 auto;
   padding: 24px 22px 18px;
-  border-bottom: 1px solid #f0e4da;
+  border-bottom: 1px solid var(--jq-border-dialog-divider);
 }
 
 .update-prompt-eyebrow {
   margin: 0 0 6px;
-  color: #9a7968;
+  color: var(--jq-text-update-eyebrow);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -82,7 +82,7 @@ async function dismiss(role: 'cancel' | 'confirm') {
 
 .update-prompt-header h2 {
   margin: 0;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 24px;
   font-weight: 650;
   line-height: 1.2;
@@ -98,7 +98,7 @@ async function dismiss(role: 'cancel' | 'confirm') {
 
 .update-prompt-empty {
   margin: 0;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   line-height: 1.6;
 }
 
@@ -108,8 +108,8 @@ async function dismiss(role: 'cancel' | 'confirm') {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   padding: 14px 16px 16px;
-  border-top: 1px solid #f0e4da;
-  background: #fffbf8;
+  border-top: 1px solid var(--jq-border-dialog-divider);
+  background: var(--jq-surface-popup);
 }
 
 .update-prompt-button {
@@ -131,26 +131,26 @@ async function dismiss(role: 'cancel' | 'confirm') {
 }
 
 .update-prompt-button:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: 2px;
 }
 
 .update-prompt-button.secondary {
-  background: #f5ebe4;
-  color: #6b4e3e;
+  background: var(--jq-action-secondary-bg);
+  color: var(--jq-text-prose);
 }
 
 .update-prompt-button.secondary:hover {
-  background: #eee0d6;
+  background: var(--jq-action-secondary-hover-bg);
 }
 
 .update-prompt-button.primary {
-  background: #e8843c;
-  color: #fff;
+  background: var(--jq-action-primary);
+  color: var(--jq-action-primary-text);
 }
 
 .update-prompt-button.primary:hover {
-  background: #d87531;
+  background: var(--jq-action-primary-hover-bg);
 }
 
 @media (prefers-reduced-motion: reduce) {

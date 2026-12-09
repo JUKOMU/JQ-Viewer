@@ -205,7 +205,7 @@
               <IonToggle
                 :checked="brightnessFollowSystem"
                 :disabled="!readerCapabilities.brightness.available"
-                color="warning"
+                color="jq-control"
                 @ion-change="onBrightnessFollowSystemChange"
               />
             </div>
@@ -220,7 +220,7 @@
               :max="1"
               :step="0.05"
               :value="brightnessValue"
-              color="warning"
+              color="jq-control"
               @ion-change="onBrightnessChange"
             />
           </div>
@@ -244,7 +244,7 @@
               <IonToggle
                 :checked="keepScreenOn"
                 :disabled="!readerCapabilities.keepAwake.available"
-                color="warning"
+                color="jq-control"
                 @ion-change="onKeepScreenOnChange"
               />
             </div>
@@ -269,7 +269,7 @@
               <IonToggle
                 :checked="volumeNavigation"
                 :disabled="!readerCapabilities.volumeKeys.available"
-                color="warning"
+                color="jq-control"
                 @ion-change="onVolumeNavigationChange"
               />
             </div>
@@ -368,7 +368,7 @@
               <IonToggle
                 :checked="autoShowToolbarAtEnd"
                 aria-label="阅读结束时展开工具栏"
-                color="warning"
+                color="jq-control"
                 @ion-change="onAutoShowToolbarAtEndChange"
               />
             </div>
@@ -406,7 +406,7 @@
             <div class="row-right">
               <IonToggle
                 :checked="downloadPublic"
-                color="warning"
+                color="jq-control"
                 @ion-change="onDownloadPublicChange"
               />
             </div>
@@ -422,7 +422,7 @@
               <span class="row-subtitle">开启后可在批量解析时通过图片上传识别 ID</span>
             </div>
             <div class="row-right">
-              <IonToggle :checked="ocrEnabled" color="warning" @ion-change="onOcrEnabledChange" />
+              <IonToggle :checked="ocrEnabled" color="jq-control" @ion-change="onOcrEnabledChange" />
             </div>
           </div>
         </div>
@@ -465,7 +465,7 @@
           </div>
           <button class="row divider action row-action" type="button" @click="resetExportFormat">
             <span class="row-title">重置为默认</span>
-            <span class="row-subtitle" style="color: #b89a84; font-size: 12px">JM{id}{title}</span>
+            <span class="row-subtitle">JM{id}{title}</span>
           </button>
         </div>
 
@@ -1399,7 +1399,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   transform: translateX(-50%);
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 :deep(ion-header),
@@ -1423,16 +1423,16 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 .section-label {
   font-size: 12px;
   font-weight: 600;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin: 20px 0 8px 6px;
 }
 
 .card {
-  background: #fff;
+  background: var(--jq-surface-card);
   border-radius: 14px;
-  box-shadow: 0 2px 12px rgba(115, 67, 38, 0.06);
+  box-shadow: 0 2px 12px var(--jq-shadow-card);
   overflow: hidden;
 }
 
@@ -1445,7 +1445,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 }
 
 .row.divider {
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
 }
 
 .capability-unavailable {
@@ -1468,12 +1468,12 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 }
 
 .row-action:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: -2px;
 }
 
 .row.action:active {
-  background: #faf4ef;
+  background: var(--jq-action-row-pressed);
 }
 
 .row-left {
@@ -1486,7 +1486,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 
 .row-title {
   font-size: 15px;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-weight: 500;
 }
 
@@ -1503,29 +1503,29 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   width: 20px;
   height: 20px;
   padding: 0;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   background: transparent;
   font-size: 16px;
 }
 
 .row-subtitle {
   font-size: 12px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .row-value {
   font-size: 14px;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
 }
 
 .capability-status {
   flex-shrink: 0;
   font-size: 12px;
-  color: #4f7a52;
+  color: var(--jq-status-capability-available);
 }
 
 .capability-status.unavailable {
-  color: #9a7560;
+  color: var(--jq-status-capability-unavailable);
 }
 
 .row-right {
@@ -1555,7 +1555,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   left: 50%;
   width: 2px;
   height: 16px;
-  background: #b89a84;
+  background: var(--jq-control-range-tick);
   content: '';
   pointer-events: none;
   transform: translate(-50%, -50%);
@@ -1570,7 +1570,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   outline: 0;
   box-shadow: none;
   background: transparent;
-  accent-color: #f0a060;
+  accent-color: var(--jq-control-range-fill);
 }
 
 .auto-play-slider::-webkit-slider-runnable-track {
@@ -1578,19 +1578,19 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   border-radius: 3px;
   background: linear-gradient(
     to right,
-    #f0e4db 0%,
-    #f0e4db var(--slider-fill-start),
-    #f0a060 var(--slider-fill-start),
-    #f0a060 var(--slider-fill-end),
-    #f0e4db var(--slider-fill-end),
-    #f0e4db 100%
+    var(--jq-control-range-track) 0%,
+    var(--jq-control-range-track) var(--slider-fill-start),
+    var(--jq-control-range-fill) var(--slider-fill-start),
+    var(--jq-control-range-fill) var(--slider-fill-end),
+    var(--jq-control-range-track) var(--slider-fill-end),
+    var(--jq-control-range-track) 100%
   );
 }
 
 .auto-play-slider::-moz-range-track {
   height: 4px;
   border-radius: 3px;
-  background: #f0e4db;
+  background: var(--jq-control-range-track);
 }
 
 .auto-play-slider::-moz-range-progress {
@@ -1607,7 +1607,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   -webkit-appearance: none;
   border: 0;
   border-radius: 50%;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
   box-shadow: none;
 }
 
@@ -1616,12 +1616,12 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   height: 18px;
   border: 0;
   border-radius: 50%;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
   box-shadow: none;
 }
 
 .auto-play-slider:focus-visible {
-  outline: 2px solid #f0a060;
+  outline: 2px solid var(--jq-focus-ring-control);
   outline-offset: 2px;
 }
 
@@ -1631,28 +1631,28 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   height: 20px;
   margin-left: 8px;
   font-size: 20px;
-  color: #c4a494;
+  color: var(--jq-text-placeholder);
 }
 
 .num-input {
   width: 60px;
   height: 32px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 8px;
   text-align: center;
   font-size: 14px;
-  color: #4c2a18;
-  background: #fdfaf8;
+  color: var(--jq-text-field);
+  background: var(--jq-surface-control);
   outline: none;
 }
 
 .num-input:focus {
-  border-color: #f0a060;
+  border-color: var(--jq-focus-ring-control);
 }
 
 .unit {
   font-size: 13px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .reader-width-control input[type='range'] {
@@ -1664,7 +1664,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   outline: 0;
   box-shadow: none;
   background: transparent;
-  accent-color: #f0a060;
+  accent-color: var(--jq-control-range-fill);
 }
 
 .reader-width-control input[type='range']::-webkit-slider-runnable-track {
@@ -1672,23 +1672,23 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   border-radius: 3px;
   background: linear-gradient(
     to right,
-    #f0a060 0%,
-    #f0a060 var(--width-progress),
-    #f0e4db var(--width-progress),
-    #f0e4db 100%
+    var(--jq-control-range-fill) 0%,
+    var(--jq-control-range-fill) var(--width-progress),
+    var(--jq-control-range-track) var(--width-progress),
+    var(--jq-control-range-track) 100%
   );
 }
 
 .reader-width-control input[type='range']::-moz-range-track {
   height: 4px;
   border-radius: 3px;
-  background: #f0e4db;
+  background: var(--jq-control-range-track);
 }
 
 .reader-width-control input[type='range']::-moz-range-progress {
   height: 4px;
   border-radius: 3px;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
 }
 
 .reader-width-control input[type='range']::-webkit-slider-thumb {
@@ -1699,7 +1699,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   -webkit-appearance: none;
   border: 0;
   border-radius: 50%;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
   box-shadow: none;
 }
 
@@ -1708,12 +1708,12 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   height: 18px;
   border: 0;
   border-radius: 50%;
-  background: #f0a060;
+  background: var(--jq-control-range-fill);
   box-shadow: none;
 }
 
 .reader-width-control input[type='range']:focus-visible {
-  outline: 2px solid #f0a060;
+  outline: 2px solid var(--jq-focus-ring-control);
   outline-offset: 2px;
 }
 
@@ -1721,21 +1721,21 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 .usage-bar {
   width: 80px;
   height: 6px;
-  background: #f0e4db;
+  background: var(--jq-progress-track);
   border-radius: 3px;
   overflow: hidden;
 }
 
 .usage-fill {
   height: 100%;
-  background: linear-gradient(135deg, #f0a060, #e8843c);
+  background: linear-gradient(135deg, var(--jq-progress-fill-start), var(--jq-progress-fill-end));
   border-radius: 3px;
   transition: width 0.3s ease;
 }
 
 .usage-text {
   font-size: 12px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   width: 30px;
   text-align: right;
 }
@@ -1744,19 +1744,19 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 .text-input {
   width: 160px;
   height: 32px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 8px;
   padding: 0 10px;
   text-align: left;
   font-size: 13px;
-  color: #4c2a18;
-  background: #fdfaf8;
+  color: var(--jq-text-field);
+  background: var(--jq-surface-control);
   outline: none;
   font-family: monospace;
 }
 
 .text-input:focus {
-  border-color: #f0a060;
+  border-color: var(--jq-focus-ring-control);
 }
 
 .var-tags {
@@ -1770,15 +1770,15 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #fff0e7;
-  color: #9b5a35;
+  background: var(--jq-surface-tag);
+  color: var(--jq-text-tag);
   font-size: 11px;
   font-family: monospace;
 }
 
 .var-tag.tag-cond {
-  background: #fdf0f0;
-  color: #b06060;
+  background: var(--jq-template-condition-bg);
+  color: var(--jq-template-condition-text);
   font-style: italic;
 }
 
@@ -1791,7 +1791,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 .relocation-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--jq-backdrop-dialog);
   z-index: 9999;
   display: flex;
   align-items: center;
@@ -1799,31 +1799,31 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 }
 
 .relocation-dialog {
-  background: #fff;
+  background: var(--jq-surface-panel);
   border-radius: 16px;
   padding: 32px 28px 24px;
   width: 300px;
   text-align: center;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 8px 30px var(--jq-shadow-dialog);
 }
 
 .relocation-title {
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   margin-bottom: 20px;
 }
 
 .relocation-progress-bar {
   height: 8px;
-  background: #f0e4db;
+  background: var(--jq-progress-track);
   border-radius: 4px;
   overflow: hidden;
 }
 
 .relocation-progress-fill {
   height: 100%;
-  background: linear-gradient(135deg, #f0a060, #e8843c);
+  background: linear-gradient(135deg, var(--jq-progress-fill-start), var(--jq-progress-fill-end));
   border-radius: 4px;
   transition: width 0.25s ease;
 }
@@ -1831,25 +1831,25 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 .relocation-percent {
   font-size: 28px;
   font-weight: 700;
-  color: #e8843c;
+  color: var(--jq-progress-accent);
   margin: 12px 0 8px;
 }
 
 .relocation-count {
   font-size: 13px;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   margin-bottom: 4px;
 }
 
 .relocation-phase {
   font-size: 12px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   margin-bottom: 2px;
 }
 
 .relocation-file {
   font-size: 11px;
-  color: #c4a494;
+  color: var(--jq-text-placeholder);
   margin-bottom: 16px;
   word-break: break-all;
   max-height: 32px;
@@ -1858,14 +1858,14 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 
 .relocation-warning {
   font-size: 12px;
-  color: #d4a08a;
+  color: var(--jq-status-progress-warning);
   margin-top: 8px;
 }
 
 /* 分段按钮 */
 .segmented {
   display: flex;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -1873,8 +1873,8 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 .seg-btn {
   padding: 6px 14px;
   border: 0;
-  background: #fdfaf8;
-  color: #8c6b5a;
+  background: var(--jq-surface-control);
+  color: var(--jq-text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -1884,12 +1884,12 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 }
 
 .seg-btn:not(:last-child) {
-  border-right: 1px solid #e0cfc4;
+  border-right: 1px solid var(--jq-border-control);
 }
 
 .seg-btn.active {
-  background: #f0a060;
-  color: #fff;
+  background: var(--jq-control-segment-selected-bg);
+  color: var(--jq-action-primary-text);
 }
 
 /* 文件导出设置 */
@@ -1907,12 +1907,12 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
   height: 32px;
   line-height: 32px;
   padding: 0 10px;
-  background: #fdf5ef;
-  border: 1px solid #f0d8c8;
+  background: var(--jq-surface-inset);
+  border: 1px solid var(--jq-border-inset);
   border-radius: 8px;
   font-size: 12px;
   font-family: monospace;
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1921,10 +1921,10 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 .browse-btn {
   height: 32px;
   padding: 0 12px;
-  border: 1px solid #f0a060;
+  border: 1px solid var(--jq-border-accent);
   border-radius: 8px;
-  background: #fff0e7;
-  color: #e8843c;
+  background: var(--jq-action-tinted-bg);
+  color: var(--jq-action-primary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -1933,16 +1933,16 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 }
 
 .browse-btn:active {
-  background: #fde0c8;
+  background: var(--jq-action-tinted-pressed);
 }
 
 .reset-mini-btn {
   height: 32px;
   padding: 0 8px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 8px;
-  background: #fdfaf8;
-  color: #b89a84;
+  background: var(--jq-surface-control);
+  color: var(--jq-text-muted);
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
@@ -1950,7 +1950,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 }
 
 .reset-mini-btn:active {
-  background: #f0e4db;
+  background: var(--jq-action-neutral-bg);
 }
 
 .template-row {
@@ -1969,7 +1969,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 
 .render-label {
   font-size: 11px;
-  color: #c4a494;
+  color: var(--jq-text-placeholder);
   font-family: monospace;
   flex-shrink: 0;
   padding-top: 1px;
@@ -1978,7 +1978,7 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 .render-value {
   font-size: 12px;
   font-family: monospace;
-  color: #8a6048;
+  color: var(--jq-text-label);
   word-break: break-all;
 }
 
@@ -1991,9 +1991,9 @@ async function saveAutoPlayInterval(value: number, input?: HTMLInputElement) {
 /* 亮度滑块 */
 .brightness-slider {
   flex: 1;
-  --bar-background: #f0e4db;
-  --bar-background-active: #f0a060;
-  --knob-background: #f0a060;
+  --bar-background: var(--jq-control-range-track);
+  --bar-background-active: var(--jq-control-range-fill);
+  --knob-background: var(--jq-control-range-fill);
   --knob-size: 18px;
   --height: 4px;
 }

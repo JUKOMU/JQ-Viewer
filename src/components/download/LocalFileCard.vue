@@ -164,10 +164,10 @@ const availabilityLabel = computed(() => {
   gap: 10px;
   min-height: 108px;
   padding: 0 10px 0 0;
-  background: #fffaf6;
+  background: var(--jq-surface-content-card);
   border-radius: 12px;
   position: relative;
-  box-shadow: 5px 12px 28px rgb(76 42 24 / 0.2);
+  box-shadow: 5px 12px 28px var(--jq-shadow-content-card);
   cursor: pointer;
   transition: transform 0.16s ease;
 }
@@ -189,7 +189,7 @@ const availabilityLabel = computed(() => {
   height: 18px;
   flex-shrink: 0;
   transform: translateY(-50%);
-  accent-color: #bf8350;
+  accent-color: var(--jq-control-checkbox-accent);
 }
 
 .cover-wrap {
@@ -199,7 +199,7 @@ const availabilityLabel = computed(() => {
   align-self: flex-start;
   overflow: hidden;
   border-radius: 6px;
-  background: linear-gradient(145deg, #f3ded0, #ffece0);
+  background: linear-gradient(145deg, var(--jq-cover-placeholder-start), var(--jq-cover-placeholder-end));
 }
 
 .cover,
@@ -212,8 +212,8 @@ const availabilityLabel = computed(() => {
 .cover-placeholder {
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #f3ded0, #ffece0);
-  color: #9f785f;
+  background: linear-gradient(145deg, var(--jq-cover-placeholder-start), var(--jq-cover-placeholder-end));
+  color: var(--jq-text-cover-placeholder);
   font-size: 28px;
 }
 
@@ -248,7 +248,7 @@ const availabilityLabel = computed(() => {
   max-width: 100%;
   margin: 0;
   overflow: hidden;
-  color: #30201a;
+  color: var(--jq-text-content-title);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.4;
@@ -263,8 +263,8 @@ const availabilityLabel = computed(() => {
   margin-top: 4px;
   padding: 2px 8px;
   border-radius: 4px;
-  background: #f0ede8;
-  color: #8a6048;
+  background: var(--jq-surface-chip-neutral);
+  color: var(--jq-text-label);
   font-family: monospace;
   font-size: 10px;
 }
@@ -275,7 +275,7 @@ const availabilityLabel = computed(() => {
   align-items: center;
   gap: 6px;
   margin-top: 6px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 11px;
 }
 
@@ -287,11 +287,11 @@ const availabilityLabel = computed(() => {
 }
 
 .file-resource-icon {
-  color: #c03939;
+  color: var(--jq-source-pdf-text);
 }
 
 .image-resource-icon {
-  color: #2d7ab5;
+  color: var(--jq-source-image-text);
 }
 
 .tag,
@@ -300,56 +300,56 @@ const availabilityLabel = computed(() => {
   white-space: nowrap;
   padding: 2px 6px;
   border-radius: 4px;
-  background: #f5e2d6;
+  background: var(--jq-surface-status-badge);
 }
 
 .tag.completed {
-  background: #eaf7ea;
-  color: #52a86b;
+  background: var(--jq-download-completed-bg);
+  color: var(--jq-download-completed-text);
 }
 
 .format-tag {
-  color: #8a4e2c;
+  color: var(--jq-text-format);
   font-weight: 600;
 }
 
 .source-tag,
 .link-tag {
-  background: #f0ede8;
-  color: #765b4d;
+  background: var(--jq-surface-chip-neutral);
+  color: var(--jq-text-file-link);
 }
 
 .status.available {
-  background: #eaf7ea;
-  color: #52a86b;
+  background: var(--jq-status-file-available-bg);
+  color: var(--jq-status-file-available-text);
 }
 
 .status.missing {
-  background: #ffeaea;
-  color: #d9534f;
+  background: var(--jq-status-file-missing-bg);
+  color: var(--jq-status-file-missing-text);
 }
 
 .status.inaccessible {
-  background: #fff8e1;
-  color: #a65f00;
+  background: var(--jq-status-file-inaccessible-bg);
+  color: var(--jq-status-file-inaccessible-text);
 }
 
 .status.invalid {
-  background: #ffe3df;
-  color: #a52d27;
+  background: var(--jq-status-file-invalid-bg);
+  color: var(--jq-status-file-invalid-text);
 }
 
 .status.unknown {
-  background: #f0ede8;
-  color: #8a6048;
+  background: var(--jq-status-file-unknown-bg);
+  color: var(--jq-status-file-unknown-text);
 }
 
 .status.verifying {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  background: #fff8e1;
-  color: #a65f00;
+  background: var(--jq-status-file-verifying-bg);
+  color: var(--jq-status-file-verifying-text);
 }
 
 .status.verifying ion-spinner {
@@ -358,7 +358,7 @@ const availabilityLabel = computed(() => {
 }
 
 .size-text {
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-size: 11px;
 }
 
@@ -372,13 +372,13 @@ const availabilityLabel = computed(() => {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 18px;
 }
 
 .open-btn:focus-visible,
 .more-btn:focus-visible {
-  outline: 2px solid #c06f45;
+  outline: 2px solid var(--jq-focus-ring-emphasis);
   outline-offset: 2px;
 }
 
@@ -389,8 +389,8 @@ const availabilityLabel = computed(() => {
 
 .more-btn:active,
 .more-btn.active {
-  background: rgb(250 156 105 / 0.15);
-  color: #c96d3a;
+  background: var(--jq-action-menu-active-bg);
+  color: var(--jq-action-emphasis-text);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -382,7 +382,7 @@ defineExpose({ panelRef })
   bottom: 0;
   left: 0;
   z-index: 50;
-  background: rgb(16 12 10 / 0.28);
+  background: var(--jq-backdrop-sheet);
   backdrop-filter: blur(2px);
 }
 
@@ -397,8 +397,8 @@ defineExpose({ panelRef })
   min-width: var(--favorite-pane-width, 280px);
   height: 100%;
   overflow: hidden;
-  background: linear-gradient(180deg, #fffaf6 0%, #fff3eb 100%);
-  box-shadow: -12px 0 36px rgb(76 42 24 / 0.14);
+  background: linear-gradient(180deg, var(--jq-surface-sheet) 0%, var(--jq-surface-sheet-gradient-end) 100%);
+  box-shadow: -12px 0 36px var(--jq-shadow-floating);
   backdrop-filter: none;
 }
 
@@ -410,8 +410,8 @@ defineExpose({ panelRef })
   width: min(78vw, 320px);
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #fffaf6 0%, #fff3eb 100%);
-  box-shadow: -12px 0 36px rgb(76 42 24 / 0.14);
+  background: linear-gradient(180deg, var(--jq-surface-sheet) 0%, var(--jq-surface-sheet-gradient-end) 100%);
+  box-shadow: -12px 0 36px var(--jq-shadow-floating);
 }
 
 .fav-menu-panel--pane {
@@ -430,7 +430,7 @@ defineExpose({ panelRef })
   align-items: center;
   justify-content: space-between;
   padding: calc(var(--ion-safe-area-top) + 14px) 16px 12px;
-  border-bottom: 1px solid rgb(245 210 188 / 0.6);
+  border-bottom: 1px solid var(--jq-border-panel-divider);
 }
 
 .menu-title {
@@ -439,7 +439,7 @@ defineExpose({ panelRef })
   gap: 8px;
   font-size: 18px;
   font-weight: 700;
-  color: #3a261d;
+  color: var(--jq-text-title);
 }
 
 .folder-loading-spinner {
@@ -447,7 +447,7 @@ defineExpose({ panelRef })
   width: 20px;
   height: 20px;
   margin-left: 8px;
-  color: #e8843c;
+  color: var(--jq-loading-spinner);
 }
 
 .menu-close-btn {
@@ -458,10 +458,10 @@ defineExpose({ panelRef })
   height: 34px;
   border: 0;
   border-radius: 999px;
-  background: #fff;
-  color: #8a6048;
+  background: var(--jq-surface-action);
+  color: var(--jq-action-label);
   font-size: 18px;
-  box-shadow: 0 4px 12px rgb(115 67 38 / 0.1);
+  box-shadow: 0 4px 12px var(--jq-shadow-control);
   cursor: pointer;
 }
 
@@ -480,7 +480,7 @@ defineExpose({ panelRef })
 }
 
 .section-title {
-  color: #7a5743;
+  color: var(--jq-text-section);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -496,7 +496,7 @@ defineExpose({ panelRef })
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #c96d3a;
+  color: var(--jq-action-emphasis-text);
   font-size: 18px;
   cursor: pointer;
   transition: transform 0.12s ease;
@@ -504,8 +504,8 @@ defineExpose({ panelRef })
 
 .section-add-btn:active {
   transform: scale(0.8);
-  background: #ffece0;
-  box-shadow: 0 2px 8px rgb(115 67 38 / 0.2);
+  background: var(--jq-action-add-pressed);
+  box-shadow: 0 2px 8px var(--jq-shadow-action-raised);
 }
 
 .folder-list {
@@ -521,20 +521,20 @@ defineExpose({ panelRef })
   justify-content: center;
   gap: 8px;
   min-height: 56px;
-  color: #9e7d6a;
+  color: var(--jq-text-feedback-muted);
   font-size: 13px;
 }
 
 .error-state {
   flex-direction: column;
-  color: #a6543c;
+  color: var(--jq-status-load-error);
 }
 
 .refresh-error {
   justify-content: flex-start;
   min-height: 36px;
   padding: 4px 8px 0;
-  color: #a6543c;
+  color: var(--jq-status-load-error);
   font-size: 12px;
 }
 
@@ -542,8 +542,8 @@ defineExpose({ panelRef })
   border: 0;
   border-radius: 999px;
   padding: 4px 10px;
-  background: #fff0e7;
-  color: #b55e32;
+  background: var(--jq-action-tinted-bg);
+  color: var(--jq-action-retry-text);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -560,15 +560,15 @@ defineExpose({ panelRef })
   width: 100%;
   min-height: 48px;
   padding: 12px 44px 12px 14px;
-  border: 1px solid rgb(245 210 188 / 0.72);
+  border: 1px solid var(--jq-border-option);
   border-radius: 20px;
-  background: #fff;
-  color: #3a261d;
+  background: var(--jq-surface-action);
+  color: var(--jq-text-body);
   font: inherit;
   font-size: 14px;
   font-weight: 700;
   text-align: left;
-  box-shadow: 0 12px 28px rgb(115 67 38 / 0.08);
+  box-shadow: 0 12px 28px var(--jq-shadow-card-raised);
   transition:
     background-color 0.16s ease,
     border-color 0.16s ease;
@@ -576,24 +576,24 @@ defineExpose({ panelRef })
 
 .folder-item:hover,
 .folder-item:active {
-  background: #fff0e7;
+  background: var(--jq-action-item-pressed-bg);
 }
 
 .folder-item.selected {
-  background: linear-gradient(145deg, #fa9c69, #f28752);
+  background: linear-gradient(145deg, var(--jq-action-accent), var(--jq-action-gradient-active-end));
   border-color: transparent;
-  color: #fff;
-  box-shadow: 0 16px 34px rgb(240 126 73 / 0.26);
+  color: var(--jq-action-primary-text);
+  box-shadow: 0 16px 34px var(--jq-shadow-folder-selected);
 }
 
 .folder-icon {
   flex-shrink: 0;
   font-size: 16px;
-  color: #c96d3a;
+  color: var(--jq-action-emphasis-text);
 }
 
 .folder-item.selected .folder-icon {
-  color: #fff;
+  color: var(--jq-action-primary-text);
 }
 
 .folder-name {
@@ -607,15 +607,15 @@ defineExpose({ panelRef })
 .folder-count {
   flex-shrink: 0;
   font-size: 11px;
-  color: #9a725b;
-  background: #fff0e7;
+  color: var(--jq-text-folder-count);
+  background: var(--jq-surface-tag);
   padding: 2px 8px;
   border-radius: 999px;
 }
 
 .folder-item.selected .folder-count {
-  background: rgb(255 255 255 / 0.25);
-  color: #fff;
+  background: var(--jq-surface-selected-count);
+  color: var(--jq-action-primary-text);
 }
 
 .folder-more-btn {
@@ -631,15 +631,15 @@ defineExpose({ panelRef })
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 18px;
   cursor: pointer;
 }
 
 .folder-more-btn:active,
 .folder-more-btn.active {
-  background: rgb(250 156 105 / 0.15);
-  color: #c96d3a;
+  background: var(--jq-action-menu-active-bg);
+  color: var(--jq-action-emphasis-text);
 }
 
 .menu-close-btn:focus-visible,
@@ -647,7 +647,7 @@ defineExpose({ panelRef })
 .folder-item:focus-visible,
 .folder-more-btn:focus-visible,
 .retry-btn:focus-visible {
-  outline: 3px solid rgb(201 109 58 / 0.45);
+  outline: 3px solid var(--jq-focus-ring-soft);
   outline-offset: 2px;
 }
 
@@ -656,7 +656,7 @@ defineExpose({ panelRef })
   align-items: center;
   justify-content: center;
   min-height: 120px;
-  color: #9e7d6a;
+  color: var(--jq-text-feedback-muted);
   font-size: 13px;
 }
 </style>

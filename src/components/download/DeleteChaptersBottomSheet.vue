@@ -154,7 +154,7 @@ useBackButton(10, (processNextHandler) => {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgb(16 12 10 / 0.28);
+  background: var(--jq-backdrop-sheet);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: flex-end;
@@ -167,9 +167,9 @@ useBackButton(10, (processNextHandler) => {
   max-height: min(78vh, 640px);
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #fffaf6 0%, #fff3eb 100%);
+  background: linear-gradient(180deg, var(--jq-surface-sheet) 0%, var(--jq-surface-sheet-gradient-end) 100%);
   border-radius: 20px 20px 0 0;
-  box-shadow: 0 -8px 36px rgb(76 42 24 / 0.16);
+  box-shadow: 0 -8px 36px var(--jq-shadow-sheet);
   padding-bottom: var(--ion-safe-area-bottom);
   animation: slideUp 0.25s ease-out;
 }
@@ -194,7 +194,7 @@ useBackButton(10, (processNextHandler) => {
 .sheet-title {
   font-size: 17px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 .sheet-close {
@@ -203,7 +203,7 @@ useBackButton(10, (processNextHandler) => {
   border: 0;
   background: transparent;
   font-size: 22px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -212,7 +212,7 @@ useBackButton(10, (processNextHandler) => {
 }
 
 .sheet-close:active {
-  background: #f0d8c8;
+  background: var(--jq-action-close-pressed);
 }
 
 .sheet-body {
@@ -236,7 +236,7 @@ useBackButton(10, (processNextHandler) => {
 .section-label {
   font-size: 12px;
   font-weight: 600;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   white-space: nowrap;
@@ -252,22 +252,22 @@ useBackButton(10, (processNextHandler) => {
   font-size: 12px;
   border: 0;
   background: transparent;
-  color: #f0a060;
+  color: var(--jq-action-secondary);
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 4px;
 }
 
 .toggle-btn:active {
-  background: #fff0e7;
+  background: var(--jq-action-item-pressed-bg);
 }
 
 .chapter-list {
   max-height: 260px;
   overflow-y: auto;
-  border: 1px solid #f0d8c8;
+  border: 1px solid var(--jq-border-inset);
   border-radius: 10px;
-  background: #fefcf9;
+  background: var(--jq-surface-inset-light);
 }
 
 .chapter-row {
@@ -280,15 +280,15 @@ useBackButton(10, (processNextHandler) => {
 }
 
 .chapter-row:not(:last-child) {
-  border-bottom: 1px solid #f5ebe4;
+  border-bottom: 1px solid var(--jq-border-divider);
 }
 
 .chapter-row:active {
-  background: #fdf5ef;
+  background: var(--jq-surface-inset);
 }
 
 .chapter-check {
-  accent-color: #d9534f;
+  accent-color: var(--jq-control-destructive-check);
   width: 18px;
   height: 18px;
   flex-shrink: 0;
@@ -303,7 +303,7 @@ useBackButton(10, (processNextHandler) => {
 
 .chapter-name {
   font-size: 14px;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -311,13 +311,13 @@ useBackButton(10, (processNextHandler) => {
 
 .chapter-meta {
   font-size: 11px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-family: monospace;
 }
 
 .delete-hint {
   margin: 0 0 12px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -342,8 +342,8 @@ useBackButton(10, (processNextHandler) => {
 }
 
 .btn-cancel {
-  background: #f0e4db;
-  color: #8a6048;
+  background: var(--jq-action-neutral-bg);
+  color: var(--jq-action-label);
 }
 
 .btn-cancel:active {
@@ -351,8 +351,8 @@ useBackButton(10, (processNextHandler) => {
 }
 
 .btn-confirm {
-  background: linear-gradient(135deg, #d9534f, #c53f3b);
-  color: #fff;
+  background: linear-gradient(135deg, var(--jq-action-destructive-text), var(--jq-action-destructive-pressed));
+  color: var(--jq-action-primary-text);
 }
 
 .btn-confirm:active {

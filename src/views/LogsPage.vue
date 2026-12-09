@@ -294,7 +294,7 @@ onUnmounted(() => {
 .toolbar-title {
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 .logs-page {
@@ -307,23 +307,23 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   font-size: 12px;
 }
 
 .logs-state {
   padding: 28px 16px;
   border-radius: 12px;
-  background: #fff;
-  color: #8c6b5a;
+  background: var(--jq-surface-panel);
+  color: var(--jq-text-secondary);
   text-align: center;
 }
 
 .log-files {
   margin-bottom: 12px;
-  border: 1px solid #f0e2d9;
+  border: 1px solid var(--jq-border-log);
   border-radius: 12px;
-  background: #fff;
+  background: var(--jq-surface-panel);
 }
 
 .log-file-row {
@@ -339,20 +339,20 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 6px;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   font-size: 12px;
 }
 
 .select-all {
   border: 0;
   background: transparent;
-  color: #a45d37;
+  color: var(--jq-action-select-all-text);
   cursor: pointer;
   font: inherit;
 }
 
 .log-file-row + .log-file-row {
-  border-top: 1px solid #f5ece7;
+  border-top: 1px solid var(--jq-border-log-file-divider);
 }
 
 .log-file-info {
@@ -368,12 +368,12 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 14px;
 }
 
 .log-file-meta {
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font:
     11px ui-monospace,
     SFMono-Regular,
@@ -388,7 +388,7 @@ onUnmounted(() => {
 }
 
 .logs-error {
-  color: #b04a45;
+  color: var(--jq-status-diagnostic-error);
 }
 
 .log-output {
@@ -397,10 +397,10 @@ onUnmounted(() => {
   margin: 0;
   overflow: auto;
   padding: 14px;
-  border: 1px solid #f0e2d9;
+  border: 1px solid var(--jq-border-log);
   border-radius: 12px;
-  background: #211a17;
-  color: #f6eee9;
+  background: var(--jq-log-surface);
+  color: var(--jq-log-text);
   font:
     12px/1.6 ui-monospace,
     SFMono-Regular,
@@ -411,7 +411,7 @@ onUnmounted(() => {
 }
 
 ion-button ion-icon {
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
 }
 
 .log-export-dialog {
@@ -420,7 +420,7 @@ ion-button ion-icon {
   width: 100%;
   flex-direction: column;
   padding: 0 18px;
-  background: linear-gradient(180deg, #fffaf6 0%, #fff3eb 100%);
+  background: linear-gradient(180deg, var(--jq-surface-sheet) 0%, var(--jq-surface-sheet-gradient-end) 100%);
 }
 
 .sheet-backdrop {
@@ -430,7 +430,7 @@ ion-button ion-icon {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: rgb(16 12 10 / 0.28);
+  background: var(--jq-backdrop-sheet);
   backdrop-filter: blur(2px);
 }
 
@@ -443,8 +443,8 @@ ion-button ion-icon {
   padding-bottom: var(--ion-safe-area-bottom);
   overflow: hidden;
   border-radius: 20px 20px 0 0;
-  background: linear-gradient(180deg, #fffaf6 0%, #fff3eb 100%);
-  box-shadow: 0 -8px 36px rgb(76 42 24 / 0.16);
+  background: linear-gradient(180deg, var(--jq-surface-sheet) 0%, var(--jq-surface-sheet-gradient-end) 100%);
+  box-shadow: 0 -8px 36px var(--jq-shadow-sheet);
   animation: slideUp 0.25s ease-out;
 }
 
@@ -474,7 +474,7 @@ ion-button ion-icon {
 
 .log-export-header h2 {
   margin: 0;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 17px;
   font-weight: 600;
 }
@@ -489,21 +489,21 @@ ion-button ion-icon {
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   cursor: pointer;
   font-size: 22px;
 }
 
 .sheet-close:active {
-  background: #f0d8c8;
+  background: var(--jq-action-close-pressed);
 }
 
 .log-export-dialog .log-files {
   max-height: min(40vh, 280px);
   overflow: auto;
-  border-color: #f0d8c8;
+  border-color: var(--jq-border-inset);
   border-radius: 10px;
-  background: #fefcf9;
+  background: var(--jq-surface-inset-light);
 }
 
 @media (min-width: 1264px) {
@@ -514,7 +514,7 @@ ion-button ion-icon {
 
 .log-export-dialog .log-selection-header {
   margin-bottom: 6px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .log-export-dialog .log-file-row {
@@ -525,18 +525,18 @@ ion-button ion-icon {
 }
 
 .log-export-dialog .log-file-row + .log-file-row {
-  border-top-color: #f5ebe4;
+  border-top-color: var(--jq-border-divider);
 }
 
 .log-export-dialog .log-file-row:active {
-  background: #fdf5ef;
+  background: var(--jq-surface-inset);
 }
 
 .log-export-dialog .log-file-row input {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-  accent-color: #bf8350;
+  accent-color: var(--jq-control-checkbox-accent);
 }
 
 .log-export-footer {
@@ -562,13 +562,13 @@ ion-button ion-icon {
 }
 
 .log-export-footer .btn-cancel {
-  background: #f0e4db;
-  color: #8a6048;
+  background: var(--jq-action-neutral-bg);
+  color: var(--jq-action-label);
 }
 
 .log-export-footer .btn-confirm {
-  background: #e8843c;
-  color: #fff;
+  background: var(--jq-action-primary);
+  color: var(--jq-action-primary-text);
 }
 
 .spinning {

@@ -203,16 +203,16 @@ async function confirmLogout() {
 .toolbar-title {
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 .profile-card {
   width: 100%;
   max-width: 400px;
-  background: #fff;
+  background: var(--jq-surface-card);
   border-radius: 16px;
   padding: 28px 20px 20px;
-  box-shadow: 0 2px 14px rgba(115, 67, 38, 0.07);
+  box-shadow: 0 2px 14px var(--jq-shadow-profile-card);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -225,19 +225,19 @@ async function confirmLogout() {
   height: 72px;
   border-radius: 50%;
   object-fit: cover;
-  border: 3px solid #f5e0d2;
+  border: 3px solid var(--jq-border-avatar);
 }
 
 .avatar-placeholder {
   font-size: 72px;
-  color: #c4a494;
+  color: var(--jq-text-placeholder);
 }
 
 .username {
   margin-top: 10px;
   font-size: 18px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   max-width: 100%;
   overflow-wrap: anywhere;
   text-align: center;
@@ -246,7 +246,7 @@ async function confirmLogout() {
 .level {
   margin-top: 4px;
   font-size: 13px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   max-width: 100%;
   overflow-wrap: anywhere;
   text-align: center;
@@ -260,7 +260,7 @@ async function confirmLogout() {
 .signature {
   margin-top: 8px;
   font-size: 13px;
-  color: #8b6b5c;
+  color: var(--jq-text-profile-signature);
   font-style: italic;
   text-align: center;
   max-width: min(260px, 100%);
@@ -273,14 +273,14 @@ async function confirmLogout() {
   margin-top: 6px;
   width: 100%;
   height: 6px;
-  background: #f0e4db;
+  background: var(--jq-progress-track);
   border-radius: 3px;
   overflow: hidden;
 }
 
 .exp-fill {
   height: 100%;
-  background: linear-gradient(135deg, #f0a060, #e8843c);
+  background: linear-gradient(135deg, var(--jq-progress-fill-start), var(--jq-progress-fill-end));
   border-radius: 3px;
   transition: width 0.3s ease;
 }
@@ -288,17 +288,17 @@ async function confirmLogout() {
 .exp-text {
   margin-top: 2px;
   font-size: 11px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .stats-row {
   margin-top: 14px;
   width: 100%;
   max-width: 400px;
-  background: #fff;
+  background: var(--jq-surface-card);
   border-radius: 14px;
   padding: 14px 18px;
-  box-shadow: 0 2px 14px rgba(115, 67, 38, 0.06);
+  box-shadow: 0 2px 14px var(--jq-shadow-card);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -323,7 +323,7 @@ async function confirmLogout() {
 .stat-value {
   font-size: 22px;
   font-weight: 700;
-  color: #e8843c;
+  color: var(--jq-action-primary);
   max-width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -333,18 +333,18 @@ async function confirmLogout() {
 .stat-capacity {
   font-size: 13px;
   font-weight: 400;
-  color: #c4a494;
+  color: var(--jq-text-placeholder);
 }
 
 .stat-label {
   font-size: 12px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .stat-divider {
   width: 1px;
   height: 32px;
-  background: #f0e4db;
+  background: var(--jq-border-profile-stat-divider);
 }
 
 /* 个人资料卡 */
@@ -360,7 +360,7 @@ async function confirmLogout() {
   display: flex;
   align-items: flex-start;
   padding: 8px 0;
-  border-bottom: 1px solid #f8f0eb;
+  border-bottom: 1px solid var(--jq-border-divider-subtle);
 }
 
 .profile-row:last-child {
@@ -371,20 +371,20 @@ async function confirmLogout() {
   flex-shrink: 0;
   width: 56px;
   font-size: 13px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
 }
 
 .profile-value {
   flex: 1;
   min-width: 0;
   font-size: 13px;
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
   word-break: break-all;
   overflow-wrap: anywhere;
 }
 
 .muted {
-  color: #c4a494;
+  color: var(--jq-text-placeholder);
   justify-content: center;
   border-bottom: none;
 }
@@ -393,15 +393,15 @@ async function confirmLogout() {
   margin-top: 20px;
   max-width: 400px;
   width: 100%;
-  --border-color: #d44;
-  --color: #d44;
+  --border-color: var(--jq-action-logout);
+  --color: var(--jq-action-logout);
 }
 
 .login-btn {
   margin-top: 20px;
   max-width: 400px;
   width: 100%;
-  --background: linear-gradient(145deg, #fa9c69, #f07e49);
+  --background: linear-gradient(145deg, var(--jq-action-accent), var(--jq-action-gradient-end));
 }
 
 @media (min-width: 768px) {

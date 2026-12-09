@@ -600,15 +600,15 @@ const reDisplay = async () => {
 .toolbar-title {
   font-size: 16px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 .info-card {
   width: 100%;
   max-width: 400px;
-  background: #fff;
+  background: var(--jq-surface-card);
   border-radius: 14px;
-  box-shadow: 0 2px 12px rgba(115, 67, 38, 0.06);
+  box-shadow: 0 2px 12px var(--jq-shadow-card);
   margin-bottom: 14px;
   overflow: hidden;
 }
@@ -617,7 +617,7 @@ const reDisplay = async () => {
   text-align: center;
   font-size: 20px;
   font-weight: 700;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   padding: 20px 18px 6px;
 }
 
@@ -645,7 +645,7 @@ const reDisplay = async () => {
 }
 
 .info-row-action:active {
-  background: #faf4ef;
+  background: var(--jq-action-row-pressed);
 }
 
 .info-row-action:disabled {
@@ -653,44 +653,44 @@ const reDisplay = async () => {
 }
 
 .info-row-action:focus-visible {
-  outline: 2px solid #e8843c;
+  outline: 2px solid var(--jq-focus-ring);
   outline-offset: -2px;
 }
 
 .info-row + .info-row {
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
 }
 
 .info-label {
   font-size: 15px;
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
   font-weight: 500;
 }
 
 .info-value {
   font-size: 14px;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
 }
 
 .info-value.update {
-  color: #e8843c;
+  color: var(--jq-action-primary);
   font-weight: 500;
 }
 
 .info-value.error {
-  color: #d44;
+  color: var(--jq-status-error-text);
 }
 
 .update-card {
-  border: 1px solid rgba(232, 132, 60, 0.22);
+  border: 1px solid var(--jq-border-update);
 }
 
 .update-check-card {
   --update-progress: 0%;
   background: linear-gradient(
     to right,
-    rgba(232, 132, 60, 0.16) var(--update-progress),
-    #fff var(--update-progress)
+    var(--jq-surface-update-highlight) var(--update-progress),
+    var(--jq-surface-card) var(--update-progress)
   );
   transition: background 180ms ease;
 }
@@ -712,7 +712,7 @@ const reDisplay = async () => {
   justify-content: space-between;
   gap: 12px;
   padding: 0 18px 12px;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -731,13 +731,13 @@ const reDisplay = async () => {
 
 .update-error {
   padding: 0 18px 12px;
-  color: #d44;
+  color: var(--jq-status-error-text);
   font-size: 13px;
   line-height: 1.5;
 }
 
 .release-notes {
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
   padding: 12px 18px;
 }
 
@@ -748,16 +748,16 @@ const reDisplay = async () => {
 .update-action {
   width: 100%;
   border: 0;
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
   background: transparent;
-  color: #e8843c;
+  color: var(--jq-action-primary);
   font: inherit;
   padding: 13px 18px;
   cursor: pointer;
 }
 
 .update-action:disabled {
-  color: #bba79b;
+  color: var(--jq-action-disabled-text);
   cursor: default;
 }
 
@@ -786,7 +786,7 @@ const reDisplay = async () => {
   justify-content: center;
   border: 0;
   background: transparent;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   cursor: pointer;
 }
 
@@ -797,18 +797,18 @@ const reDisplay = async () => {
 }
 
 .icon-action:disabled {
-  color: #c7b5ab;
+  color: var(--jq-action-disabled-icon);
   cursor: default;
 }
 
 .diagnostics-section {
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
   padding: 12px 18px;
 }
 
 .diagnostics-title {
   margin-bottom: 8px;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 13px;
   font-weight: 600;
 }
@@ -819,7 +819,7 @@ const reDisplay = async () => {
   gap: 12px;
   align-items: baseline;
   padding: 4px 0;
-  color: #8c6b5a;
+  color: var(--jq-text-secondary);
   font-size: 12px;
 }
 
@@ -844,7 +844,7 @@ const reDisplay = async () => {
   grid-template-columns: minmax(72px, 0.45fr) minmax(0, 1fr);
   gap: 12px;
   padding: 4px 0;
-  color: #b04a45;
+  color: var(--jq-status-diagnostic-error);
   font-size: 12px;
 }
 
@@ -868,9 +868,9 @@ const reDisplay = async () => {
   justify-content: center;
   gap: 8px;
   border: 0;
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
   background: transparent;
-  color: #e8843c;
+  color: var(--jq-action-primary);
   font: inherit;
   cursor: pointer;
 }
@@ -882,14 +882,14 @@ const reDisplay = async () => {
 }
 
 .diagnostics-clear:disabled {
-  color: #bba79b;
+  color: var(--jq-action-disabled-text);
   cursor: default;
 }
 
 .diagnostics-error {
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
   padding: 12px 18px;
-  color: #d44;
+  color: var(--jq-status-error-text);
   font-size: 13px;
 }
 
@@ -905,7 +905,7 @@ const reDisplay = async () => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #8c6b5a;
+  color: var(--jq-action-repository-link);
   text-decoration: none;
   border-bottom: 1px solid transparent;
   transition:
@@ -916,8 +916,8 @@ const reDisplay = async () => {
 .repo-url a:hover,
 .repo-url a:focus-visible,
 .repo-url a:active {
-  color: #e8843c;
-  border-bottom-color: rgba(232, 132, 60, 0.45);
+  color: var(--jq-action-primary);
+  border-bottom-color: var(--jq-action-link-pressed-underline);
 }
 
 .repo-icon {
@@ -930,15 +930,15 @@ const reDisplay = async () => {
   align-items: center;
   justify-content: space-between;
   padding: 12px 18px;
-  border-top: 1px solid #f5ebe4;
+  border-top: 1px solid var(--jq-border-divider);
   font-size: 14px;
-  color: #f0a060;
+  color: var(--jq-action-secondary);
   cursor: pointer;
   user-select: none;
 }
 
 .card-action:active {
-  background: #faf4ef;
+  background: var(--jq-action-row-pressed);
 }
 
 .entry-arrow {
@@ -947,7 +947,7 @@ const reDisplay = async () => {
   height: 20px;
   margin-left: 8px;
   font-size: 20px;
-  color: #c4a494;
+  color: var(--jq-text-placeholder);
 }
 
 .entry-spinner {
@@ -955,7 +955,7 @@ const reDisplay = async () => {
   width: 20px;
   height: 20px;
   margin-left: 8px;
-  color: #e8843c;
+  color: var(--jq-loading-spinner);
 }
 
 .author-note {
@@ -965,14 +965,14 @@ const reDisplay = async () => {
 .note-title {
   font-size: 15px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   padding: 16px 18px 0;
 }
 
 .note-content {
   padding: 10px 18px 18px;
   font-size: 12px;
-  color: #6b4e3e;
+  color: var(--jq-text-prose);
   line-height: 1.8;
 }
 
@@ -999,7 +999,7 @@ const reDisplay = async () => {
 .title-text {
   font-size: 34px;
   font-weight: 700;
-  color: #3a261d;
+  color: var(--jq-text-title);
   letter-spacing: 2px;
   transition: transform 0.3s ease-out;
   margin-bottom: 20px;
@@ -1007,7 +1007,7 @@ const reDisplay = async () => {
 
 .title-cursor {
   font-size: 32px;
-  color: #e87c4b;
+  color: var(--jq-text-title-cursor);
   font-weight: 400;
   animation: cursor-blink 0.7s step-end infinite;
 }

@@ -155,7 +155,7 @@
               <span class="section-label">分卷导出</span>
               <IonToggle
                 :checked="splitEnabled"
-                color="warning"
+                color="jq-control"
                 @ion-change="splitEnabled = $event.detail.checked"
               />
             </div>
@@ -182,7 +182,7 @@
               </div>
               <IonToggle
                 :checked="deleteSourceAfterExport"
-                color="warning"
+                color="jq-control"
                 @ion-change="onDeleteSourceChange"
               />
             </div>
@@ -193,7 +193,7 @@
               </div>
               <IonToggle
                 :checked="retainDownloadEntry"
-                color="warning"
+                color="jq-control"
                 @ion-change="retainDownloadEntry = $event.detail.checked"
               />
             </div>
@@ -233,7 +233,7 @@
               :max="1.0"
               :step="0.05"
               :value="compressionRatio"
-              color="warning"
+              color="jq-control"
               @ion-change="onRatioChange"
             />
             <div class="ratio-hint">
@@ -581,7 +581,7 @@ async function onConfirm() {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgb(16 12 10 / 0.28);
+  background: var(--jq-backdrop-sheet);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: flex-end;
@@ -594,9 +594,9 @@ async function onConfirm() {
   max-height: min(85vh, 720px);
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #fffaf6 0%, #fff3eb 100%);
+  background: linear-gradient(180deg, var(--jq-surface-sheet) 0%, var(--jq-surface-sheet-gradient-end) 100%);
   border-radius: 20px 20px 0 0;
-  box-shadow: 0 -8px 36px rgb(76 42 24 / 0.16);
+  box-shadow: 0 -8px 36px var(--jq-shadow-sheet);
   padding-bottom: var(--ion-safe-area-bottom);
   animation: slideUp 0.25s ease-out;
 }
@@ -628,7 +628,7 @@ async function onConfirm() {
 .sheet-title {
   font-size: 17px;
   font-weight: 600;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
 }
 
 .format-tabs {
@@ -638,7 +638,7 @@ async function onConfirm() {
   margin-bottom: 16px;
   padding: 3px;
   border-radius: 8px;
-  background: #f0e3da;
+  background: var(--jq-surface-segment-track);
 }
 
 .format-tabs button {
@@ -646,19 +646,19 @@ async function onConfirm() {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 12px;
   font-weight: 600;
 }
 
 .format-tabs button.active {
-  background: #fffaf6;
-  color: #a95128;
-  box-shadow: 0 1px 4px rgb(76 42 24 / 0.12);
+  background: var(--jq-surface-content);
+  color: var(--jq-control-segment-selected-text);
+  box-shadow: 0 1px 4px var(--jq-shadow-toolbar);
 }
 
 .format-tabs button:focus-visible {
-  outline: 2px solid #c06f45;
+  outline: 2px solid var(--jq-focus-ring-emphasis);
   outline-offset: 1px;
 }
 
@@ -668,7 +668,7 @@ async function onConfirm() {
   border: 0;
   background: transparent;
   font-size: 22px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -677,7 +677,7 @@ async function onConfirm() {
 }
 
 .sheet-close:active {
-  background: #f0d8c8;
+  background: var(--jq-action-close-pressed);
 }
 
 /* 正文 */
@@ -701,7 +701,7 @@ async function onConfirm() {
 .section-label {
   font-size: 12px;
   font-weight: 600;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -718,7 +718,7 @@ async function onConfirm() {
 
 .mode-hint {
   margin: 6px 2px 0;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -737,7 +737,7 @@ async function onConfirm() {
 
 .expand-arrow {
   font-size: 10px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   transition: transform 0.2s;
 }
 
@@ -748,8 +748,8 @@ async function onConfirm() {
 .settings-panel {
   margin-top: 8px;
   padding: 10px 12px;
-  background: #fefcf9;
-  border: 1px solid #f0d8c8;
+  background: var(--jq-surface-inset-light);
+  border: 1px solid var(--jq-border-inset);
   border-radius: 10px;
   display: flex;
   flex-direction: column;
@@ -765,7 +765,7 @@ async function onConfirm() {
 .setting-label {
   font-size: 11px;
   font-weight: 600;
-  color: #8a6048;
+  color: var(--jq-text-label);
 }
 
 .setting-row {
@@ -777,18 +777,18 @@ async function onConfirm() {
   flex: 1;
   min-width: 0;
   height: 30px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 6px;
   padding: 0 8px;
   font-size: 12px;
   font-family: monospace;
-  color: #4c2a18;
-  background: #fdfaf8;
+  color: var(--jq-text-field);
+  background: var(--jq-surface-control);
   outline: none;
 }
 
 .text-input-sm:focus {
-  border-color: #f0a060;
+  border-color: var(--jq-focus-ring-control);
 }
 
 .text-input-sm.full {
@@ -799,10 +799,10 @@ async function onConfirm() {
 .mini-btn {
   height: 30px;
   padding: 0 10px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 6px;
-  background: #fdfaf8;
-  color: #8a6048;
+  background: var(--jq-surface-control);
+  color: var(--jq-action-label);
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
@@ -810,7 +810,7 @@ async function onConfirm() {
 }
 
 .mini-btn:active {
-  background: #f0e4db;
+  background: var(--jq-action-neutral-bg);
 }
 
 /* 路径输入 */
@@ -818,12 +818,12 @@ async function onConfirm() {
   width: 100%;
   min-height: 52px;
   padding: 8px 10px;
-  border: 1px solid #f0d8c8;
+  border: 1px solid var(--jq-border-inset);
   border-radius: 10px;
   font-size: 12px;
   font-family: monospace;
-  color: #4c2a18;
-  background: #fdf5ef;
+  color: var(--jq-text-field);
+  background: var(--jq-surface-inset);
   outline: none;
   resize: vertical;
   line-height: 1.5;
@@ -831,7 +831,7 @@ async function onConfirm() {
 }
 
 .path-input:focus {
-  border-color: #f0a060;
+  border-color: var(--jq-focus-ring-control);
 }
 
 /* 模板标签 */
@@ -845,16 +845,16 @@ async function onConfirm() {
 
 .tag-hint {
   font-size: 11px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   margin-right: 2px;
 }
 
 .tag-btn {
   padding: 2px 8px;
-  border: 1px solid #f0d8c8;
+  border: 1px solid var(--jq-border-inset);
   border-radius: 999px;
-  background: #fff0e7;
-  color: #9b5a35;
+  background: var(--jq-surface-tag);
+  color: var(--jq-text-tag);
   font-size: 11px;
   font-family: monospace;
   cursor: pointer;
@@ -862,26 +862,26 @@ async function onConfirm() {
 }
 
 .tag-btn:active {
-  background: #fde0c8;
+  background: var(--jq-action-tinted-pressed);
 }
 
 .tag-btn.tag-cond {
-  background: #fdf0f0;
-  color: #b06060;
+  background: var(--jq-template-condition-bg);
+  color: var(--jq-template-condition-text);
   font-style: italic;
 }
 
 .tag-btn.tag-cond:active {
-  background: #f8d8d8;
+  background: var(--jq-template-condition-pressed);
 }
 
 /* 章节列表 */
 .chapter-list {
   max-height: 180px;
   overflow-y: auto;
-  border: 1px solid #f0d8c8;
+  border: 1px solid var(--jq-border-inset);
   border-radius: 10px;
-  background: #fefcf9;
+  background: var(--jq-surface-inset-light);
 }
 
 .chapter-row {
@@ -894,15 +894,15 @@ async function onConfirm() {
 }
 
 .chapter-row:not(:last-child) {
-  border-bottom: 1px solid #f5ebe4;
+  border-bottom: 1px solid var(--jq-border-divider);
 }
 
 .chapter-row:active {
-  background: #fdf5ef;
+  background: var(--jq-surface-inset);
 }
 
 .chapter-check {
-  accent-color: #bf8350;
+  accent-color: var(--jq-control-checkbox-accent);
   width: 18px;
   height: 18px;
   flex-shrink: 0;
@@ -917,7 +917,7 @@ async function onConfirm() {
 
 .chapter-name {
   font-size: 14px;
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -925,7 +925,7 @@ async function onConfirm() {
 
 .chapter-meta {
   font-size: 11px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   font-family: monospace;
 }
 
@@ -933,14 +933,14 @@ async function onConfirm() {
   font-size: 12px;
   border: 0;
   background: transparent;
-  color: #f0a060;
+  color: var(--jq-action-secondary);
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 4px;
 }
 
 .toggle-all-btn:active {
-  background: #fff0e7;
+  background: var(--jq-action-item-pressed-bg);
 }
 
 /* 分卷 */
@@ -952,7 +952,7 @@ async function onConfirm() {
 
 .split-hint {
   font-size: 13px;
-  color: #8a6048;
+  color: var(--jq-text-label);
 }
 
 .setting-copy {
@@ -962,30 +962,30 @@ async function onConfirm() {
 }
 
 .setting-hint {
-  color: #9a7865;
+  color: var(--jq-text-export-setting-hint);
   font-size: 11px;
 }
 
 .nested-setting {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid #eadbd2;
+  border-top: 1px solid var(--jq-border-setting-nested);
 }
 
 .num-input-sm {
   width: 56px;
   height: 28px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 6px;
   text-align: center;
   font-size: 13px;
-  color: #4c2a18;
-  background: #fdfaf8;
+  color: var(--jq-text-field);
+  background: var(--jq-surface-control);
   outline: none;
 }
 
 .num-input-sm:focus {
-  border-color: #f0a060;
+  border-color: var(--jq-focus-ring-control);
 }
 
 /* 质量选择 */
@@ -1001,20 +1001,20 @@ async function onConfirm() {
   gap: 6px;
   flex: 1;
   padding: 10px 14px;
-  border: 1px solid #e0cfc4;
+  border: 1px solid var(--jq-border-control);
   border-radius: 10px;
   font-size: 14px;
-  color: #4c2a18;
+  color: var(--jq-text-label-strong);
   cursor: pointer;
-  background: #fefcf9;
+  background: var(--jq-surface-inset-light);
   transition:
     border-color 0.15s,
     background 0.15s;
 }
 
 .radio-label.active {
-  border-color: #f0a060;
-  background: #fff0e7;
+  border-color: var(--jq-border-accent);
+  background: var(--jq-control-selected-tinted-bg);
 }
 
 .radio-label.disabled {
@@ -1023,14 +1023,14 @@ async function onConfirm() {
 }
 
 .radio-label input {
-  accent-color: #bf8350;
+  accent-color: var(--jq-control-checkbox-accent);
 }
 
 /* 压缩比滑块 */
 .ratio-slider {
-  --bar-background: #f0e4db;
-  --bar-background-active: #f0a060;
-  --knob-background: #f0a060;
+  --bar-background: var(--jq-control-range-track);
+  --bar-background-active: var(--jq-control-range-fill);
+  --knob-background: var(--jq-control-range-fill);
   --knob-size: 18px;
   --height: 4px;
   padding: 0;
@@ -1038,7 +1038,7 @@ async function onConfirm() {
 
 .ratio-hint {
   font-size: 11px;
-  color: #b89a84;
+  color: var(--jq-text-muted);
   margin-top: 2px;
 }
 
@@ -1063,8 +1063,8 @@ async function onConfirm() {
 }
 
 .btn-cancel {
-  background: #f0e4db;
-  color: #8a6048;
+  background: var(--jq-action-neutral-bg);
+  color: var(--jq-action-label);
 }
 
 .btn-cancel:active {
@@ -1072,8 +1072,8 @@ async function onConfirm() {
 }
 
 .btn-confirm {
-  background: linear-gradient(135deg, #f0a060, #e8843c);
-  color: #fff;
+  background: linear-gradient(135deg, var(--jq-action-secondary), var(--jq-action-primary));
+  color: var(--jq-action-primary-text);
 }
 
 .btn-confirm:active {

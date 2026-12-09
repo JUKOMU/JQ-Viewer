@@ -167,9 +167,9 @@ const statusLabel = computed(() => {
   gap: 12px;
   min-height: 86px;
   padding: 12px 8px 12px 12px;
-  background: #fffaf6;
+  background: var(--jq-surface-content-card);
   border-radius: 12px;
-  box-shadow: 5px 12px 28px rgb(76 42 24 / 0.2);
+  box-shadow: 5px 12px 28px var(--jq-shadow-content-card);
   transition: transform 0.16s ease;
 }
 .card.long-pressing {
@@ -187,7 +187,7 @@ const statusLabel = computed(() => {
   width: 18px;
   height: 18px;
   flex: 0 0 18px;
-  accent-color: #bf8350;
+  accent-color: var(--jq-control-checkbox-accent);
 }
 .icon-wrap {
   display: grid;
@@ -195,8 +195,8 @@ const statusLabel = computed(() => {
   place-items: center;
   height: 42px;
   border-radius: 10px;
-  background: #fff0e7;
-  color: #e8843c;
+  background: var(--jq-action-tinted-bg);
+  color: var(--jq-action-primary);
   font-size: 24px;
 }
 .info {
@@ -210,18 +210,18 @@ const statusLabel = computed(() => {
   white-space: nowrap;
 }
 .title {
-  color: #4c2a18;
+  color: var(--jq-text-heading);
   font-size: 14px;
   font-weight: 600;
 }
 .subtitle {
   margin-top: 3px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 11px;
 }
 .format-label {
   margin-right: 6px;
-  color: #a95128;
+  color: var(--jq-text-format-emphasis);
   font-weight: 700;
 }
 .progress-bar {
@@ -229,11 +229,11 @@ const statusLabel = computed(() => {
   margin-top: 9px;
   overflow: hidden;
   border-radius: 3px;
-  background: #ead8cc;
+  background: var(--jq-progress-export-track);
 }
 .progress-fill {
   height: 100%;
-  background: #c06f45;
+  background: var(--jq-progress-export-fill);
   transition: width 0.2s ease;
 }
 .status-row {
@@ -242,27 +242,27 @@ const statusLabel = computed(() => {
   gap: 6px;
   align-items: center;
   margin-top: 8px;
-  color: #8a6048;
+  color: var(--jq-text-label);
   font-size: 11px;
 }
 .status {
   padding: 2px 6px;
   border-radius: 4px;
-  background: #f5e2d6;
+  background: var(--jq-surface-status-badge);
 }
 .status.failed,
 .status.interrupted,
 .status.partial {
-  color: #b53d36;
-  background: #ffe3df;
+  color: var(--jq-status-file-partial-text);
+  background: var(--jq-status-file-partial-bg);
 }
 .status.completed {
-  color: #3d7b4d;
-  background: #e2f1e5;
+  color: var(--jq-status-file-completed-text);
+  background: var(--jq-status-file-completed-bg);
 }
 .error {
   margin-top: 5px;
-  color: #b53d36;
+  color: var(--jq-status-file-error);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -278,18 +278,18 @@ const statusLabel = computed(() => {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #8a6048;
+  color: var(--jq-action-label);
   font-size: 18px;
 }
 .actions button:first-child {
-  color: #b53d36;
+  color: var(--jq-status-file-error);
 }
 .actions button:disabled {
   cursor: default;
   opacity: 0.45;
 }
 .actions button:focus-visible {
-  outline: 2px solid #c06f45;
+  outline: 2px solid var(--jq-focus-ring-emphasis);
   outline-offset: 1px;
 }
 @media (prefers-reduced-motion: reduce) {

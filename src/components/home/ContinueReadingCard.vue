@@ -74,8 +74,8 @@ const emit = defineEmits<{
   box-sizing: border-box;
   padding: 10px;
   border-radius: 18px;
-  background: #fffaf6;
-  box-shadow: 5px 12px 28px rgb(76 42 24 / 0.2);
+  background: var(--jq-surface-content-card);
+  box-shadow: 5px 12px 28px var(--jq-shadow-content-card);
 }
 
 /* 有封面时贴齐卡片的左、上、下边缘，右侧保留关闭按钮的留白。 */
@@ -140,7 +140,7 @@ const emit = defineEmits<{
   overflow: hidden;
   overflow-wrap: anywhere;
   white-space: normal;
-  color: var(--ion-text-color, #3a261d);
+  color: var(--jq-text-body);
   font-size: 14px;
   font-weight: 700;
   line-height: 1.3;
@@ -159,12 +159,12 @@ const emit = defineEmits<{
   flex-wrap: wrap;
   font-size: 13px;
   line-height: 1.3;
-  color: #7b6a5e;
+  color: var(--jq-text-resume-status);
 }
 
 .resume-mobile-label,
 .resume-desktop-label {
-  color: #b94716;
+  color: var(--jq-action-resume-text);
   font-weight: 600;
 }
 
@@ -175,7 +175,7 @@ const emit = defineEmits<{
 
 .resume-page-separator {
   margin-right: 6px;
-  color: #baa08b;
+  color: var(--jq-text-resume-separator);
 }
 
 .resume-desktop-label {
@@ -186,14 +186,14 @@ const emit = defineEmits<{
   justify-content: center;
   flex: 0 0 44px;
   height: 44px;
-  color: #7b6a5e;
+  color: var(--jq-text-resume-status);
   font-size: 24px;
   border-radius: 12px;
 }
 
 .resume-open:focus-visible,
 .resume-close:focus-visible {
-  outline: 2px solid #b94716;
+  outline: 2px solid var(--jq-action-resume-text);
   outline-offset: 3px;
 }
 
@@ -226,7 +226,7 @@ const emit = defineEmits<{
     display: flex;
     padding: 10px 12px;
     border-radius: 12px;
-    background: #fff0e3;
+    background: var(--jq-surface-resume-badge);
     font-size: 14px;
   }
 

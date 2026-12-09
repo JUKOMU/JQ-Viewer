@@ -116,9 +116,9 @@ const trigger = (action: 'search' | 'jump' | 'top' | 'back') => {
   justify-content: center;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(145deg, rgb(255 243 234 / 0.92), rgb(255 228 210 / 0.92));
-  color: #c76735;
-  box-shadow: 0 10px 24px rgb(152 88 47 / 0.18);
+  background: linear-gradient(145deg, var(--jq-action-floating-start), var(--jq-action-floating-end));
+  color: var(--jq-action-floating-text);
+  box-shadow: 0 10px 24px var(--jq-shadow-floating-action);
   backdrop-filter: blur(10px);
 }
 

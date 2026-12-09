@@ -52,8 +52,8 @@ defineEmits<{ action: [id: string] }>()
   width: 100%;
   box-sizing: border-box;
   padding: 10px 14px calc(10px + var(--ion-safe-area-bottom, 0px));
-  background: #fffaf6;
-  box-shadow: 0 -3px 14px rgb(76 42 24 / 0.16);
+  background: var(--jq-surface-content);
+  box-shadow: 0 -3px 14px var(--jq-shadow-sheet);
 }
 .multi-select-actions-content {
   display: flex;
@@ -72,13 +72,13 @@ defineEmits<{ action: [id: string] }>()
   padding: 0 14px;
   border: 0;
   border-radius: 10px;
-  background: #fff0e7;
-  color: #75472f;
+  background: var(--jq-action-tinted-bg);
+  color: var(--jq-action-multiselect-text);
   font: inherit;
 }
 .multi-select-actions button.multi-select-action--danger {
-  background: #ffe3df;
-  color: #b53d36;
+  background: var(--jq-status-invalid-bg);
+  color: var(--jq-status-file-error);
 }
 .multi-select-actions button:disabled {
   opacity: 0.5;

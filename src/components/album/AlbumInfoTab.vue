@@ -340,10 +340,10 @@ const downloadIcon = computed(() => {
   align-items: center;
   gap: 4px;
   padding: 10px 8px;
-  border: 1px solid rgb(245 210 188 / 0.7);
+  border: 1px solid var(--jq-border-album-action);
   border-radius: 12px;
-  background: #fffaf6;
-  color: #785947;
+  background: var(--jq-surface-content);
+  color: var(--jq-text-progress-detail);
   font-size: 11px;
   transition:
     background-color 0.18s ease,
@@ -374,40 +374,40 @@ const downloadIcon = computed(() => {
 }
 
 .action-btn.active {
-  background: #fff0e7;
-  border-color: #fa9c69;
-  color: #e07030;
+  background: var(--jq-control-selected-tinted-bg);
+  border-color: var(--jq-border-accent-selected);
+  color: var(--jq-action-accent-text);
 }
 
 /* 下载状态 */
 .action-btn.status-queued {
-  background: #f2faf5;
-  border-color: #8cc9a0;
-  color: #4a8c5e;
+  background: var(--jq-download-queued-action-bg);
+  border-color: var(--jq-download-queued-action-border);
+  color: var(--jq-download-queued-action-text);
 }
 
 .action-btn.status-downloading {
-  background: #e8f7ed;
-  border-color: #5bbf7a;
-  color: #3a7a4e;
+  background: var(--jq-download-active-action-bg);
+  border-color: var(--jq-download-active-action-border);
+  color: var(--jq-download-active-action-text);
 }
 
 .action-btn.status-paused {
-  background: #fefaf2;
-  border-color: #d4b870;
-  color: #8a7030;
+  background: var(--jq-download-paused-action-bg);
+  border-color: var(--jq-download-paused-action-border);
+  color: var(--jq-download-paused-action-text);
 }
 
 .action-btn.status-completed {
-  background: #eaf7ef;
-  border-color: #6dbf87;
-  color: #3a8c52;
+  background: var(--jq-download-completed-action-bg);
+  border-color: var(--jq-download-completed-action-border);
+  color: var(--jq-download-completed-action-text);
 }
 
 .action-btn.status-failed {
-  background: #fff7f7;
-  border-color: #e8a8a8;
-  color: #b04040;
+  background: var(--jq-download-failed-action-bg);
+  border-color: var(--jq-download-failed-action-border);
+  color: var(--jq-download-failed-action-text);
 }
 
 .action-btn ion-icon {
@@ -434,10 +434,10 @@ const downloadIcon = computed(() => {
   justify-content: center;
   width: 22px;
   height: 22px;
-  border: 1px solid #d0c7c0;
+  border: 1px solid var(--jq-source-unavailable-border);
   border-radius: 6px;
-  background: #f2f0ee;
-  color: #9a9088;
+  background: var(--jq-source-unavailable-bg);
+  color: var(--jq-source-unavailable-text);
   font-size: 12px;
 }
 
@@ -446,21 +446,21 @@ const downloadIcon = computed(() => {
 }
 
 .source-chip-image.active {
-  border-color: #4a9fd8;
-  background: #e8f4fc;
-  color: #2d7ab5;
+  border-color: var(--jq-source-image-border);
+  background: var(--jq-source-image-bg);
+  color: var(--jq-source-image-text);
 }
 
 .source-chip-pdf.active {
-  border-color: #e05555;
-  background: #fdf0f0;
-  color: #c03939;
+  border-color: var(--jq-source-pdf-border);
+  background: var(--jq-source-pdf-bg);
+  color: var(--jq-source-pdf-text);
 }
 
 .source-chip-cbz.active {
-  border-color: #397d54;
-  background: #edf8f1;
-  color: #2f7049;
+  border-color: var(--jq-source-cbz-active-border);
+  background: var(--jq-source-cbz-bg);
+  color: var(--jq-source-cbz-active-text);
 }
 
 /* 信息列表 */
@@ -470,15 +470,15 @@ const downloadIcon = computed(() => {
   gap: 0;
   border-radius: 14px;
   overflow: hidden;
-  background: #fffaf6;
-  box-shadow: 0 6px 18px rgb(76 42 24 / 0.06);
+  background: var(--jq-surface-content-card);
+  box-shadow: 0 6px 18px var(--jq-shadow-content-subtle);
 }
 
 .info-row {
   display: flex;
   gap: 10px;
   padding: 10px 14px;
-  border-bottom: 1px solid rgb(245 210 188 / 0.3);
+  border-bottom: 1px solid var(--jq-border-item-subtle);
 }
 
 .info-row:last-child {
@@ -488,7 +488,7 @@ const downloadIcon = computed(() => {
 .info-label {
   flex-shrink: 0;
   width: 64px;
-  color: #a07858;
+  color: var(--jq-text-item-caption);
   font-size: 11px;
   font-weight: 700;
 }
@@ -496,7 +496,7 @@ const downloadIcon = computed(() => {
 .info-value {
   flex: 1;
   min-width: 0;
-  color: #3a261d;
+  color: var(--jq-text-body);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -517,7 +517,7 @@ const downloadIcon = computed(() => {
 }
 
 .info-value.clickable:hover {
-  color: #fa9c69;
+  color: var(--jq-action-accent);
 }
 
 .copy-icon {
@@ -525,7 +525,7 @@ const downloadIcon = computed(() => {
   top: 0;
   right: 0;
   font-size: 12px;
-  color: #c4a48c;
+  color: var(--jq-action-copy-icon);
 }
 
 .desc-text {
@@ -545,7 +545,7 @@ const downloadIcon = computed(() => {
   padding: 0;
   border: 0;
   background: none;
-  color: #fa9c69;
+  color: var(--jq-action-accent);
   font-size: 11px;
 }
 
@@ -559,19 +559,19 @@ const downloadIcon = computed(() => {
   display: inline-block;
   padding: 3px 8px;
   border-radius: 999px;
-  background: #fff0e7;
-  color: #9b5a35;
+  background: var(--jq-surface-tag);
+  color: var(--jq-text-tag);
   font-size: 10px;
 }
 
 .tag-clickable {
   cursor: pointer;
   transition: background-color 0.15s ease;
-  box-shadow: 0 1px 2px rgb(113 72 45 / 0.2);
+  box-shadow: 0 1px 2px var(--jq-shadow-tag);
 }
 
 .tag-clickable:hover {
-  background: #fadcc8;
+  background: var(--jq-action-tag-hover);
 }
 
 /* 相关作品 */
@@ -581,7 +581,7 @@ const downloadIcon = computed(() => {
 
 .section-title {
   margin: 0 0 10px;
-  color: #3a261d;
+  color: var(--jq-text-title);
   font-size: 14px;
   font-weight: 700;
 }
@@ -608,8 +608,8 @@ const downloadIcon = computed(() => {
   aspect-ratio: 3 / 4;
   border-radius: 8px;
   overflow: hidden;
-  background: linear-gradient(145deg, #f3ded0, #ffece0);
-  box-shadow: 0 4px 12px rgb(76 42 24 / 0.12);
+  background: linear-gradient(145deg, var(--jq-cover-placeholder-start), var(--jq-cover-placeholder-end));
+  box-shadow: 0 4px 12px var(--jq-shadow-toolbar);
 }
 
 .related-cover {
@@ -620,7 +620,7 @@ const downloadIcon = computed(() => {
 
 .related-title {
   margin: 6px 0 0;
-  color: #5a3d2e;
+  color: var(--jq-text-list-item);
   font-size: 10px;
   line-height: 1.3;
   display: -webkit-box;
@@ -646,7 +646,7 @@ const downloadIcon = computed(() => {
 .sk-line {
   height: 14px;
   border-radius: 6px;
-  background: linear-gradient(90deg, #f3ded0 25%, #ffece0 50%, #f3ded0 75%);
+  background: linear-gradient(90deg, var(--jq-skeleton-base) 25%, var(--jq-skeleton-highlight) 50%, var(--jq-skeleton-base) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.4s ease infinite;
 }

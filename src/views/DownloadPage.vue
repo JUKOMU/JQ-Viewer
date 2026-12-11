@@ -77,7 +77,7 @@
                   <span>/ {{ formatBytes(spaceTotalBytes) }}</span>
                 </div>
               </div>
-              <span class="storage-percent">{{ storageUsagePercent }}%</span>
+              <span class="storage-percent">{{ Math.round(storageDownloadPercent) }}%</span>
             </div>
             <div class="storage-progress" aria-hidden="true">
               <div
@@ -650,10 +650,6 @@ const spaceUsedBytes = ref(0)
 const spaceAvailBytes = ref(0)
 const spaceTotalBytes = ref(0)
 const hasStorageInfo = ref(false)
-const storageUsagePercent = computed(() => {
-  if (!spaceTotalBytes.value) return 0
-  return Math.round((spaceUsedBytes.value / spaceTotalBytes.value) * 100)
-})
 const storageDownloadPercent = computed(() => {
   const total = spaceUsedBytes.value + spaceAvailBytes.value
   if (!total) return 0

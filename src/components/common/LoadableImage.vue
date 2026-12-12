@@ -41,11 +41,12 @@ import { getRuntime } from '@/runtime/runtimeContext'
 import { checkImageRequest, imageAbortReason } from '@/runtime/imageRequest'
 import { readSharedImage } from '@/services/SharedImageRead'
 import {
-  forgetImageHost,
   getImageRouteHosts,
+  isImageHostDisabled,
   isRemoteAlbumCover,
   nextImageHost,
   onImageRoute,
+  recordImageHostFailure,
   rememberImageHost,
 } from '@/services/ImageRoutePreference'
 import { initialImageRouteRead, SettingsStore } from '@/services/SettingsService'
@@ -135,7 +136,7 @@ async function load(src: string, signal: AbortSignal) {
   }
 
   while (!signal.aborted) {
-    if (routed && tried.has(address.origin)) {
+    if (routed && (tried.has(address.origin) || isImageHostDisabled(address.origin))) {
       const next = nextImageHost([], tried) ?? nextImageHost(await hosts!, tried)
       if (signal.aborted) return
       if (!next) {
@@ -145,6 +146,7 @@ async function load(src: string, signal: AbortSignal) {
       address = onImageRoute(address, next)
     }
     const request = new AbortController()
+    let attempt = request.signal
     const cancel = () => request.abort()
     signal.addEventListener('abort', cancel, { once: true })
     const timer = setTimeout(
@@ -156,8 +158,13 @@ async function load(src: string, signal: AbortSignal) {
       const reader = remote && getRuntime().resources.readRemoteImage
       let blob: Blob | undefined
       if (reader && reader.available) {
-        blob = await readSharedImage(url, request.signal, (sharedSignal) =>
-          reader.api.getBlob(url, { signal: sharedSignal, timeoutMs }),
+        blob = await readSharedImage(
+          url,
+          request.signal,
+          (sharedSignal) => reader.api.getBlob(url, { signal: sharedSignal, timeoutMs }),
+          (sharedSignal) => {
+            attempt = sharedSignal
+          },
         )
       } else if (!remote && ['http:', 'https:'].includes(address.protocol)) {
         const response = await fetch(url, { signal: request.signal })
@@ -185,7 +192,7 @@ async function load(src: string, signal: AbortSignal) {
       console.warn('图片加载失败', address.host, error)
       if (routed) {
         tried.add(address.origin)
-        forgetImageHost(address.origin)
+        recordImageHostFailure(address.origin, attempt)
         continue
       }
       failSource()

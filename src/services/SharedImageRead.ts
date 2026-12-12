@@ -13,6 +13,7 @@ export async function readSharedImage(
   url: string,
   signal: AbortSignal,
   read: (signal: AbortSignal) => Promise<Blob>,
+  onTransfer: (signal: AbortSignal) => void,
 ): Promise<Blob> {
   checkImageRequest(signal)
   let transfer = transfers.get(url)
@@ -23,6 +24,7 @@ export async function readSharedImage(
     transfers.set(url, transfer)
   }
   transfer.readers++
+  onTransfer(transfer.controller.signal)
   const response = transfer.response
   let cancel!: () => void
   try {

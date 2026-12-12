@@ -1,10 +1,15 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import LoadableImage from '@/components/common/LoadableImage.vue'
-import DownloadTaskCard from '@/components/download/DownloadTaskCard.vue'
-import { forgetImageHost, nextImageHost, rememberImageHost } from '@/services/ImageRoutePreference'
-import { initImageRoute, SettingsStore } from '@/services/SettingsService'
-import { disposeNetworkProbeStore, initNetworkProbeStore } from '@/composables/networkProbeStore'
+let LoadableImage: typeof import('@/components/common/LoadableImage.vue').default
+let DownloadTaskCard: typeof import('@/components/download/DownloadTaskCard.vue').default
+type Routes = typeof import('@/services/ImageRoutePreference')
+let forgetImageHost: Routes['forgetImageHost']
+let nextImageHost: Routes['nextImageHost']
+let rememberImageHost: Routes['rememberImageHost']
+let SettingsStore: typeof import('@/services/SettingsService').SettingsStore
+let initImageRoute: typeof import('@/services/SettingsService').initImageRoute
+let initNetworkProbeStore: typeof import('@/composables/networkProbeStore').initNetworkProbeStore
+let disposeNetworkProbeStore: typeof import('@/composables/networkProbeStore').disposeNetworkProbeStore
 
 const mocks = vi.hoisted(() => ({
   candidates: vi.fn(),
@@ -51,8 +56,14 @@ async function visibility(target: Element, isIntersecting: boolean) {
   notify([{ target, isIntersecting }])
   await flushPromises()
 }
-beforeEach(() => {
-  for (const host of hosts) forgetImageHost(`https://${host}`)
+beforeEach(async () => {
+  // 每个用例从独立的前端实例开始，覆盖同一用例中跨组件共享的线路状态。
+  vi.resetModules()
+  ;({ default: LoadableImage } = await import('@/components/common/LoadableImage.vue'))
+  ;({ default: DownloadTaskCard } = await import('@/components/download/DownloadTaskCard.vue'))
+  ;({ forgetImageHost, nextImageHost, rememberImageHost } = await import('@/services/ImageRoutePreference'))
+  ;({ SettingsStore, initImageRoute } = await import('@/services/SettingsService'))
+  ;({ initNetworkProbeStore, disposeNetworkProbeStore } = await import('@/composables/networkProbeStore'))
   mocks.candidates.mockReset().mockResolvedValue({ hosts })
   SettingsStore.setImageRoute('auto', '')
   mocks.reader.available = false
@@ -351,4 +362,47 @@ test('复用组件时丢弃旧图片的加载事件，普通头像失败后只�
   await image.get('button').trigger('click')
   await flushPromises()
   expect(image.get('img').attributes('src')).toBe(avatar)
+})
+
+test('同一手动线路累计五次失败后，后续首载和重试均过滤它', async () => {
+  SettingsStore.setImageRoute('manual', 'a.test')
+  mocks.candidates.mockResolvedValue({ hosts: ['a.test'] })
+  const pending = mountCover('old.test')
+  await visibility(pending.element, true)
+
+  for (let failures = 0; failures < 5; failures++) {
+    const image = mountCover('old.test')
+    await visibility(image.element, true)
+    expect(image.get('img').attributes('src')).toBe(cover('a.test'))
+    await image.get('img').trigger('error')
+    await flushPromises()
+    expect(image.attributes('data-state')).toBe('failed')
+  }
+  await pending.get('img').trigger('load')
+  await flushPromises()
+  const next = mountCover('old.test')
+  await visibility(next.element, true)
+  expect(next.attributes('data-state')).toBe('failed')
+  mocks.candidates.mockResolvedValue({ hosts: ['a.test', 'b.test'] })
+  await next.get('button').trigger('click')
+  await flushPromises()
+  expect(next.get('img').attributes('src')).toBe(cover('b.test'))
+})
+
+test('同一封面的五个读者共享一次传输失败，线路仍可重试', async () => {
+  SettingsStore.setImageRoute('manual', 'a.test')
+  mocks.candidates.mockResolvedValue({ hosts: ['a.test'] })
+  mocks.reader.available = true
+  let fail!: (error: Error) => void
+  mocks.reader.api.getBlob.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject }))
+  const images = Array.from({ length: 5 }, () => mountCover('old.test'))
+  for (const image of images) await visibility(image.element, true)
+  expect(mocks.reader.api.getBlob).toHaveBeenCalledTimes(1)
+  fail(new Error('共享传输失败'))
+  await flushPromises()
+  for (const image of images) expect(image.attributes('data-state')).toBe('failed')
+  await images[0].get('button').trigger('click')
+  await flushPromises()
+  expect(mocks.reader.api.getBlob).toHaveBeenCalledTimes(2)
+  expect(mocks.reader.api.getBlob.mock.lastCall?.[0]).toBe(cover('a.test'))
 })

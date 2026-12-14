@@ -13,7 +13,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
-        <javalin.version>7.2.2</javalin.version>
+        <javalin.version>7.2.4</javalin.version>
         <jackson.version>2.21.3</jackson.version>
         <sqlite.version>3.50.3.0</sqlite.version>
         <slf4j.version>2.0.17</slf4j.version>

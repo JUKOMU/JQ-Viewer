@@ -68,10 +68,12 @@ export function useDailyCheckIn(uid: Readonly<Ref<string | undefined>>) {
 
   watch(
     uid,
-    () => {
+    (account) => {
       isOpen.value = false
       reset()
       scheduleMidnight()
+      // 账号确认后先同步两个入口，打开面板时由 refresh 复用进行中的查询。
+      if (account && !manualOffline.value) void refresh()
     },
     { immediate: true, flush: 'sync' },
   )

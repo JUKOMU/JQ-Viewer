@@ -2,14 +2,19 @@
   <button
     type="button"
     aria-haspopup="dialog"
+    :aria-busy="busy === 'loading'"
     :aria-label="signedToday ? '每日签到，今日已签' : '每日签到'"
     class="check-in-entry"
-    :class="{ compact, signed: signedToday }"
+    :class="[variant, { signed: signedToday }]"
     @click="showPanel"
   >
-    <IonIcon :icon="signedToday ? checkmarkCircleOutline : calendarOutline" aria-hidden="true" />
-    <span v-if="compact">{{ signedToday ? '已签' : '签到' }}</span>
-    <template v-else>
+    <IonSpinner v-if="variant === 'icon' && busy === 'loading'" name="crescent" aria-hidden="true" />
+    <IonIcon
+      v-else
+      :icon="variant === 'full' && signedToday ? checkmarkCircleOutline : calendarOutline"
+      aria-hidden="true"
+    />
+    <template v-if="variant === 'full'">
       <span>每日签到</span>
       <span class="entry-state">
         {{ signedToday ? '今日已签' : status && !error ? '去签到' : '查看' }}
@@ -21,13 +26,13 @@
 
 <script setup lang="ts">
 import { inject, nextTick } from 'vue'
-import { IonIcon } from '@ionic/vue'
+import { IonIcon, IonSpinner } from '@ionic/vue'
 import { calendarOutline, checkmarkCircleOutline, chevronForwardOutline } from 'ionicons/icons'
 import { dailyCheckInKey } from '@/composables/useDailyCheckIn'
 
-defineProps<{ compact?: boolean }>()
+withDefaults(defineProps<{ variant?: 'full' | 'icon' }>(), { variant: 'full' })
 const emit = defineEmits<{ click: [] }>()
-const { signedToday, status, error, open } = inject(dailyCheckInKey)!
+const { signedToday, status, error, busy, open } = inject(dailyCheckInKey)!
 
 /** 先让移动端侧栏归还焦点，再由 Ionic 接管弹窗焦点。 */
 async function showPanel() {
@@ -39,6 +44,11 @@ async function showPanel() {
 
 <style scoped>
 .check-in-entry {
+  color: var(--jq-action-resume-text);
+  cursor: pointer;
+}
+
+.check-in-entry.full {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -47,10 +57,8 @@ async function showPanel() {
   border: 1px solid var(--jq-border-menu-control);
   border-radius: 15px;
   background: var(--jq-surface-card);
-  color: var(--jq-action-resume-text);
   font-size: 15px;
   font-weight: 600;
-  cursor: pointer;
 }
 
 .check-in-entry.signed {
@@ -62,12 +70,13 @@ async function showPanel() {
   border-color: currentColor;
 }
 
-.check-in-entry.compact {
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
-  padding: 6px 0;
-  font-size: 12px;
+.check-in-entry.icon ion-icon {
+  font-size: 17px;
+}
+
+.check-in-entry.icon ion-spinner {
+  width: 16px;
+  height: 16px;
 }
 
 ion-icon {

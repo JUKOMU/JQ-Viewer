@@ -445,6 +445,18 @@ public class JmcomicPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getDailyCheckInStatus(PluginCall call) {
+        AuthPluginHandler handler = requireAuthHandler(call);
+        if (handler != null) handler.getDailyCheckInStatus(call);
+    }
+
+    @PluginMethod
+    public void doDailyCheckIn(PluginCall call) {
+        AuthPluginHandler handler = requireAuthHandler(call);
+        if (handler != null) handler.doDailyCheckIn(call);
+    }
+
+    @PluginMethod
     public void checkLoginState(PluginCall call) {
         AuthPluginHandler handler = requireAuthHandler(call);
         if (handler != null) handler.checkLoginState(call);

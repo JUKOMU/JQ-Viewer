@@ -127,6 +127,16 @@ export const JmcomicService = {
     return native.getUserProfile({ uid })
   },
 
+  /** 读取当前登录账号的签到活动与本月记录。 */
+  getDailyCheckInStatus(uid: string) {
+    return native.getDailyCheckInStatus({ uid })
+  },
+
+  /** 仅在用户手动确认时提交当前活动的签到。 */
+  doDailyCheckIn(uid: string, dailyId: number) {
+    return native.doDailyCheckIn({ uid, dailyId })
+  },
+
   /**
    * 将图片预加载请求提交到平台图片服务。
    * @param photoId 章节 ID

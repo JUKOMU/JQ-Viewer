@@ -20,6 +20,7 @@
         </div>
       </div>
       <RouteSwitchButton />
+      <DailyCheckInPanel />
     </div>
   </ion-app>
 </template>
@@ -34,6 +35,8 @@ import { useRoute, useRouter } from 'vue-router'
 import MainMenu from '@/components/menu/MainMenu.vue'
 import { useSideMenuState } from '@/composables/useSideMenuState'
 import { useAuth } from '@/composables/useAuth'
+import { dailyCheckInKey, useDailyCheckIn } from '@/composables/useDailyCheckIn'
+import DailyCheckInPanel from '@/components/account/DailyCheckInPanel.vue'
 import { initSettings } from '@/services/SettingsService'
 import { disposeNetworkProbeStore, initNetworkProbeStore } from '@/composables/networkProbeStore'
 import { JmcomicService, showToast } from '@/services/JmcomicService'
@@ -57,6 +60,8 @@ import {
 useDesktopBackButton()
 
 const { isMenuNavigation, isWideMenu } = useSideMenuState()
+const auth = useAuth()
+provide(dailyCheckInKey, useDailyCheckIn(computed(() => auth.userInfo.value?.uid)))
 
 const route = useRoute()
 const router = useRouter()
@@ -432,8 +437,6 @@ onMounted(async () => {
   }
   initialReaderRestorePending = false
   syncReaderRouteSnapshot(route.path, route.fullPath)
-
-  const auth = useAuth()
 
   // 初始化网络探活事件 store（模块级，持续记录启动以来全部事件）
   initNetworkProbeStore()

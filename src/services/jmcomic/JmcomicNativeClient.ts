@@ -31,6 +31,8 @@ const ONLINE_METHODS = new Set<keyof JmcomicClient>([
   'checkLoginState',
   'autoLogin',
   'getUserProfile',
+  'getDailyCheckInStatus',
+  'doDailyCheckIn',
 ])
 
 const ONLINE_EVENTS = new Set(['networkProbe', 'clientStateChanged'])

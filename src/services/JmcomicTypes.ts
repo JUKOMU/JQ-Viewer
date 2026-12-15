@@ -34,6 +34,19 @@ export interface UserProfile {
   website: string
 }
 
+/** 当前活动的日号记录。未到的日期和当天尚未签到都可能为 null。 */
+export interface DailyCheckInStatus {
+  dailyId: number
+  eventName: string
+  days: { date: string; signed: boolean | null }[]
+}
+
+/** 仅表示本次成功签到所得，服务端未提供的奖励保留为空。 */
+export interface DailyCheckInReceipt {
+  coin: number | null
+  exp: number | null
+}
+
 // --- 搜索 ---
 
 export interface SearchQuery {

@@ -116,6 +116,12 @@
             <span class="menu-collapse-text">{{ wideMenuCollapsed ? '展开' : '收起' }}</span>
           </button>
         </div>
+        <DailyCheckInEntry
+          v-if="isLoggedIn && userInfo"
+          class="menu-check-in"
+          :compact="isWideMenuActive && wideMenuCollapsed"
+          @click="closeMenu"
+        />
       </IonHeader>
       <IonContent class="menu-content">
         <IonList lines="none" class="menu-list">
@@ -252,6 +258,7 @@
 
 <script setup lang="ts">
 import LoadableImage from '@/components/common/LoadableImage.vue'
+import DailyCheckInEntry from '@/components/account/DailyCheckInEntry.vue'
 import {
   createGesture,
   type Gesture,
@@ -1429,6 +1436,16 @@ onUnmounted(() => {
 .menu-header {
   --background: transparent;
   background: transparent;
+}
+
+.menu-check-in {
+  width: calc(100% - 28px);
+  margin-inline: 14px;
+}
+
+.wide-menu-collapsed .menu-check-in {
+  width: calc(100% - 12px);
+  margin-inline: 6px;
 }
 
 .main-menu.wide-menu.wide-menu-collapsed .menu-header-row {

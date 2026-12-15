@@ -9,6 +9,8 @@ import type {
   CacheCapacityInfo,
   ClientStateSnapshot,
   CommentList,
+  DailyCheckInReceipt,
+  DailyCheckInStatus,
   DomainStates,
   DownloadProgressEvent,
   DownloadActiveProgress,
@@ -372,6 +374,10 @@ export interface JmcomicClient {
   autoLogin(): Promise<{ success: boolean; userInfo?: UserInfo }>
 
   getUserProfile(options: { uid: string }): Promise<UserProfile>
+
+  /** uid 用于与当前会话核对，防止排队期间切换账号。 */
+  getDailyCheckInStatus(options: { uid: string }): Promise<DailyCheckInStatus>
+  doDailyCheckIn(options: { uid: string; dailyId: number }): Promise<DailyCheckInReceipt>
 
   getBrowseHistory(options: {
     limit: number

@@ -84,6 +84,8 @@ describe('runtime', () => {
       'checkLoginState',
       'autoLogin',
       'getUserProfile',
+      'getDailyCheckInStatus',
+      'doDailyCheckIn',
       'getAllSettings',
       'getImageRoutePreference',
       'setPreloadConcurrency',

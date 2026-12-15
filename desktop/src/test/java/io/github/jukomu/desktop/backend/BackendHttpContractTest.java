@@ -28,6 +28,9 @@ import io.github.jukomu.jmcomic.api.model.JmAlbumMeta;
 import io.github.jukomu.jmcomic.api.model.JmCategoryMeta;
 import io.github.jukomu.jmcomic.api.model.JmComment;
 import io.github.jukomu.jmcomic.api.model.JmCommentList;
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInRecordItem;
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInResult;
+import io.github.jukomu.jmcomic.api.model.JmDailyCheckInStatus;
 import io.github.jukomu.jmcomic.api.model.JmFavoriteFolderResult;
 import io.github.jukomu.jmcomic.api.model.JmFavoritePage;
 import io.github.jukomu.jmcomic.api.model.JmImage;
@@ -428,7 +431,17 @@ class BackendHttpContractTest {
             ObjectNode loginState = body(post(http, base, requestedMethods, "checkLoginState", "{}"));
             ObjectNode profile = body(post(http, base, requestedMethods, "getUserProfile",
                     "{\"uid\":\"user-1\"}"));
+            ObjectNode checkIn = body(post(http, base, requestedMethods, "getDailyCheckInStatus",
+                    "{\"uid\":\"user-1\"}"));
+            assertEquals(409, post(http, base, requestedMethods, "doDailyCheckIn",
+                    "{\"uid\":\"user-2\",\"dailyId\":75}").statusCode());
+            assertEquals(400, post(http, base, requestedMethods, "doDailyCheckIn",
+                    "{\"uid\":\"user-1\"}").statusCode());
+            ObjectNode receipt = body(post(http, base, requestedMethods, "doDailyCheckIn",
+                    "{\"uid\":\"user-1\",\"dailyId\":75}"));
             assertOk(post(http, base, requestedMethods, "logout", "{}"));
+            assertEquals(403, post(http, base, requestedMethods, "doDailyCheckIn",
+                    "{\"uid\":\"user-1\",\"dailyId\":75}").statusCode());
             ObjectNode loggedOutState = body(post(
                     http, base, requestedMethods, "checkLoginState", "{}"));
 
@@ -835,6 +848,17 @@ class BackendHttpContractTest {
             assertTrue(loggedOutState.path("hasSavedCredentials").isBoolean());
             assertTrue(!loggedOutState.path("hasSavedCredentials").asBoolean());
             assertEquals("Alice", profile.path("nickname").asText());
+            assertEquals(75, checkIn.path("dailyId").asInt());
+            assertEquals("12月 圣诞月", checkIn.path("eventName").asText());
+            assertTrue(checkIn.path("days").get(0).path("signed").asBoolean());
+            assertEquals("02", checkIn.path("days").get(1).path("date").asText());
+            assertTrue(checkIn.path("days").get(1).path("signed").isNull());
+            assertFalse(checkIn.path("days").get(1).has("bonus"));
+            assertTrue(receipt.path("coin").isNull());
+            assertTrue(receipt.path("exp").isNull());
+            assertEquals(List.of("user-1", 75), fake.arguments("doDailyCheckin"));
+            assertEquals(1, fake.invocations.stream()
+                    .filter(call -> call.method().equals("doDailyCheckin")).count());
             assertEquals(4, settings.path("preloadConcurrency").asInt());
             assertEquals(5, settings.path("downloadConcurrency").asInt());
             assertTrue(defaultFolder.path("ref").asText().startsWith("folder:path:"));
@@ -1297,6 +1321,11 @@ class BackendHttpContractTest {
                 case "login" -> userInfo();
                 case "logout" -> null;
                 case "getUserProfile" -> userProfile();
+                case "getDailyCheckInStatus" -> new JmDailyCheckInStatus(
+                        75, "0", "0", "0", "0", "12月 圣诞月", "", "", "0%",
+                        List.of(List.of(new JmDailyCheckInRecordItem("01", true, false)),
+                                List.of(new JmDailyCheckInRecordItem("02", null, true))));
+                case "doDailyCheckin" -> new JmDailyCheckInResult("签到成功", null, null);
                 case "createDownloadTask" -> new ImmediateDownloadTask(
                         (JmPhoto) arguments[0], (Path) arguments[1], imageBytes, downloadManager);
                 case "downloadManager" -> downloadManager;

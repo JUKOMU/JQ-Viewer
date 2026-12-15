@@ -74,6 +74,26 @@ describe('facadeClient network retry', () => {
     expect(measureImageHosts).toHaveBeenCalledOnce()
   })
 
+  test('签到提交失败不自动重放，手动离线同时阻止签到和月历请求', async () => {
+    const doDailyCheckIn = vi.fn().mockRejectedValue(new RuntimeError('network', 'offline'))
+    const getDailyCheckInStatus = vi.fn()
+    const onNetworkProbe = vi.fn()
+    const client = createFacadeClient({
+      backend: { doDailyCheckIn, getDailyCheckInStatus },
+      events: { onNetworkProbe },
+      services: { reader: {}, localFiles: {} },
+    } as unknown as FrontendRuntime)
+    const options = { uid: 'user-1', dailyId: 75 }
+
+    await expect(client.doDailyCheckIn(options)).rejects.toThrow('offline')
+    expect(onNetworkProbe).not.toHaveBeenCalled()
+    manualOffline.value = true
+    await expect(client.doDailyCheckIn(options)).rejects.toThrow('在线能力已关闭')
+    await expect(client.getDailyCheckInStatus({ uid: options.uid })).rejects.toThrow('在线能力已关闭')
+    expect(doDailyCheckIn).toHaveBeenCalledOnce()
+    expect(getDailyCheckInStatus).not.toHaveBeenCalled()
+  })
+
   test('不重放写操作', async () => {
     const toggleAlbumFavorite = vi.fn()
       .mockRejectedValue(new RuntimeError('network', 'offline'))

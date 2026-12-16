@@ -301,11 +301,12 @@ export const JmcomicService = {
     return native.reprobeDomains()
   },
 
-  /** 对可达域名进行延迟测试（HEAD 请求计时，并行执行） */
+  /** 并行探测候选线路，返回通过章节校验的请求耗时及各线路状态。 */
   measureLatency() {
     return native.measureLatency()
   },
 
+  /** 仅重测指定线路的章节请求。 */
   measureDomainLatency(domain: string) {
     return native.measureDomainLatency({ domain })
   },

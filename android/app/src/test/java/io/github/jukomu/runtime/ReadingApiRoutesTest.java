@@ -77,9 +77,7 @@ public class ReadingApiRoutesTest {
             assertEquals("https://" + host, request.header("Referer"));
             probes.computeIfAbsent(host, key -> new CopyOnWriteArrayList<>())
                 .add(request.method() + " " + request.url().encodedPath());
-            if (request.method().equals("HEAD")) {
-                return response(request, host.equals("c.test") ? 500 : 200, "");
-            }
+            if (host.equals("c.test")) return response(request, 500, "");
             assertEquals("1064000", request.url().queryParameter("id"));
             String timestamp = request.header("tokenparam").split(",")[0];
             String chapter = "{\"id\":1064000,\"images\":" + images.get(host) + "}";
@@ -88,10 +86,12 @@ public class ReadingApiRoutesTest {
         var hosts = List.of("bücher.test", "https://invalid.test", "A.TEST", "c.test");
         var routes = new ReadingApiRoutes(http, config, hosts);
         routes.refresh();
-        assertEquals(Map.of("A.TEST", -1, "bücher.test", 0, "c.test", -1, "https://invalid.test", -1), routes.states());
+        assertTrue(routes.states().get("bücher.test") >= 0);
+        assertEquals(Map.of("A.TEST", -1, "bücher.test", routes.states().get("bücher.test"),
+            "c.test", -1, "https://invalid.test", -1), routes.states());
         assertEquals(hosts, List.copyOf(routes.states().keySet()));
-        assertEquals(List.of("HEAD /setting", "GET /chapter"), probes.get("a.test"));
-        assertEquals(List.of("HEAD /setting"), probes.get("c.test"));
+        assertEquals(List.of("GET /chapter"), probes.get("a.test"));
+        assertEquals(List.of("GET /chapter"), probes.get("c.test"));
 
         var builder = new OkHttpClient.Builder();
         routes.installRouting(builder, chain -> chain.proceed(chain.request()));
@@ -130,13 +130,28 @@ public class ReadingApiRoutesTest {
     }
 
     @Test
+    public void singleProbePreservesOtherResultsAndDistinguishesTimeoutFromRejection() {
+        var requests = new CopyOnWriteArrayList<String>();
+        var http = new OkHttpClient.Builder().addInterceptor(chain -> {
+            var request = chain.request();
+            requests.add(request.url().host());
+            if (request.url().host().equals("a.test")) throw new java.net.SocketTimeoutException();
+            return response(request, 403, "");
+        }).build();
+        var routes = new ReadingApiRoutes(http, config, List.of("a.test", "b.test"));
+        routes.refresh();
+        requests.clear();
+        assertEquals(ReadingApiRoutes.TIMED_OUT, routes.measureDomain("a.test"));
+        assertEquals(List.of("a.test"), requests);
+        assertEquals(Map.of("a.test", ReadingApiRoutes.TIMED_OUT, "b.test", -1), routes.states());
+    }
+
+    @Test
     public void redirectedLoginKeepsRejectedDomainAndPenalizesMalformedResponse() throws Exception {
         var hosts = List.of("a.test", "b.test", "c.test");
         var probe = new OkHttpClient.Builder().addInterceptor(chain -> {
             var request = chain.request();
-            if (request.method().equals("HEAD")) {
-                return response(request, request.url().host().equals("a.test") ? 500 : 200, "");
-            }
+            if (request.url().host().equals("a.test")) return response(request, 500, "");
             String timestamp = request.header("tokenparam").split(",")[0];
             String data = encrypt("{\"id\":1064000,\"images\":[\"01.webp\"]}", timestamp);
             return response(request, 200, "{\"code\":200,\"data\":\"" + data + "\"}");
@@ -195,9 +210,7 @@ public class ReadingApiRoutesTest {
         var releaseRenewal = new CountDownLatch(1);
         var probe = new OkHttpClient.Builder().addInterceptor(chain -> {
             Request request = chain.request();
-            if (request.method().equals("HEAD")) {
-                return response(request, request.url().host().equals("a.test") && !aReadable.get() ? 500 : 200, "");
-            }
+            if (request.url().host().equals("a.test") && !aReadable.get()) return response(request, 500, "");
             String timestamp = request.header("tokenparam").split(",")[0];
             String chapter = "{\"id\":1064000,\"images\":[\"01.webp\"]}";
             return response(request, 200, "{\"code\":200,\"data\":\"" + encrypt(chapter, timestamp) + "\"}");

@@ -121,7 +121,7 @@ public final class JmcomicSessionManager {
         scheduleNetworkEvaluation();
         executor.scheduleWithFixedDelay(() -> {
             JmApiClient client = session.getClient();
-            if (client != null && ReadingApiRoutes.of(client).states().containsValue(-1)) {
+            if (client != null && ReadingApiRoutes.of(client).states().values().stream().anyMatch(value -> value < 0)) {
                 scheduleDomainProbe(client, "后台复探");
             }
         }, 10, 10, TimeUnit.MINUTES);
@@ -411,6 +411,17 @@ public final class JmcomicSessionManager {
         return "http:" + proxy.getHost() + ":" + proxy.getPort();
     }
 
+    /** 手动测速与后台复探串行执行，避免占用 Capacitor 的插件调用线程。 */
+    public CompletableFuture<Map<String, Integer>> measureChapters(JmApiClient client, String domain) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (session.getClient() != client) throw new IllegalStateException("客户端已切换");
+            var routes = ReadingApiRoutes.of(client);
+            var results = domain == null ? routes.refresh() : Map.of(domain, routes.measureDomain(domain));
+            if (session.getClient() != client) throw new IllegalStateException("客户端已切换");
+            return results;
+        }, executor);
+    }
+
     private void scheduleDomainProbe(JmApiClient client, String trigger) {
         long probeId = probeSequence.incrementAndGet();
         LOGGER.info("域名探活已调度 probeId={} trigger={}", probeId, trigger);
@@ -435,15 +446,14 @@ public final class JmcomicSessionManager {
             Map<String, Integer> states = routes.states();
             if (session.getClient() != client) return;
             boolean allDeadFallback = !states.isEmpty()
-                && states.values().stream().allMatch(value -> value != null && value == -1);
+                && states.values().stream().allMatch(value -> value < 0);
             int alive = (int) states.values().stream()
                 .filter(JmcomicSessionManager::isDomainReachable)
                 .count();
             publishNetworkEvent(new NetworkEvent(
                 "result",
-                allDeadFallback
-                    ? "探活完成 · 全部不可达"
-                    : "探活完成 · " + alive + "/" + states.size() + " 可达",
+                "探活完成 · " + alive + "/" + states.size() + " 可用，"
+                    + states.values().stream().filter(value -> value == ReadingApiRoutes.TIMED_OUT).count() + " 超时",
                 System.currentTimeMillis(), states, allDeadFallback));
             LOGGER.info("域名探活完成 probeId={} alive={} total={} elapsedMs={}",
                 probeId, alive, states.size(), elapsedMillis(startedAt));

@@ -23,11 +23,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 按章节可读性筛选 API 域名，为每个 JM 会话维护独立的自动选线范围。
@@ -35,6 +37,9 @@ import java.util.concurrent.CompletableFuture;
 public final class ReadingApiRoutes {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReadingApiRoutes.class);
     private static final String CHAPTER_ID = "1064000";
+    // 非负数表示已验证章节的请求耗时（毫秒），超时无法确认章节是否可读。
+    public static final int TIMED_OUT = -2;
+    private static final int UNAVAILABLE = -1;
 
     private enum LoginRoute {BACKUP}
 
@@ -159,7 +164,7 @@ public final class ReadingApiRoutes {
         var context = OkHttpBuilder.build(config);
         var base = context.getClient();
         var probe = base.newBuilder().followRedirects(false).cookieJar(CookieJar.NO_COOKIES)
-            .callTimeout(Duration.ofMillis(config.getDomainProbeTimeoutMs()));
+            .callTimeout(Duration.ofSeconds(10));
         probe.interceptors().removeIf(RetryAndDomainRedirectInterceptor.class::isInstance);
         ReadingApiRoutes routes = new ReadingApiRoutes(probe.build(), config,
             context.getDomainManager().getDomains());
@@ -290,32 +295,61 @@ public final class ReadingApiRoutes {
         }
     }
 
+    /** 原始候选域名对应的章节耗时，负值分别表示超时或不可用。 */
     public Map<String, Integer> states() {
         return snapshot.states();
     }
 
     /**
-     * 并行检查各域名，两阶段均完成后一次发布整轮结果。
+     * 每个主机只请求一次章节，整轮完成后同时发布耗时和自动选线范围。
      */
-    public synchronized void refresh() {
+    public synchronized Map<String, Integer> refresh() {
         var roots = new LinkedHashMap<String, HttpUrl>();
-        var checks = new LinkedHashMap<HttpUrl, CompletableFuture<Boolean>>();
+        var checks = new LinkedHashMap<HttpUrl, CompletableFuture<Integer>>();
         for (String domain : domains) {
             HttpUrl root = domainRoot(domain);
             roots.put(domain, root);
             if (root != null) {
-                checks.computeIfAbsent(root, url -> CompletableFuture.supplyAsync(() -> isReadable(url)));
+                checks.computeIfAbsent(root, url -> CompletableFuture.supplyAsync(() -> probeChapter(url)));
             }
         }
-        var hostStates = new LinkedHashMap<String, Integer>();
-        List<String> available = new ArrayList<>();
-        checks.forEach((root, check) -> {
-            boolean readable = check.join();
-            hostStates.put(root.host(), readable ? 0 : -1);
-            if (readable) available.add(root.host());
-        });
         var states = new LinkedHashMap<String, Integer>();
-        roots.forEach((domain, root) -> states.put(domain, root == null ? -1 : hostStates.get(root.host())));
+        roots.forEach((domain, root) -> states.put(domain, root == null ? UNAVAILABLE : checks.get(root).join()));
+        publish(states);
+        return snapshot.states();
+    }
+
+    /** 只重测指定候选线路，保留其他线路上次的探测结果。 */
+    public synchronized int measureDomain(String domain) {
+        if (!snapshot.states().containsKey(domain)) throw new IllegalArgumentException("无效的 API 域名");
+        HttpUrl root = domainRoot(domain);
+        if (root == null) return UNAVAILABLE;
+        int result = probeChapter(root);
+        Snapshot previous = snapshot;
+        var states = new LinkedHashMap<>(previous.states());
+        int before = states.put(domain, result);
+        if ((before >= 0) != (result >= 0)) {
+            publish(states);
+        } else {
+            // 可用范围未变时保留当前重试器及各线路的失败计数。
+            synchronized (sessionLock) {
+                snapshot = new Snapshot(Collections.unmodifiableMap(states), previous.hostStates(),
+                    previous.automaticRetry(), previous.available());
+            }
+        }
+        return result;
+    }
+
+    private void publish(Map<String, Integer> states) {
+        var hostStates = new LinkedHashMap<String, Integer>();
+        states.forEach((domain, result) -> {
+            String host = canonicalHost(domain);
+            if (host != null) hostStates.put(host, result >= 0 ? 0 : -1);
+        });
+        List<String> available = new ArrayList<>();
+        hostStates.forEach((host, state) -> {
+            if (state == 0) available.add(host);
+        });
         Interceptor automatic = null;
         JmDomainManager manager = null;
         if (!available.isEmpty()) {
@@ -348,36 +382,39 @@ public final class ReadingApiRoutes {
         }
     }
 
-    private boolean isReadable(HttpUrl root) {
+    private int probeChapter(HttpUrl root) {
         try {
             String authority = root.uri().getRawAuthority();
             String origin = root.scheme() + "://" + authority;
             var request = new Request.Builder().header("Authority", authority)
                 .header("Origin", origin).header("Referer", origin).header("Accept-Encoding", "identity");
-            try (Response response = probeHttp.newCall(request.url(root.newBuilder()
-                .addPathSegment(JmConstants.API_SETTING).build()).head().build()).execute()) {
-                if (response.isRedirect() || response.code() >= 500) return false;
-            }
             String timestamp = String.valueOf(Instant.now().getEpochSecond());
             String[] token = JmCryptoTool.generateToken(timestamp, JmConstants.APP_TOKEN_SECRET, "");
             Request chapter = request.url(root.newBuilder().addPathSegment(JmConstants.API_CHAPTER)
                     .addQueryParameter("id", CHAPTER_ID).build()).get()
                 .header(JmConstants.APP_HEADER_TOKEN, token[0])
                 .header(JmConstants.APP_HEADER_TOKEN_PARAM, token[1]).build();
+            long started = System.nanoTime();
             try (Response response = probeHttp.newCall(chapter).execute()) {
-                if (!response.isSuccessful()) return false;
-                JsonObject envelope = JsonParser.parseString(response.body().string()).getAsJsonObject();
+                if (!response.isSuccessful()) return UNAVAILABLE;
+                String body = response.body().string();
+                // 计时覆盖完整响应体读取，解密和章节校验只决定结果是否有效。
+                int elapsedMs = (int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                JsonObject envelope = JsonParser.parseString(body).getAsJsonObject();
                 JsonElement code = envelope.get("code");
                 JsonElement data = envelope.get("data");
                 if (code == null || !code.isJsonPrimitive() || !code.getAsJsonPrimitive().isNumber()
-                    || code.getAsDouble() != 200 || data == null || !data.isJsonPrimitive()) return false;
+                    || code.getAsDouble() != 200 || data == null || !data.isJsonPrimitive()) return UNAVAILABLE;
                 String json = JmCryptoTool.decryptApiResponse(data.getAsString(), timestamp, JmConstants.APP_DATA_SECRET);
-                return hasReadableImages(JsonParser.parseString(json).getAsJsonObject());
+                return hasReadableImages(JsonParser.parseString(json).getAsJsonObject()) ? elapsedMs : UNAVAILABLE;
             }
+        } catch (InterruptedIOException timeout) {
+            LOGGER.debug("章节探活超时 domain={}", root.host());
+            return TIMED_OUT;
         } catch (IOException | IllegalArgumentException | JsonParseException | IllegalStateException |
                  JmComicException error) {
             LOGGER.debug("章节探活失败 domain={} error={}", root.host(), error.getClass().getSimpleName());
-            return false;
+            return UNAVAILABLE;
         }
     }
 

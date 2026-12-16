@@ -261,13 +261,14 @@ public final class SystemPluginHandler {
                 domain.put("domain", entry.getKey());
                 boolean reachable = isDomainReachable(entry.getValue());
                 domain.put("reachable", reachable);
+                domain.put("latencyMs", Math.max(0, entry.getValue()));
+                domain.put("timedOut", entry.getValue() == ReadingApiRoutes.TIMED_OUT);
                 if (reachable) {
                     alive++;
                 }
                 domains.put(domain);
             }
-            boolean allDeadFallback = !states.isEmpty()
-                && states.values().stream().allMatch(value -> value != null && value == -1);
+            boolean allDeadFallback = !states.isEmpty() && alive == 0;
 
             result.put("domains", domains);
             result.put("alive", alive);
@@ -289,7 +290,7 @@ public final class SystemPluginHandler {
     }
 
     /**
-     * 返回当前客户端记录的域名延迟结果。
+     * 以章节探测结果返回域名延迟。
      */
     public void measureLatency(PluginCall call) {
         try {
@@ -298,7 +299,7 @@ public final class SystemPluginHandler {
                 call.reject("client 尚未初始化");
                 return;
             }
-            Map<String, Integer> latency = client.getDomainLatency();
+            Map<String, Integer> latency = ReadingApiRoutes.of(client).refresh();
 
             JSObject result = new JSObject();
             JSONArray items = new JSONArray();
@@ -306,8 +307,9 @@ public final class SystemPluginHandler {
                 JSONObject item = new JSONObject();
                 item.put("domain", entry.getKey());
                 int latencyMs = entry.getValue();
-                item.put("latencyMs", latencyMs == -1 ? 0 : latencyMs);
-                item.put("timedOut", latencyMs == -1);
+                item.put("reachable", latencyMs >= 0);
+                item.put("latencyMs", Math.max(0, latencyMs));
+                item.put("timedOut", latencyMs == ReadingApiRoutes.TIMED_OUT);
                 items.put(item);
             }
             result.put("results", items);
@@ -828,13 +830,14 @@ public final class SystemPluginHandler {
                 JSONObject domain = new JSONObject();
                 domain.put("domain", entry.getKey());
                 domain.put("reachable", isDomainReachable(entry.getValue()));
+                domain.put("latencyMs", Math.max(0, entry.getValue()));
+                domain.put("timedOut", entry.getValue() == ReadingApiRoutes.TIMED_OUT);
                 if (domain.getBoolean("reachable")) {
                     alive++;
                 }
                 domains.put(domain);
             }
-            boolean allDeadFallback = !states.isEmpty()
-                && states.values().stream().allMatch(value -> value != null && value == -1);
+            boolean allDeadFallback = !states.isEmpty() && alive == 0;
             result.put("allDeadFallback", allDeadFallback);
             result.put("domains", domains);
             result.put("alive", alive);
@@ -842,9 +845,8 @@ public final class SystemPluginHandler {
             result.put("timestamp", System.currentTimeMillis());
             result.put(
                 "message",
-                allDeadFallback
-                    ? "探活完成 · 全部不可达"
-                    : "探活完成 · " + alive + "/" + states.size() + " 可达");
+                "探活完成 · " + alive + "/" + states.size() + " 可用，"
+                    + states.values().stream().filter(value -> value == ReadingApiRoutes.TIMED_OUT).count() + " 超时");
             LOGGER.info("域名探活完成: {}/{} 个域名可达", alive, states.size());
             publishNetworkEvent(JSObject.fromJSONObject(result));
         } catch (Exception ignored) {

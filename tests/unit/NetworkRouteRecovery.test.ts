@@ -297,13 +297,41 @@ describe('在线客户端初始化后的线路状态恢复', () => {
     store.domains.value = [{ domain: 'api.example', reachable: false }]
     await nextTick()
 
-    expect(wrapper.find('.domain-card:not(.image-route-card) .latency').text()).toBe('不可达')
+    expect(wrapper.find('.domain-card:not(.image-route-card) .latency').text()).toBe('不可用')
+    wrapper.unmount()
+  })
+
+  test('全部回退时超时和不可用使用不同的圆点与文字颜色', async () => {
+    mocks.getClientState.mockResolvedValue({ state: 'ready', timestamp: 2 })
+    mocks.getDomainStates.mockResolvedValue({
+      domains: [
+        { domain: 'slow.example', reachable: false, timedOut: true, latencyMs: 0 },
+        { domain: 'dead.example', reachable: false, timedOut: false, latencyMs: 0 },
+      ],
+      alive: 0,
+      total: 2,
+      allDeadFallback: true,
+    })
+    const wrapper = mount(NetworkStatusPage)
+    await flushPromises()
+    expect(wrapper.find('.domain-dot.timeout').exists()).toBe(true)
+    expect(wrapper.get('.latency.timeout').text()).toBe('超时')
+    expect(wrapper.find('.domain-dot.unavailable').exists()).toBe(true)
+    expect(wrapper.get('.latency.unavailable').text()).toBe('不可用')
+    mocks.measureDomainLatency.mockResolvedValueOnce({
+      domain: 'slow.example', reachable: true, timedOut: false, latencyMs: 42,
+    })
+    await wrapper.get('button[aria-label="测速 slow.example"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.latency.available').text()).toBe('42 ms')
+    expect(wrapper.get('.latency.unavailable').text()).toBe('不可用')
     wrapper.unmount()
   })
 })
 
 describe('线路弹窗测速能力', () => {
   test('API 线路支持批量和单项测速', async () => {
+    mocks.getClientState.mockResolvedValue({ state: 'ready', timestamp: 2 })
     mocks.routeState!.domains.value = [{ domain: 'api.example', reachable: true }]
     mocks.measureLatency.mockResolvedValue({
       results: [{ domain: 'api.example', latencyMs: 35, timedOut: false }],
@@ -313,7 +341,11 @@ describe('线路弹窗测速能力', () => {
     await wrapper.find('button.route-switch-button').trigger('click')
     await flushPromises()
 
+    expect(mocks.reprobeDomains).not.toHaveBeenCalled()
+    expect(mocks.measureLatency).toHaveBeenCalledTimes(1)
     await wrapper.find('button[aria-label="测量线路延迟"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.chapter-status.available').text()).toBe('35 ms')
     expect(mocks.measureLatency).toHaveBeenCalledTimes(2)
 
     await wrapper.find('button[aria-label="测速 api.example"]').trigger('click')
@@ -322,7 +354,7 @@ describe('线路弹窗测速能力', () => {
   })
 
   test('弹窗在 API 探活尚未返回时即可测量全部或单条图片线路', async () => {
-    mocks.reprobeDomains.mockReturnValueOnce(new Promise(() => {}))
+    mocks.measureLatency.mockReturnValueOnce(new Promise(() => {}))
     mocks.getImageRouteCandidates.mockResolvedValue({ hosts: ['fast.example'] })
     mocks.getImageRoutePreference.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'fast.example' })
     const wrapper = mount(RouteSwitchButton)

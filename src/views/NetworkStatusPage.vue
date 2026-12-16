@@ -45,11 +45,11 @@
                   :class="{ spinning: measuring }"
                   type="button"
                   :disabled="
-                    store.clientState.value.state !== 'ready' || measuring || !!measuringDomain
+                    store.clientState.value.state !== 'ready' || refreshing || measuring || !!measuringDomain
                   "
                   aria-label="测量线路延迟"
                   title="测量线路延迟"
-                  @click="handleMeasureLatency"
+                  @click="handleMeasureLatency()"
                 >
                   <IonIcon :icon="speedometerOutline" aria-hidden="true" />
                 </button>
@@ -57,7 +57,7 @@
                   class="icon-action refresh-btn"
                   :class="{ spinning: refreshing }"
                   type="button"
-                  :disabled="refreshing"
+                  :disabled="refreshing || measuring || !!measuringDomain"
                   aria-label="刷新线路状态"
                   title="刷新线路状态"
                   @click="handleRefresh"
@@ -70,7 +70,7 @@
               <div v-if="visibleError" class="operation-error">{{ visibleError }}</div>
               <div v-if="store.domains.value.length" class="domain-list">
                 <div
-                  v-for="d in store.domains.value"
+                  v-for="d in chapterRows"
                   :key="d.domain"
                   class="domain-row route-row"
                   :class="{
@@ -87,10 +87,7 @@
                     type="button"
                     @click="selectRoute('manual', d.domain)"
                   >
-                    <span
-                      class="domain-dot"
-                      :class="store.allDeadFallback.value ? 'dead' : d.reachable ? 'alive' : 'dead'"
-                    />
+                    <span class="domain-dot chapter-status" :class="d.status.tone" />
                     <span class="domain-name">{{ d.domain }}</span>
                   </button>
                   <button
@@ -98,18 +95,16 @@
                     :class="{ spinning: measuringDomain === d.domain }"
                     type="button"
                     :disabled="
-                      store.clientState.value.state !== 'ready' || measuring || !!measuringDomain
+                      store.clientState.value.state !== 'ready' || refreshing || measuring || !!measuringDomain
                     "
                     :aria-label="`测速 ${d.domain}`"
                     :title="`测速 ${d.domain}`"
-                    @click="handleMeasureDomain(d.domain)"
+                    @click="handleMeasureLatency(d.domain)"
                   >
                     <IonIcon :icon="speedometerOutline" aria-hidden="true" />
                   </button>
-                  <span class="latency" :class="latencyClass(d.domain, d.reachable)">
-                    {{
-                      measuringDomain === d.domain ? '测速中' : latencyText(d.domain, d.reachable)
-                    }}
+                  <span class="latency chapter-status" :class="d.status.tone">
+                    {{ d.status.text }}
                   </span>
                   <button
                     class="route-choice"
@@ -300,7 +295,7 @@ import { JmcomicService } from '@/services/JmcomicService'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
 import { normalizeRuntimeError } from '@/runtime/errors'
 import { manualOffline } from '@/runtime/onlineCapability'
-import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
+import { chapterStatus, initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 import { useApiRoute } from '@/composables/useApiRoute'
 import {
   applyImageRoutePreference,
@@ -311,31 +306,12 @@ import {
 const store = useNetworkProbeStore()
 const route = useApiRoute()
 const refreshing = ref(false)
-const measuring = ref(false)
-const measuringDomain = ref('')
-const latencyMap = ref<Record<string, { latencyMs: number; timedOut: boolean }>>({})
-watch(
-  () => store.domains.value.map(({ domain, reachable }) => [domain, reachable] as const),
-  (domains, previousDomains) => {
-    const previousReachability = new Map(previousDomains)
-    const currentDomains = new Set(domains.map(([domain]) => domain))
-    const nextLatencyMap = { ...latencyMap.value }
-    let changed = false
-    for (const domain of Object.keys(nextLatencyMap)) {
-      if (!currentDomains.has(domain)) {
-        delete nextLatencyMap[domain]
-        changed = true
-      }
-    }
-    for (const [domain, reachable] of domains) {
-      if (previousReachability.has(domain) && previousReachability.get(domain) !== reachable) {
-        delete nextLatencyMap[domain]
-        changed = true
-      }
-    }
-    if (changed) latencyMap.value = nextLatencyMap
-  },
-  { flush: 'sync' },
+const { measuring, measuringDomain } = store
+const chapterRows = computed(() =>
+  store.domains.value.map((item) => ({
+    ...item,
+    status: chapterStatus(item, refreshing.value || measuring.value || measuringDomain.value === item.domain),
+  })),
 )
 const operationError = ref('')
 const visibleError = computed(() => operationError.value || store.errorMessage.value)
@@ -607,7 +583,6 @@ function handleRefresh() {
   if (refreshing.value) return
   refreshing.value = true
   operationError.value = ''
-  latencyMap.value = {}
   void JmcomicService.reprobeDomains().catch((error) => {
     operationError.value = normalizeRuntimeError(error, '重新探活失败').message
     refreshing.value = false
@@ -620,38 +595,13 @@ function handleRefresh() {
   }, PROBE_EVENT_TIMEOUT_MS)
 }
 
-function handleMeasureLatency() {
-  if (store.clientState.value.state !== 'ready' || measuring.value) return
-  measuring.value = true
-  operationError.value = ''
-  latencyMap.value = {}
-  JmcomicService.measureLatency()
-    .then((ret) => {
-      const map: Record<string, { latencyMs: number; timedOut: boolean }> = {}
-      for (const r of ret.results) {
-        map[r.domain] = { latencyMs: r.latencyMs, timedOut: r.timedOut }
-      }
-      latencyMap.value = map
-    })
-    .catch((error) => {
-      operationError.value = normalizeRuntimeError(error, '测速失败').message
-    })
-    .finally(() => {
-      measuring.value = false
-    })
-}
-
-async function handleMeasureDomain(domain: string) {
-  if (store.clientState.value.state !== 'ready' || measuring.value || measuringDomain.value) return
-  measuringDomain.value = domain
+async function handleMeasureLatency(domain?: string) {
+  if (store.clientState.value.state !== 'ready' || refreshing.value) return
   operationError.value = ''
   try {
-    const result = await JmcomicService.measureDomainLatency(domain)
-    latencyMap.value = { ...latencyMap.value, [domain]: result }
+    await store.measureChapters(domain)
   } catch (error) {
     operationError.value = normalizeRuntimeError(error, '测速失败').message
-  } finally {
-    measuringDomain.value = ''
   }
 }
 
@@ -685,17 +635,6 @@ function clearRefreshTimer() {
   refreshTimer = null
 }
 
-function latencyText(domain: string, reachable: boolean): string {
-  const r = latencyMap.value[domain]
-  if (r) return r.timedOut ? '超时' : r.latencyMs + ' ms'
-  return reachable ? '/ ms' : '不可达'
-}
-
-function latencyClass(domain: string, reachable: boolean): string {
-  const r = latencyMap.value[domain]
-  if (r) return r.timedOut ? 'lat-red' : 'lat-green'
-  return reachable ? 'lat-yellow' : 'lat-red'
-}
 
 function phaseClass(phase: string): string {
   switch (phase) {
@@ -972,6 +911,26 @@ function formatTime(ts: number): string {
 
 .domain-dot.dead {
   background: var(--jq-network-domain-unavailable);
+}
+
+.domain-dot.chapter-status {
+  background: currentColor;
+}
+
+.chapter-status.available {
+  color: var(--jq-network-latency-good);
+}
+
+.chapter-status.timeout {
+  color: var(--jq-network-latency-timeout);
+}
+
+.chapter-status.unavailable {
+  color: var(--jq-network-latency-bad);
+}
+
+.chapter-status.pending {
+  color: var(--jq-network-pending-text);
 }
 
 .domain-name {

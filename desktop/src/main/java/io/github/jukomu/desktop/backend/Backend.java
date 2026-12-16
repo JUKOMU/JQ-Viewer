@@ -299,7 +299,7 @@ public final class Backend implements AutoCloseable {
                     .getAlbumCoverUrl(id, ImageHostOptimizer.coverHost(), "_3x4");
                 networkOperations = new NetworkService.Operations(
                     () -> ReadingApiRoutes.of(requireApiClient(clientSession)).states(),
-                    () -> requireApiClient(clientSession).getDomainLatency(),
+                    domain -> ReadingApiRoutes.of(requireApiClient(clientSession)).measureDomain(domain),
                     () -> {
                         var client = requireApiClient(clientSession);
                         ReadingApiRoutes.of(client).refresh();

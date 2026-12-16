@@ -1287,11 +1287,8 @@ class BackendHttpContractTest {
         private NetworkService.Operations networkOperations() {
             Map<String, Integer> states = new java.util.LinkedHashMap<>();
             states.put("https://fast.invalid", 35);
-            states.put("https://dead.invalid", Integer.MAX_VALUE);
-            Map<String, Integer> latency = new java.util.LinkedHashMap<>();
-            latency.put("https://fast.invalid", 35);
-            latency.put("https://dead.invalid", -1);
-            return new NetworkService.Operations(() -> states, () -> latency, () -> {
+            states.put("https://dead.invalid", io.github.jukomu.desktop.feature.network.ReadingApiRoutes.TIMED_OUT);
+            return new NetworkService.Operations(() -> states, states::get, () -> {
             });
         }
 

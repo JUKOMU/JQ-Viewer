@@ -27,7 +27,7 @@
       <div class="route-modal-intro">
         <span class="eyebrow">API 线路探测</span>
         <strong>{{ route.currentDomain.value || '正在读取当前线路' }}</strong>
-        <span class="intro-hint">打开时自动探活并测速，也可单独测量线路延迟</span>
+        <span class="intro-hint">打开时自动测量章节请求耗时，也可单独测速</span>
       </div>
       <p v-if="errorMessage" class="route-error" role="alert">{{ errorMessage }}</p>
       <div class="route-group">
@@ -52,18 +52,16 @@
           <button
             class="measure-button"
             type="button"
-            :disabled="probing || measuringDomains || !!measuringDomain"
+            :disabled="measuringDomains || !!measuringDomain"
             aria-label="测量线路延迟"
             title="测量线路延迟"
-            @click="handleMeasureDomains"
+            @click="handleMeasureDomains()"
           >
             <IonIcon :icon="speedometerOutline" aria-hidden="true" />
           </button>
         </div>
         <IonItem
-          v-for="item in route.domains.value.length
-            ? route.domains.value
-            : probeStore.domains.value"
+          v-for="item in chapterRows"
           :key="item.domain"
           :button="true"
           :detail="false"
@@ -77,14 +75,10 @@
           <IonLabel>
             <h2>{{ item.domain }}</h2>
             <p>
-              <span :class="item.reachable ? 'status-ok' : 'status-bad'">
-                {{
-                  measuringDomain === item.domain
-                    ? '测速中'
-                    : latencyText(item.domain, item.reachable)
-                }}
+              <span class="chapter-status" :class="item.status.tone">
+                {{ item.status.text }}
                 <IonSpinner
-                  v-if="(probing || measuringDomains) && item.reachable && !latencyMap[item.domain]"
+                  v-if="measuringDomains || measuringDomain === item.domain"
                   class="status-spinner"
                   name="crescent"
                   aria-label="测速中"
@@ -97,10 +91,10 @@
             slot="end"
             fill="clear"
             class="row-measure-button"
-            :disabled="probing || measuringDomains || !!measuringDomain"
+            :disabled="measuringDomains || !!measuringDomain"
             :aria-label="`测速 ${item.domain}`"
             :title="`测速 ${item.domain}`"
-            @click.stop="handleMeasureDomain(item.domain)"
+            @click.stop="handleMeasureDomains(item.domain)"
           >
             <IonIcon :icon="speedometerOutline" aria-hidden="true" />
           </IonButton>
@@ -224,7 +218,7 @@ import { normalizeRuntimeError } from '@/runtime/errors'
 import { manualOffline } from '@/runtime/onlineCapability'
 import { useApiRoute } from '@/composables/useApiRoute'
 import { useTimedReveal } from '@/composables/useTimedReveal'
-import { initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
+import { chapterStatus, initNetworkProbeStore, useNetworkProbeStore } from '@/composables/networkProbeStore'
 import { JmcomicService } from '@/services/JmcomicService'
 import {
   applyImageRoutePreference,
@@ -240,10 +234,14 @@ const probeStore = useNetworkProbeStore()
 const currentRoute = useRoute()
 const modalOpen = ref(false)
 const errorMessage = ref('')
-const latencyMap = ref<Record<string, { latencyMs: number; timedOut: boolean }>>({})
-const probing = ref(false)
-const measuringDomains = ref(false)
-const measuringDomain = ref('')
+const { measuring: measuringDomains, measuringDomain } = probeStore
+const chapterRows = computed(() => {
+  const items = probeStore.domains.value.length ? probeStore.domains.value : route.domains.value
+  return items.map((item) => ({
+    ...item,
+    status: chapterStatus(item, measuringDomains.value || measuringDomain.value === item.domain),
+  }))
+})
 const imageHosts = ref<string[]>([])
 const imageHostResults = ref<Record<string, { available: boolean; bytesPerSecond: number }>>({})
 const imageRouteMode = computed(SettingsStore.getImageRouteMode)
@@ -327,30 +325,15 @@ function handleKeydown(event: KeyboardEvent) {
 
 function openPicker() {
   errorMessage.value = ''
-  latencyMap.value = {}
   imageHosts.value = []
   imageHostResults.value = {}
   imageRouteError.value = ''
   imageRouteSettingsReady.value = false
   modalOpen.value = true
   initNetworkProbeStore()
-  probing.value = true
   imageHostsLoading.value = true
-  void Promise.allSettled([
-    refreshRoute(),
-    JmcomicService.reprobeDomains(),
-    JmcomicService.measureLatency(),
-  ])
-    .then(([, , latencyResult]) => {
-      if (latencyResult.status === 'fulfilled') {
-        latencyMap.value = Object.fromEntries(
-          latencyResult.value.results.map((result) => [result.domain, result]),
-        )
-      }
-    })
-    .finally(() => {
-      probing.value = false
-    })
+  void refreshRoute().catch(() => undefined)
+  void handleMeasureDomains()
   void refreshImageRouteSettings()
     .then(() => {
       imageRouteSettingsReady.value = true
@@ -395,32 +378,12 @@ function applyImageProbeEvent(event: NetworkProbeEvent) {
   else if (!event.running) imageRouteError.value = ''
 }
 
-async function handleMeasureDomains() {
-  if (probing.value || measuringDomains.value || measuringDomain.value) return
-  measuringDomains.value = true
-  errorMessage.value = ''
-  latencyMap.value = {}
-  try {
-    const result = await JmcomicService.measureLatency()
-    latencyMap.value = Object.fromEntries(result.results.map((item) => [item.domain, item]))
-  } catch (error) {
-    errorMessage.value = normalizeRuntimeError(error, '测速失败').message
-  } finally {
-    measuringDomains.value = false
-  }
-}
-
-async function handleMeasureDomain(domain: string) {
-  if (probing.value || measuringDomains.value || measuringDomain.value) return
-  measuringDomain.value = domain
+async function handleMeasureDomains(domain?: string) {
   errorMessage.value = ''
   try {
-    const result = await JmcomicService.measureDomainLatency(domain)
-    latencyMap.value = { ...latencyMap.value, [domain]: result }
+    await probeStore.measureChapters(domain)
   } catch (error) {
     errorMessage.value = normalizeRuntimeError(error, '测速失败').message
-  } finally {
-    measuringDomain.value = ''
   }
 }
 
@@ -464,14 +427,6 @@ async function handleMeasureImageHost(host: string) {
   } finally {
     measuringImageHost.value = ''
   }
-}
-
-function latencyText(domain: string, reachable: boolean) {
-  if (!reachable) return '不可达'
-  const result = latencyMap.value[domain]
-  if (probing.value || measuringDomains.value) return '测速中'
-  if (!result) return probing.value ? '测速中' : '暂无测速'
-  return result.timedOut ? '超时' : `${result.latencyMs} ms`
 }
 
 function imageHostStatusClass(host: string) {
@@ -722,9 +677,17 @@ onBeforeUnmount(() => {
   color: var(--jq-text-route-hint);
   font-size: 12px;
 }
+.chapter-status.pending {
+  color: var(--jq-network-pending-text);
+}
+.chapter-status.timeout {
+  color: var(--jq-network-latency-timeout);
+}
+.chapter-status.available,
 .status-ok {
   color: var(--jq-network-route-available);
 }
+.chapter-status.unavailable,
 .status-bad {
   color: var(--jq-network-route-unavailable);
 }

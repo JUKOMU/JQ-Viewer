@@ -579,21 +579,18 @@ onMounted(async () => {
           void showToast('网络已断开', 'danger')
         }
       }
-      if (import.meta.env.MODE === 'desktop' && event.phase === 'network_restored') {
-        void showToast(
-          event.allDeadFallback ? '网络已恢复，但线路暂不可用' : '网络已恢复，正在恢复服务',
-          event.allDeadFallback ? 'danger' : 'medium',
-        )
+      if (event.phase !== 'network_restored') return
+      if (import.meta.env.MODE !== 'desktop' && authState !== 'idle') return
+      if (event.allDeadFallback && event.domains?.some((domain) => domain.timedOut)) {
+        void showToast('网络已恢复，线路探测超时，暂未确认可用线路', 'warning')
+      } else if (event.allDeadFallback) {
+        void showToast('网络已恢复，但线路暂不可用', 'danger')
+      } else {
+        void showToast('网络已恢复，正在恢复服务', 'medium')
+      }
+      if (import.meta.env.MODE === 'desktop') {
         void recoverDesktopNetwork()
-      } else if (
-        import.meta.env.MODE !== 'desktop' &&
-        event.phase === 'network_restored' &&
-        authState === 'idle'
-      ) {
-        void showToast(
-          event.allDeadFallback ? '网络已恢复，但线路暂不可用' : '网络已恢复，正在恢复服务',
-          event.allDeadFallback ? 'danger' : 'medium',
-        )
+      } else {
         networkRecoveryPending = true
         void JmcomicService.getClientState()
           .then((state) => handleClientState(state))

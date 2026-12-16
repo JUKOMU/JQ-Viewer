@@ -3,7 +3,7 @@ import { createIdempotentListenerHandle } from '../BackendEvents'
 import { RuntimeError } from '../errors'
 
 type EventHandler = (event: unknown) => void
-const SOURCE_OPEN_TIMEOUT_MS = 5_000
+const SOURCE_READY_TIMEOUT_MS = 5_000
 
 /** 通过一个共享 SSE 连接订阅具名 JSON 事件。 */
 export function createBackendEvents(): BackendEvents {
@@ -11,53 +11,32 @@ export function createBackendEvents(): BackendEvents {
   const invalidationHandlers = new Set<() => void>()
   const sourceListeners = new Map<string, EventListener>()
   let source: EventSource | null = null
-  let hasOpened = false
-  let sourceReady: Promise<void> | null = null
-  let resolveSourceReady: (() => void) | null = null
-  let rejectSourceReady: ((error: RuntimeError) => void) | null = null
-  let sourceReadyTimer: ReturnType<typeof setTimeout> | null = null
+  let state: 'connecting' | 'ready' | 'reconnecting' = 'connecting'
+  const readyWaiters = new Set<() => void>()
 
   function ensureSource(): EventSource {
     if (source) return source
     if (typeof globalThis.EventSource === 'undefined') {
       throw new RuntimeError('unavailable', '事件流不可用')
     }
-    const ready = new Promise<void>((resolve, reject) => {
-      resolveSourceReady = resolve
-      rejectSourceReady = reject
-    })
-    sourceReady = ready
-    void ready.catch(() => undefined)
     source = new globalThis.EventSource('/events')
-    source.addEventListener('open', handleOpen)
-    sourceReadyTimer = setTimeout(() => {
-      if (hasOpened) return
-      const error = new RuntimeError('unavailable', '事件流连接超时')
-      rejectSourceReady?.(error)
-      resolveSourceReady = null
-      rejectSourceReady = null
-      sourceReady = null
-      sourceReadyTimer = null
-      source?.removeEventListener('open', handleOpen)
-      source?.close()
-      source = null
-      sourceListeners.clear()
-      handlers.clear()
-      invalidationHandlers.clear()
-    }, SOURCE_OPEN_TIMEOUT_MS)
+    // EventSource 的 open 可能早于服务端注册，只有 streamReady 可以放行订阅。
+    source.addEventListener('streamReady', handleReady)
+    source.addEventListener('error', handleDisconnect)
     return source
   }
 
-  function handleOpen() {
-    if (!hasOpened) {
-      hasOpened = true
-      if (sourceReadyTimer) clearTimeout(sourceReadyTimer)
-      sourceReadyTimer = null
-      resolveSourceReady?.()
-      resolveSourceReady = null
-      rejectSourceReady = null
-      return
-    }
+  function handleDisconnect() {
+    if (state === 'ready') state = 'reconnecting'
+  }
+
+  function handleReady() {
+    if (state === 'ready') return
+    const reconnected = state === 'reconnecting'
+    state = 'ready'
+    for (const resolve of readyWaiters) resolve()
+    readyWaiters.clear()
+    if (!reconnected) return
     for (const handler of invalidationHandlers) {
       try {
         handler()
@@ -86,30 +65,40 @@ export function createBackendEvents(): BackendEvents {
 
   function closeSourceIfUnused() {
     if (handlers.size !== 0 || invalidationHandlers.size !== 0) return
-    source?.removeEventListener('open', handleOpen)
+    source?.removeEventListener('streamReady', handleReady)
+    source?.removeEventListener('error', handleDisconnect)
     source?.close()
     source = null
-    hasOpened = false
-    if (sourceReadyTimer) clearTimeout(sourceReadyTimer)
-    sourceReadyTimer = null
-    sourceReady = null
-    resolveSourceReady = null
-    rejectSourceReady = null
+    state = 'connecting'
     sourceListeners.clear()
   }
 
-  function waitForSourceOpen() {
-    return hasOpened ? Promise.resolve() : sourceReady
+  /** 重连期间新订阅独立计时，超时只移除本次订阅，已有订阅继续等待自动重连。 */
+  function whenReady(handle: ListenerHandle): Promise<ListenerHandle> {
+    if (state === 'ready') return Promise.resolve(handle)
+    return new Promise((resolve, reject) => {
+      const finish = () => {
+        clearTimeout(timer)
+        resolve(handle)
+      }
+      const timer = setTimeout(() => {
+        readyWaiters.delete(finish)
+        void handle.remove()
+        reject(new RuntimeError('unavailable', '事件流连接超时'))
+      }, SOURCE_READY_TIMEOUT_MS)
+      readyWaiters.add(finish)
+    })
   }
 
   async function subscribeInvalidation(handler: () => void): Promise<ListenerHandle> {
     ensureSource()
-    invalidationHandlers.add(handler)
-    await waitForSourceOpen()
-    return createIdempotentListenerHandle(async () => {
-      invalidationHandlers.delete(handler)
+    const callback = () => handler()
+    invalidationHandlers.add(callback)
+    const handle = createIdempotentListenerHandle(async () => {
+      invalidationHandlers.delete(callback)
       closeSourceIfUnused()
     })
+    return whenReady(handle)
   }
 
   async function subscribe<T>(name: string, handler: (event: T) => void): Promise<ListenerHandle> {
@@ -119,7 +108,8 @@ export function createBackendEvents(): BackendEvents {
       eventHandlers = new Set()
       handlers.set(name, eventHandlers)
     }
-    const callback = handler as EventHandler
+    // 同一回调可在重连期间再次订阅，移除时只释放对应的那次注册。
+    const callback: EventHandler = (event) => handler(event as T)
     eventHandlers.add(callback)
 
     if (!sourceListeners.has(name)) {
@@ -128,8 +118,7 @@ export function createBackendEvents(): BackendEvents {
       eventSource.addEventListener(name, listener)
     }
 
-    await waitForSourceOpen()
-    return createIdempotentListenerHandle(async () => {
+    const handle = createIdempotentListenerHandle(async () => {
       const currentHandlers = handlers.get(name)
       currentHandlers?.delete(callback)
       if (currentHandlers?.size === 0) {
@@ -140,6 +129,7 @@ export function createBackendEvents(): BackendEvents {
       }
       closeSourceIfUnused()
     })
+    return whenReady(handle)
   }
 
   return {

@@ -50,12 +50,14 @@ public final class EventHub implements AutoCloseable {
                 throw failure;
             }
             try {
+                // 与业务推送共用同一把锁，确保客户端收到就绪信号时已加入广播列表。
+                client.sendEvent("streamReady", "{}");
                 for (var event : retainedEvents.entrySet()) {
                     client.sendEvent(event.getKey(), event.getValue());
                 }
             } catch (RuntimeException failure) {
                 clients.remove(client);
-                LOGGER.warn("bridge sse retained event send failed errorType={}",
+                LOGGER.warn("bridge sse initial event send failed errorType={}",
                     failure.getClass().getSimpleName());
                 closeClient(client);
             }

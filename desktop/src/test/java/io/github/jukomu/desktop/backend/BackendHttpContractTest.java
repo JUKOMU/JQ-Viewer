@@ -282,10 +282,11 @@ class BackendHttpContractTest {
             var request = HttpRequest.newBuilder(base.resolve("/events")).header("Accept", "text/event-stream").build();
             try (var first = http.send(request, HttpResponse.BodyHandlers.ofInputStream()).body();
                  var second = http.send(request, HttpResponse.BodyHandlers.ofInputStream()).body()) {
+                var readers = List.of(awaitStreamReady(first), awaitStreamReady(second));
                 assertOk(post(http, base, methods, "setImageRoutePreference",
                     MAPPER.writeValueAsString(Map.of("mode", "manual", "host", host))));
-                for (var stream : List.of(first, second)) {
-                    NamedEvent event = CompletableFuture.supplyAsync(() -> readEvent(stream)).get(5, TimeUnit.SECONDS);
+                for (var reader : readers) {
+                    NamedEvent event = CompletableFuture.supplyAsync(() -> readEvent(reader)).get(5, TimeUnit.SECONDS);
                     assertEquals("networkProbe", event.name());
                     assertEquals("image_route_applied", event.data().path("phase").asText());
                     assertEquals("manual", event.data().path("imageRouteMode").asText());
@@ -404,8 +405,9 @@ class BackendHttpContractTest {
                             .build(),
                     HttpResponse.BodyHandlers.ofInputStream()).get(5, TimeUnit.SECONDS);
             assertEquals(200, eventResponse.statusCode());
+            var eventReader = awaitStreamReady(eventResponse.body());
             CompletableFuture<NamedEvent> event = CompletableFuture.supplyAsync(
-                    () -> readEvent(eventResponse.body()));
+                    () -> readEvent(eventReader));
 
             String imageRequest = "{\"photoId\":\"photo-1\",\"type\":\"image\","
                     + "\"images\":[{\"scrambleId\":\"1\",\"filename\":\"001.webp\","
@@ -1214,9 +1216,16 @@ class BackendHttpContractTest {
         return result;
     }
 
-    private static NamedEvent readEvent(InputStream stream) {
+    /** 等待服务端登记连接，并复用同一个读取器，保留可能已经缓冲的后续事件。 */
+    private static BufferedReader awaitStreamReady(InputStream stream) throws Exception {
+        var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        var ready = CompletableFuture.supplyAsync(() -> readEvent(reader)).get(5, TimeUnit.SECONDS);
+        assertEquals("streamReady", ready.name());
+        return reader;
+    }
+
+    private static NamedEvent readEvent(BufferedReader reader) {
         try {
-            BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
             String name = null;
             String data = null;
             for (String line; (line = reader.readLine()) != null; ) {

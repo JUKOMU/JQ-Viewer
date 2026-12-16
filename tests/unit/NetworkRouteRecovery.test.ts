@@ -330,6 +330,25 @@ describe('在线客户端初始化后的线路状态恢复', () => {
 })
 
 describe('线路弹窗测速能力', () => {
+  test('首次快照和全量测速失败时，单测回退线路保留其他候选', async () => {
+    mocks.getClientState.mockResolvedValue({ state: 'ready', timestamp: 2 })
+    mocks.getDomainStates.mockRejectedValue(new Error('快照读取失败'))
+    mocks.routeRefresh.mockResolvedValue(undefined)
+    mocks.routeState!.domains.value = [
+      { domain: 'api.example', reachable: false },
+      { domain: 'other.example', reachable: true, latencyMs: 87 },
+    ]
+    mocks.measureLatency.mockRejectedValueOnce(new Error('批量测速失败'))
+    const wrapper = mount(RouteSwitchButton)
+    await wrapper.get('button.route-switch-button').trigger('click')
+    await flushPromises()
+    await wrapper.get('button[aria-label="测速 api.example"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('.chapter-status').map((row) => row.text())).toEqual(['42 ms', '87 ms'])
+    wrapper.unmount()
+  })
+
   test('API 线路支持批量和单项测速', async () => {
     mocks.getClientState.mockResolvedValue({ state: 'ready', timestamp: 2 })
     mocks.routeState!.domains.value = [{ domain: 'api.example', reachable: true }]

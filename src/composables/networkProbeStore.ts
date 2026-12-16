@@ -73,7 +73,7 @@ export async function refreshDomainStates() {
 }
 
 /** 两个线路入口共享同一轮测速，手动单测仅替换所选域名。 */
-async function measureChapters(domain?: string) {
+async function measureChapters(domain?: string, fallbackDomains: DomainState[] = []) {
   if (measuring.value || measuringDomain.value) return
   measuring.value = !domain
   measuringDomain.value = domain ?? ''
@@ -95,8 +95,10 @@ async function measureChapters(domain?: string) {
       ...item,
       reachable: item.reachable ?? !item.timedOut,
     }))
+    // 选择器可独立取得候选列表，首次快照失败时也要保留未参与单测的线路。
+    const candidates = domains.value.length ? domains.value : fallbackDomains
     domains.value = domain
-      ? domains.value.map((item) => (item.domain === domain ? measured[0] : item))
+      ? candidates.map((item) => (item.domain === domain ? measured[0] : item))
       : measured
     allDeadFallback.value = domains.value.length > 0 && !domains.value.some((item) => item.reachable)
     probeErrorMessage.value = ''
@@ -271,6 +273,9 @@ async function handleListenerRegistrationFailure(
   listenerErrorMessage.value = normalizeRuntimeError(reason, '网络状态监听失败').message
   initiated = false
   generation++
+  // 旧一代请求的 finally 不再拥有测速状态，换代时主动释放按钮。
+  measuring.value = false
+  measuringDomain.value = ''
   latestClientStateTimestamp = -Infinity
   scheduleListenerRetry()
 }

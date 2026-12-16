@@ -381,7 +381,7 @@ function applyImageProbeEvent(event: NetworkProbeEvent) {
 async function handleMeasureDomains(domain?: string) {
   errorMessage.value = ''
   try {
-    await probeStore.measureChapters(domain)
+    await probeStore.measureChapters(domain, route.domains.value)
   } catch (error) {
     errorMessage.value = normalizeRuntimeError(error, '测速失败').message
   }

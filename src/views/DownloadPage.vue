@@ -450,6 +450,7 @@ import {
   trashOutline,
 } from 'ionicons/icons'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
+import { watchDownloadProgress } from '@/services/jmcomic/watchDownloadProgress'
 import MenuToggleButton from '@/components/common/MenuToggleButton.vue'
 import DownloadTaskCard from '@/components/download/DownloadTaskCard.vue'
 import ExportBottomSheet from '@/components/download/ExportBottomSheet.vue'
@@ -673,7 +674,6 @@ function formatBytes(bytes: number): string {
   return `${tb < 10 ? tb.toFixed(1) : Math.round(tb)} TB`
 }
 let downloadProgressHandle: ListenerHandle | null = null
-let stateInvalidatedHandle: ListenerHandle | null = null
 let syncPromise: Promise<void> | null = null
 let syncRequested = false
 let syncCollapsedRequested = false
@@ -1782,7 +1782,7 @@ const onRefresh = async (event: CustomEvent) => {
 onMounted(async () => {
   isUnmounted = false
 
-  const progressRegistration = JmcomicService.addDownloadProgressListener((data) => {
+  const subscription = watchDownloadProgress((data) => {
     downloadStateSequence++
     const task = tasks.value.find((t) => t.taskId === data.taskId)
     if (!task) {
@@ -1874,31 +1874,12 @@ onMounted(async () => {
       )
       void refreshGroupsFirstPage(['active', 'failed'])
     }
-  })
-    .then((handle) => {
-      if (isUnmounted) {
-        void handle.remove()
-        return
-      }
-      downloadProgressHandle = handle
-    })
-    .catch(() => {})
-
-  const invalidationRegistration = JmcomicService.addStateInvalidatedListener?.(() => {
+  }, () => {
     downloadStateSequence++
     void syncDownloadState(true)
   })
-    .then((handle) => {
-      if (!handle) return
-      if (isUnmounted) {
-        void handle.remove()
-        return
-      }
-      stateInvalidatedHandle = handle
-    })
-    .catch(() => {})
-
-  await Promise.all([progressRegistration, invalidationRegistration])
+  downloadProgressHandle = subscription
+  await subscription.initial
   if (isUnmounted) return
   await syncDownloadState()
 })
@@ -1916,9 +1897,7 @@ onIonViewWillEnter(() => {
 onUnmounted(() => {
   isUnmounted = true
   void downloadProgressHandle?.remove()
-  void stateInvalidatedHandle?.remove()
   downloadProgressHandle = null
-  stateInvalidatedHandle = null
   syncRequested = false
   stopSpeedTimer()
   speedSamples.clear()

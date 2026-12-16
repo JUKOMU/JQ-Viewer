@@ -50,6 +50,28 @@ class NetworkServiceTest {
     }
 
     @Test
+    void measurementsPublishCompleteSnapshotsForOtherWindows() {
+        var states = linkedMap("first.test", -1, "second.test", -1);
+        List<NetworkProbeEvent> events = new ArrayList<>();
+        NetworkService service = service(() -> states, domain -> {
+            states.put(domain, 38);
+            return 38;
+        }, () -> {
+            states.put("first.test", 25);
+            states.put("second.test", ReadingApiRoutes.TIMED_OUT);
+        }, Runnable::run, events::add);
+
+        service.measureLatency();
+        service.measureDomainLatency("second.test");
+
+        assertEquals(List.of("result", "result"), events.stream().map(NetworkProbeEvent::phase).toList());
+        assertTrue(events.get(0).domains().get(1).timedOut());
+        assertEquals(2, events.get(1).alive());
+        assertEquals(25, events.get(1).domains().get(0).latencyMs());
+        assertEquals(38, events.get(1).domains().get(1).latencyMs());
+    }
+
+    @Test
     void returnsCompleteSnapshotsAndTimeoutResults() {
         AtomicReference<Map<String, Integer>> states = new AtomicReference<>(linkedMap(
                 "https://fast.invalid", 42,

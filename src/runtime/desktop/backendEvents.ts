@@ -1,6 +1,6 @@
 import type { BackendEvents, ListenerHandle } from '../BackendEvents'
 import { createIdempotentListenerHandle } from '../BackendEvents'
-import { RuntimeError } from '../errors'
+import { EventStreamTimeoutError, RuntimeError } from '../errors'
 
 type EventHandler = (event: unknown) => void
 const SOURCE_READY_TIMEOUT_MS = 5_000
@@ -84,7 +84,7 @@ export function createBackendEvents(): BackendEvents {
       const timer = setTimeout(() => {
         readyWaiters.delete(finish)
         void handle.remove()
-        reject(new RuntimeError('unavailable', '事件流连接超时'))
+        reject(new EventStreamTimeoutError())
       }, SOURCE_READY_TIMEOUT_MS)
       readyWaiters.add(finish)
     })

@@ -105,6 +105,7 @@ public final class NetworkService implements AutoCloseable {
             throw ApiException.network(messageOf("测速失败，请稍后重试", exception));
         }
 
+        publish(NetworkProbeEvent.result(toDomainStates(latency)));
         List<LatencyResultResponse> results = new ArrayList<>();
         for (Map.Entry<String, Integer> entry : safeMap(latency).entrySet()) {
             results.add(chapterResult(entry.getKey(), entry.getValue()));
@@ -121,7 +122,10 @@ public final class NetworkService implements AutoCloseable {
         if (!getDomainStates().domains().stream().anyMatch(item -> item.domain().equals(domain))) {
             throw ApiException.invalidRequest("无效的 API 域名");
         }
-        return chapterResult(domain, operations.measureDomain().applyAsInt(domain));
+        int measured = operations.measureDomain().applyAsInt(domain);
+        // 测速会改变共享路由，其他窗口需要完整快照以保留未重测的线路。
+        publish(NetworkProbeEvent.result(toDomainStates(operations.domainStates().get())));
+        return chapterResult(domain, measured);
     }
 
     public void reprobeDomains() {

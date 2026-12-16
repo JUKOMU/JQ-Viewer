@@ -1,10 +1,8 @@
 package io.github.jukomu.bridge;
 
 import android.content.pm.ActivityInfo;
-import android.os.Build;
 import android.view.Display;
 import android.view.KeyEvent;
-import android.view.View;
 import android.view.WindowManager;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -24,7 +22,7 @@ import static org.junit.Assert.*;
 
 public class ReaderPluginContractInstrumentedTest {
 
-    private static final float REFRESH_RATE_TOLERANCE_HZ = 0.01f;
+    private static final float REFRESH_RATE_TOLERANCE_HZ = 0.1f;
 
     private JqViewerPlugin plugin;
     private FakeSettingsService settingsService;
@@ -256,34 +254,34 @@ public class ReaderPluginContractInstrumentedTest {
                         "setReaderVolumeNavigation", "enabled", false);
                     RecordingPluginCall autoPlay = call("setReaderAutoPlayActive", "enabled", true);
                     ReaderPluginHandler activeHandler = readerHandler(activePlugin);
-                    float originalRate = frameRatePreference(activity);
+                    float originalRate = activity.getWindow().getAttributes().preferredRefreshRate;
                     float playbackRate = expectedPlaybackRate(activity, originalRate);
                     activePlugin.setReaderVolumeNavigation(volumeNavigationOff);
                     activePlugin.setReaderAutoPlayActive(autoPlay);
                     assertSuccess(volumeNavigationOff, autoPlay);
-                    assertEquals(playbackRate, frameRatePreference(activity), REFRESH_RATE_TOLERANCE_HZ);
+                    assertEquals(playbackRate, submittedWindowRate(activity), 0f);
                     assertTrue(activity.dispatchKeyEvent(
                         new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN)));
 
                     // 重复同步不能覆盖进入播放前的偏好，前后台切换保留播放状态。
                     activePlugin.setReaderAutoPlayActive(call("setReaderAutoPlayActive", "enabled", true));
                     activeHandler.setHostResumed(false);
-                    assertEquals(originalRate, frameRatePreference(activity), 0f);
+                    assertEquals(originalRate, submittedWindowRate(activity), 0f);
                     assertTrue(activePlugin.isReaderAutoPlayActive());
                     activeHandler.setHostResumed(true);
-                    assertEquals(playbackRate, frameRatePreference(activity), REFRESH_RATE_TOLERANCE_HZ);
+                    assertEquals(playbackRate, submittedWindowRate(activity), 0f);
                     activePlugin.setReaderState(call(
                         "setReaderState", "isActive", true, "isVertical", false));
-                    assertEquals(originalRate, frameRatePreference(activity), 0f);
+                    assertEquals(originalRate, submittedWindowRate(activity), 0f);
                     activePlugin.setReaderState(call(
                         "setReaderState", "isActive", true, "isVertical", true));
-                    assertEquals(playbackRate, frameRatePreference(activity), REFRESH_RATE_TOLERANCE_HZ);
+                    assertEquals(playbackRate, submittedWindowRate(activity), 0f);
 
                     RecordingPluginCall stopAutoPlay = call(
                         "setReaderAutoPlayActive", "enabled", false);
                     activePlugin.setReaderAutoPlayActive(stopAutoPlay);
                     assertSuccess(stopAutoPlay);
-                    assertEquals(originalRate, frameRatePreference(activity), 0f);
+                    assertEquals(originalRate, submittedWindowRate(activity), 0f);
 
                     assertNotNull(field(activeHandler, "readerInsetsContainer"));
 
@@ -301,7 +299,10 @@ public class ReaderPluginContractInstrumentedTest {
                         "setReaderVolumeNavigation", "enabled", false);
 
                     activePlugin.setReaderFullscreen(exitFullscreen);
+                    activePlugin.setReaderAutoPlayActive(call("setReaderAutoPlayActive", "enabled", true));
+                    assertEquals(playbackRate, submittedWindowRate(activity), 0f);
                     activePlugin.setReaderState(exitState);
+                    assertEquals(originalRate, submittedWindowRate(activity), 0f);
                     activePlugin.setReaderScreenOrientation(resetOrientation);
                     activePlugin.setReaderBrightness(resetBrightness);
                     activePlugin.setReaderKeepScreenOn(clearKeepScreenOn);
@@ -329,26 +330,23 @@ public class ReaderPluginContractInstrumentedTest {
         }
     }
 
-    // 断言应用提交的偏好，实际面板刷新率由系统调度。
-    private static float frameRatePreference(MainActivity activity) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            return activity.getBridge().getWebView().getRequestedFrameRate();
-        }
-        return activity.getWindow().getAttributes().preferredRefreshRate;
+    // 检查 WindowManager 更新给已挂载窗口的布局参数，实际面板刷新率由系统调度。
+    private static float submittedWindowRate(MainActivity activity) {
+        WindowManager.LayoutParams params =
+            (WindowManager.LayoutParams) activity.getWindow().getDecorView().getLayoutParams();
+        return params.preferredRefreshRate;
     }
 
     private static float expectedPlaybackRate(MainActivity activity, float original) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            return View.REQUESTED_FRAME_RATE_CATEGORY_HIGH;
-        }
         Display display = activity.getWindow().getDecorView().getDisplay();
         Display.Mode current = display.getMode();
-        return (float) Arrays.stream(display.getSupportedModes())
+        float highest = (float) Arrays.stream(display.getSupportedModes())
             .filter(mode -> mode.getPhysicalWidth() == current.getPhysicalWidth()
                 && mode.getPhysicalHeight() == current.getPhysicalHeight())
             .mapToDouble(Display.Mode::getRefreshRate)
             .filter(rate -> rate > 60f + REFRESH_RATE_TOLERANCE_HZ)
             .max().orElse(original);
+        return Math.abs(highest - original) <= REFRESH_RATE_TOLERANCE_HZ ? original : highest;
     }
 
     private static RecordingPluginCall call(String methodName, Object... values) {

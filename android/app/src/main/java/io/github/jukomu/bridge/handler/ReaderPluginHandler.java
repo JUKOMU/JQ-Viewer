@@ -41,7 +41,7 @@ public final class ReaderPluginHandler {
     private volatile boolean readerVertical = true;
     private boolean hostResumed;
     // 仅在主线程保存和恢复本次请求前的偏好，避免重复同步时覆盖原值。
-    private Runnable restoreReaderFrameRate;
+    private Float readerOriginalRefreshRate;
     private View readerInsetsContainer;
     private ViewTreeObserver.OnPreDrawListener readerInsetsPreDrawListener;
     private int readerSafeTop = -1;
@@ -334,33 +334,24 @@ public final class ReaderPluginHandler {
         return settingsServiceSupplier.get();
     }
 
-    /** 高帧率请求跟随纵向自动播放开关，不受临时触摸和滚动位置影响。 */
+    /** 纵向自动播放统一向窗口请求刷新率，避免依赖系统是否启用 View 帧率投票。 */
     private void syncReaderFrameRate() {
         Activity activity = activitySupplier.get();
         if (activity == null) return;
         activity.runOnUiThread(() -> {
+            Window window = activity.getWindow();
             if (!hostResumed || !readerActive || !readerVertical || !readerAutoPlayActive) {
-                if (restoreReaderFrameRate != null) {
-                    restoreReaderFrameRate.run();
-                    restoreReaderFrameRate = null;
+                if (readerOriginalRefreshRate != null) {
+                    setWindowRefreshRate(window, readerOriginalRefreshRate);
+                    readerOriginalRefreshRate = null;
                 }
-                return;
-            }
-            if (restoreReaderFrameRate != null) return;
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                View webView = webViewSupplier.get();
-                if (webView == null) return;
-                float original = webView.getRequestedFrameRate();
-                webView.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_HIGH);
-                restoreReaderFrameRate = () -> webView.setRequestedFrameRate(original);
-            } else {
-                requestWindowRefreshRate(activity.getWindow());
+            } else if (readerOriginalRefreshRate == null) {
+                requestWindowRefreshRate(window);
             }
         });
     }
 
-    /** 旧系统只请求当前分辨率支持的刷新率，保留窗口原有的显示模式。 */
+    /** 只请求当前分辨率支持的最高刷新率，保留窗口原有的显示模式。 */
     private void requestWindowRefreshRate(Window window) {
         Display display = window.getDecorView().getDisplay();
         if (display == null) return;
@@ -374,8 +365,8 @@ public final class ReaderPluginHandler {
         }
         float original = window.getAttributes().preferredRefreshRate;
         if (!shouldRequestWindowRefreshRate(highest, original)) return;
+        readerOriginalRefreshRate = original;
         setWindowRefreshRate(window, highest);
-        restoreReaderFrameRate = () -> setWindowRefreshRate(window, original);
     }
 
     /** 仅在比较时容忍显示模式的浮点误差，窗口仍使用设备报告的原始频率。 */

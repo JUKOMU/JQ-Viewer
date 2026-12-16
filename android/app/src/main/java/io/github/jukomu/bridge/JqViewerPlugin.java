@@ -260,6 +260,7 @@ public class JqViewerPlugin extends Plugin {
         long startedAt = System.nanoTime();
         LOGGER.info("jq_viewer_plugin event=resume phase=start");
         super.handleOnResume();
+        readerHandler.setHostResumed(true);
         if (updateService != null) {
             updateService.onHostResume(getActivity());
         }
@@ -274,6 +275,12 @@ public class JqViewerPlugin extends Plugin {
         logCachePolicy("foreground-resume");
         LOGGER.info("jq_viewer_plugin event=resume phase=complete result=ready durationMs={}",
             elapsedMs(startedAt));
+    }
+
+    @Override
+    protected void handleOnPause() {
+        readerHandler.setHostResumed(false);
+        super.handleOnPause();
     }
 
     @Override

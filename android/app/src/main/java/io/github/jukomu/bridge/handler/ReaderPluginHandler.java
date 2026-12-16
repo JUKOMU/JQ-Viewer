@@ -25,6 +25,8 @@ import java.util.function.Supplier;
  */
 public final class ReaderPluginHandler {
 
+    private static final float STANDARD_REFRESH_RATE_HZ = 60f;
+    private static final float REFRESH_RATE_TOLERANCE_HZ = 0.1f;
     private static final Object launchRouteLock = new Object();
     private static final Deque<String> pendingLaunchRoutes = new ArrayDeque<>();
 
@@ -37,6 +39,9 @@ public final class ReaderPluginHandler {
     private volatile boolean readerActive;
     private volatile boolean readerAutoPlayActive;
     private volatile boolean readerVertical = true;
+    private boolean hostResumed;
+    // 仅在主线程保存和恢复本次请求前的偏好，避免重复同步时覆盖原值。
+    private Runnable restoreReaderFrameRate;
     private View readerInsetsContainer;
     private ViewTreeObserver.OnPreDrawListener readerInsetsPreDrawListener;
     private int readerSafeTop = -1;
@@ -223,6 +228,7 @@ public final class ReaderPluginHandler {
         if (!active) readerAutoPlayActive = false;
         readerVertical = vertical;
         applyReaderEdgeToEdge(active);
+        syncReaderFrameRate();
         call.resolve(successResult());
     }
 
@@ -244,7 +250,7 @@ public final class ReaderPluginHandler {
     }
 
     /**
-     * 临时接管当前阅读会话的音量键，不修改音量键翻页偏好。
+     * 同步自动播放状态，用于临时接管音量键和请求纵向阅读高帧率。
      */
     public void setReaderAutoPlayActive(PluginCall call) {
         Boolean enabled = call.getBoolean("enabled");
@@ -253,7 +259,16 @@ public final class ReaderPluginHandler {
             return;
         }
         readerAutoPlayActive = enabled;
+        syncReaderFrameRate();
         call.resolve(successResult());
+    }
+
+    /**
+     * 由宿主在主线程同步前后台状态，暂停期间保留阅读会话的播放意图。
+     */
+    public void setHostResumed(boolean resumed) {
+        hostResumed = resumed;
+        syncReaderFrameRate();
     }
 
     /**
@@ -311,11 +326,68 @@ public final class ReaderPluginHandler {
     public void destroy() {
         readerActive = false;
         readerAutoPlayActive = false;
+        setHostResumed(false);
         applyReaderEdgeToEdge(false);
     }
 
     private SettingsService settingsService() {
         return settingsServiceSupplier.get();
+    }
+
+    /** 高帧率请求跟随纵向自动播放开关，不受临时触摸和滚动位置影响。 */
+    private void syncReaderFrameRate() {
+        Activity activity = activitySupplier.get();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (!hostResumed || !readerActive || !readerVertical || !readerAutoPlayActive) {
+                if (restoreReaderFrameRate != null) {
+                    restoreReaderFrameRate.run();
+                    restoreReaderFrameRate = null;
+                }
+                return;
+            }
+            if (restoreReaderFrameRate != null) return;
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                View webView = webViewSupplier.get();
+                if (webView == null) return;
+                float original = webView.getRequestedFrameRate();
+                webView.setRequestedFrameRate(View.REQUESTED_FRAME_RATE_CATEGORY_HIGH);
+                restoreReaderFrameRate = () -> webView.setRequestedFrameRate(original);
+            } else {
+                requestWindowRefreshRate(activity.getWindow());
+            }
+        });
+    }
+
+    /** 旧系统只请求当前分辨率支持的刷新率，保留窗口原有的显示模式。 */
+    private void requestWindowRefreshRate(Window window) {
+        Display display = window.getDecorView().getDisplay();
+        if (display == null) return;
+        Display.Mode current = display.getMode();
+        float highest = 0f;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                highest = Math.max(highest, mode.getRefreshRate());
+            }
+        }
+        float original = window.getAttributes().preferredRefreshRate;
+        if (!shouldRequestWindowRefreshRate(highest, original)) return;
+        setWindowRefreshRate(window, highest);
+        restoreReaderFrameRate = () -> setWindowRefreshRate(window, original);
+    }
+
+    /** 仅在比较时容忍显示模式的浮点误差，窗口仍使用设备报告的原始频率。 */
+    static boolean shouldRequestWindowRefreshRate(float highest, float original) {
+        return highest > STANDARD_REFRESH_RATE_HZ + REFRESH_RATE_TOLERANCE_HZ
+            && Math.abs(highest - original) > REFRESH_RATE_TOLERANCE_HZ;
+    }
+
+    private static void setWindowRefreshRate(Window window, float refreshRate) {
+        WindowManager.LayoutParams attributes = window.getAttributes();
+        attributes.preferredRefreshRate = refreshRate;
+        window.setAttributes(attributes);
     }
 
     private void applyBrightness(float brightness) {

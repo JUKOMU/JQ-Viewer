@@ -30,7 +30,11 @@ function calendar(dailyId = 75, signed = [1, 7]): DailyCheckInStatus {
 describe('每日签到', () => {
   const uid = ref<string>()
   let scope: EffectScope
-  let panel: ReturnType<typeof useDailyCheckIn>
+
+  // 在用例内启动登录查询，避免 beforeEach 返回时模拟请求已经完成。
+  function createPanel() {
+    return scope.run(() => useDailyCheckIn(uid))!
+  }
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
@@ -39,7 +43,6 @@ describe('每日签到', () => {
     api.doDailyCheckIn.mockReset().mockResolvedValue({ coin: 70, exp: 70 })
     uid.value = 'alice'
     scope = effectScope()
-    panel = scope.run(() => useDailyCheckIn(uid))!
   })
 
   afterEach(() => {
@@ -49,6 +52,7 @@ describe('每日签到', () => {
   })
 
   test('已登录时主动查询一次，面板保持关闭，按自然月排版并累计已签日期', async () => {
+    const panel = createPanel()
     expect(panel.busy.value).toBe('loading')
     await flushPromises()
     expect(api.getDailyCheckInStatus).toHaveBeenCalledOnce()
@@ -65,6 +69,8 @@ describe('每日签到', () => {
 
   test('登录查询期间侧栏显示转圈，点击打开面板共用该请求，已签后恢复日历', async () => {
     uid.value = undefined
+    const panel = createPanel()
+    expect(api.getDailyCheckInStatus).not.toHaveBeenCalled()
     let finish!: (value: DailyCheckInStatus) => void
     api.getDailyCheckInStatus.mockReturnValueOnce(
       new Promise<DailyCheckInStatus>((resolve) => {
@@ -82,7 +88,7 @@ describe('每日签到', () => {
     await flushPromises()
     expect(panel.isOpen.value).toBe(true)
     expect(panel.busy.value).toBe('loading')
-    expect(api.getDailyCheckInStatus.mock.calls).toEqual([['alice'], ['bob']])
+    expect(api.getDailyCheckInStatus.mock.calls).toEqual([['bob']])
     finish(calendar(75, [14]))
     await flushPromises()
     expect(entry.find('ion-spinner').exists()).toBe(false)
@@ -93,6 +99,8 @@ describe('每日签到', () => {
   })
 
   test('切号后主动查询，失败时停止加载，打开面板重新查询', async () => {
+    const panel = createPanel()
+    await flushPromises()
     api.getDailyCheckInStatus.mockRejectedValueOnce(new Error('网络中断'))
     uid.value = 'bob'
     await flushPromises()
@@ -104,11 +112,14 @@ describe('每日签到', () => {
     api.getDailyCheckInStatus.mockResolvedValueOnce(calendar(75, [14]))
     panel.open()
     await flushPromises()
+    expect(api.getDailyCheckInStatus.mock.calls).toEqual([['alice'], ['bob'], ['bob']])
     expect(panel.error.value).toBe('')
     expect(panel.signedToday.value).toBe(true)
   })
 
   test('登出和手动离线时不发起后台查询，旧账号的响应失效', async () => {
+    const panel = createPanel()
+    expect(panel.busy.value).toBe('loading')
     uid.value = undefined
     manualOffline.value = true
     uid.value = 'bob'
@@ -119,13 +130,17 @@ describe('每日签到', () => {
   })
 
   test('连点和提交中重开不会重发，延迟的月历不能撤销成功回执', async () => {
+    const panel = createPanel()
+    await flushPromises()
     panel.open()
     await flushPromises()
+    // 登录预取和打开面板各查询一次，提交期间重开不再查询。
+    expect(api.getDailyCheckInStatus).toHaveBeenCalledTimes(2)
     const first = panel.submit()
     void panel.submit()
     panel.isOpen.value = false
     panel.open()
-    expect(api.getDailyCheckInStatus).toHaveBeenCalledOnce()
+    expect(api.getDailyCheckInStatus).toHaveBeenCalledTimes(2)
     await first
     expect(api.doDailyCheckIn).toHaveBeenCalledWith('alice', 75)
     expect(panel.count.value).toBe(3)
@@ -143,6 +158,7 @@ describe('每日签到', () => {
   })
 
   test('成功后刷新失败不会丢掉回执或开放重复提交', async () => {
+    const panel = createPanel()
     panel.open()
     await flushPromises()
     await panel.submit()
@@ -158,6 +174,7 @@ describe('每日签到', () => {
   })
 
   test('账号切换使旧回执失效，登出后不能打开或提交', async () => {
+    const panel = createPanel()
     let finish!: (value: DailyCheckInReceipt) => void
     api.doDailyCheckIn.mockReturnValueOnce(
       new Promise<DailyCheckInReceipt>((resolve) => {
@@ -185,6 +202,7 @@ describe('每日签到', () => {
   })
 
   test('提交失败后先刷新状态，已签不重复提交，未知奖励保留为空', async () => {
+    const panel = createPanel()
     panel.open()
     await flushPromises()
     api.doDailyCheckIn.mockRejectedValueOnce(new Error('连接中断'))
@@ -201,6 +219,7 @@ describe('每日签到', () => {
   })
 
   test('UTC+8 零点刷新，前一天不带奖励的成功记录不延续到次日', async () => {
+    const panel = createPanel()
     vi.setSystemTime(new Date('2026-12-14T23:59:59+08:00'))
     document.dispatchEvent(new Event('visibilitychange'))
     api.doDailyCheckIn.mockResolvedValueOnce({ coin: null, exp: null })
@@ -219,6 +238,8 @@ describe('每日签到', () => {
   })
 
   test('跨月拿到不匹配的记录时只允许刷新', async () => {
+    const panel = createPanel()
+    await flushPromises()
     vi.setSystemTime(new Date('2027-02-01T00:00:00+08:00'))
     panel.open()
     await flushPromises()

@@ -1,15 +1,21 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-let LoadableImage: typeof import('@/components/common/LoadableImage.vue').default
-let DownloadTaskCard: typeof import('@/components/download/DownloadTaskCard.vue').default
-type Routes = typeof import('@/services/ImageRoutePreference')
-let forgetImageHost: Routes['forgetImageHost']
-let nextImageHost: Routes['nextImageHost']
-let rememberImageHost: Routes['rememberImageHost']
-let SettingsStore: typeof import('@/services/SettingsService').SettingsStore
-let initImageRoute: typeof import('@/services/SettingsService').initImageRoute
-let initNetworkProbeStore: typeof import('@/composables/networkProbeStore').initNetworkProbeStore
-let disposeNetworkProbeStore: typeof import('@/composables/networkProbeStore').disposeNetworkProbeStore
+import type LoadableImageComponent from '@/components/common/LoadableImage.vue'
+import type DownloadTaskCardComponent from '@/components/download/DownloadTaskCard.vue'
+import type * as NetworkProbe from '@/composables/networkProbeStore'
+import type * as Routes from '@/services/ImageRoutePreference'
+import type * as Settings from '@/services/SettingsService'
+
+// 被测模块的运行时实例由 beforeEach 在重置模块缓存后加载。
+let LoadableImage: typeof LoadableImageComponent
+let DownloadTaskCard: typeof DownloadTaskCardComponent
+let forgetImageHost: typeof Routes.forgetImageHost
+let nextImageHost: typeof Routes.nextImageHost
+let rememberImageHost: typeof Routes.rememberImageHost
+let SettingsStore: typeof Settings.SettingsStore
+let initImageRoute: typeof Settings.initImageRoute
+let initNetworkProbeStore: typeof NetworkProbe.initNetworkProbeStore
+let disposeNetworkProbeStore: typeof NetworkProbe.disposeNetworkProbeStore
 
 const mocks = vi.hoisted(() => ({
   candidates: vi.fn(),

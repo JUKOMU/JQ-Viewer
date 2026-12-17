@@ -84,6 +84,8 @@ describe('runtime', () => {
       'checkLoginState',
       'autoLogin',
       'getUserProfile',
+      'getDailyCheckInStatus',
+      'doDailyCheckIn',
       'getAllSettings',
       'getImageRoutePreference',
       'setPreloadConcurrency',
@@ -848,12 +850,17 @@ describe('runtime', () => {
     expect(FakeEventSource.instances).toHaveLength(1)
     expect(FakeEventSource.instances[0].url).toBe('/events')
     FakeEventSource.instances[0].emit('open', null)
+    FakeEventSource.instances[0].emit('streamReady', {})
     const firstHandle = await firstHandleReady
     const secondHandle = await events.onImageReady(second)
     const invalidationHandle = await events.onStateInvalidated?.(invalidated)
     const clientStateHandle = await events.onClientStateChanged?.(clientState)
     expect(invalidated).not.toHaveBeenCalled()
+    FakeEventSource.instances[0].emit('error', null)
     FakeEventSource.instances[0].emit('open', null)
+    expect(invalidated).not.toHaveBeenCalled()
+    FakeEventSource.instances[0].emit('streamReady', {})
+    FakeEventSource.instances[0].emit('streamReady', {})
     expect(invalidated).toHaveBeenCalledOnce()
     FakeEventSource.instances[0].emit('imageReady', {
       photoId: 'p1',
@@ -882,11 +889,36 @@ describe('runtime', () => {
     expect(FakeEventSource.instances[0].close).toHaveBeenCalledOnce()
   })
 
-  test('首次 SSE 连接超时后结束订阅并允许重新连接', async () => {
+  test('重连期间新订阅超时只移除自身，原有订阅在服务端就绪后继续接收事件', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const events = createRuntime('linux').events
+    const original = vi.fn()
+    const pending = vi.fn()
+    const registration = events.onImageReady(original)
+    const source = FakeEventSource.instances[0]
+    source.emit('streamReady', {})
+    const handle = await registration
+    source.emit('error', null)
+    source.emit('open', null)
+    const timeout = expect(events.onImageReady(pending)).rejects.toMatchObject({ code: 'unavailable' })
+    await vi.advanceTimersByTimeAsync(5_000)
+    await timeout
+    expect(source.close).not.toHaveBeenCalled()
+    source.emit('streamReady', {})
+    source.emit('imageReady', { photoId: 'p1' })
+    expect(original).toHaveBeenCalledOnce()
+    expect(pending).not.toHaveBeenCalled()
+    await handle.remove()
+    expect(source.close).toHaveBeenCalledOnce()
+  })
+
+  test('首次 SSE 连接仅收到 open 时仍会超时，并允许重新连接', async () => {
     vi.useFakeTimers()
     vi.stubGlobal('EventSource', FakeEventSource)
     const events = createRuntime('linux').events
     const registration = events.onImageReady(vi.fn())
+    FakeEventSource.instances[0].emit('open', null)
     const timeoutAssertion = expect(registration).rejects.toMatchObject({
       code: 'unavailable',
       message: '事件流连接超时',
@@ -900,6 +932,7 @@ describe('runtime', () => {
     const secondRegistration = events.onImageReady(vi.fn())
     expect(FakeEventSource.instances).toHaveLength(2)
     FakeEventSource.instances[1].emit('open', null)
+    FakeEventSource.instances[1].emit('streamReady', {})
     await expect(secondRegistration).resolves.toBeDefined()
     await (await secondRegistration).remove()
   })

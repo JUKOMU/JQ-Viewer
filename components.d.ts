@@ -21,6 +21,8 @@ declare module 'vue' {
     CardContextMenu: typeof import('./src/components/common/CardContextMenu.vue')['default']
     CategorySearchToolbar: typeof import('./src/components/search/CategorySearchToolbar.vue')['default']
     ContinueReadingCard: typeof import('./src/components/home/ContinueReadingCard.vue')['default']
+    DailyCheckInEntry: typeof import('./src/components/account/DailyCheckInEntry.vue')['default']
+    DailyCheckInPanel: typeof import('./src/components/account/DailyCheckInPanel.vue')['default']
     DeleteChaptersBottomSheet: typeof import('./src/components/download/DeleteChaptersBottomSheet.vue')['default']
     DesktopRouteTrail: typeof import('./src/components/common/DesktopRouteTrail.vue')['default']
     DownloadTaskCard: typeof import('./src/components/download/DownloadTaskCard.vue')['default']

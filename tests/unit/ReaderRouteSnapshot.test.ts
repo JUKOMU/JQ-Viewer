@@ -20,13 +20,14 @@ vi.mock('@ionic/vue', () => ({
 vi.mock('@/components/menu/MainMenu.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/common/DesktopRouteTrail.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/common/RouteSwitchButton.vue', () => ({ default: { render: () => null } }))
+vi.mock('@/components/account/DailyCheckInPanel.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/common/MenuToggleButton.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/search/KeywordSearchBar.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/composables/useDesktopBackButton', () => ({ useDesktopBackButton: () => {} }))
 vi.mock('@/composables/useSideMenuState', () => ({
   useSideMenuState: () => ({ isMenuNavigation: ref(false), isWideMenu: ref(false) }),
 }))
-vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({}) }))
+vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ userInfo: ref(null) }) }))
 vi.mock('@/composables/useApiRoute', () => ({ useApiRoute: () => ({}) }))
 vi.mock('@/composables/networkProbeStore', () => ({
   initNetworkProbeStore: vi.fn(), disposeNetworkProbeStore: vi.fn(),

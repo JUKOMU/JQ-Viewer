@@ -3,6 +3,8 @@ package io.github.jukomu.desktop.feature.auth;
 import io.github.jukomu.desktop.bridge.ApiException;
 import io.github.jukomu.desktop.bridge.model.SuccessResponse;
 import io.github.jukomu.desktop.feature.auth.model.AutoLoginResponse;
+import io.github.jukomu.desktop.feature.auth.model.DailyCheckInReceipt;
+import io.github.jukomu.desktop.feature.auth.model.DailyCheckInStatusResponse;
 import io.github.jukomu.desktop.feature.auth.model.LoginStateResponse;
 import io.github.jukomu.desktop.feature.auth.model.UserInfoResponse;
 import io.github.jukomu.desktop.feature.auth.model.UserProfileResponse;
@@ -16,9 +18,11 @@ import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import static io.github.jukomu.desktop.util.TextUtils.text;
@@ -246,6 +250,47 @@ public final class AuthService {
             LOGGER.warn("auth_request operation=profile status=failed error={} errorClass={} elapsedMs={}",
                 errorCategory(failure), failure.getClass().getSimpleName(), elapsedMs(started));
             throw failure;
+        }
+    }
+
+    /** 只传递月历所需的日号与三态记录，原始分组并不对应自然周。 */
+    public DailyCheckInStatusResponse getDailyCheckInStatus(String uid) {
+        return withCheckInSession(uid, (client, currentUid) -> {
+            var status = client.getDailyCheckInStatus(currentUid);
+            var days = status.record().stream().flatMap(List::stream)
+                .map(day -> new DailyCheckInStatusResponse.Day(day.date(), day.signed()))
+                .toList();
+            return new DailyCheckInStatusResponse(status.dailyId(), status.eventName(), days);
+        });
+    }
+
+    /** 以本次签到回执确认成功，月历可能稍后才更新。 */
+    public DailyCheckInReceipt doDailyCheckIn(String uid, int dailyId) {
+        return withCheckInSession(uid, (client, currentUid) -> {
+            var result = client.doDailyCheckin(currentUid, dailyId);
+            return new DailyCheckInReceipt(result.coin(), result.exp());
+        });
+    }
+
+    /** 与远端登录、注销互斥，避免核对账号后 JM 客户端被切换到另一个用户。 */
+    private <T> T withCheckInSession(String uid, BiFunction<JmClient, String, T> action) {
+        synchronized (remoteAuthLock) {
+            long generation = authGeneration;
+            UserInfoResponse current = userInfo;
+            if (current == null) throw ApiException.permissionDenied("请先登录");
+            if (!current.uid().equals(uid)) throw ApiException.cancelled("登录账号已变化");
+            JmClient client = requireClient();
+            try {
+                ReadingApiRoutes.prepareForRequest(client);
+                if (generation != authGeneration) throw ApiException.cancelled("认证状态已变化");
+                T result = action.apply(client, current.uid());
+                if (generation != authGeneration) throw ApiException.cancelled("认证状态已变化");
+                return result;
+            } catch (NetworkException failure) {
+                throw ApiException.network(message(failure, "签到网络请求失败"));
+            } catch (ResponseException failure) {
+                throw mapResponseFailure(failure, "签到请求失败");
+            }
         }
     }
 

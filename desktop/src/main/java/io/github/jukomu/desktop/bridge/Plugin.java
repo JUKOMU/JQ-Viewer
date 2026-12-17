@@ -272,6 +272,16 @@ public final class Plugin {
     }
 
     @PluginMethod
+    public void getDailyCheckInStatus(Context context) {
+        auth.getDailyCheckInStatus(context);
+    }
+
+    @PluginMethod
+    public void doDailyCheckIn(Context context) {
+        auth.doDailyCheckIn(context);
+    }
+
+    @PluginMethod
     public void getAllSettings(Context context) {
         settings.getAllSettings(context);
     }

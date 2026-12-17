@@ -7,10 +7,6 @@ import io.github.jukomu.jmcomic.core.client.impl.JmApiClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +15,7 @@ import java.util.concurrent.*;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
 /**
  * 读取 JMComic 域名状态、合并探活请求并监听 Desktop 网络变化。
@@ -66,11 +63,16 @@ public final class NetworkService implements AutoCloseable {
                 this::checkNetwork, 500, 1000, TimeUnit.MILLISECONDS);
             networkMonitor.scheduleWithFixedDelay(() -> {
                 if (operations.clientReady() != null && operations.clientReady().getAsBoolean()
-                    && operations.domainStates().get().containsValue(-1)) {
+                    && needsReprobe(operations.domainStates().get())) {
                     reprobeDomains();
                 }
             }, 10, 10, TimeUnit.MINUTES);
         }
+    }
+
+    /** 超时和不可用的线路都需要在后台重新确认，避免网络恢复后继续沿用旧结果。 */
+    static boolean needsReprobe(Map<String, Integer> states) {
+        return states.values().stream().anyMatch(value -> value < 0);
     }
 
     public DomainStatesResponse getDomainStates() {
@@ -94,7 +96,8 @@ public final class NetworkService implements AutoCloseable {
         long started = System.nanoTime();
         final Map<String, Integer> latency;
         try {
-            latency = operations.latency().get();
+            operations.reprobe().run();
+            latency = operations.domainStates().get();
         } catch (RuntimeException exception) {
             LOGGER.warn("network_request operation=latency status=failed error={} errorClass={} elapsedMs={}",
                 errorCategory(exception), exception.getClass().getSimpleName(), elapsedMs(started));
@@ -102,12 +105,10 @@ public final class NetworkService implements AutoCloseable {
             throw ApiException.network(messageOf("测速失败，请稍后重试", exception));
         }
 
+        publish(NetworkProbeEvent.result(toDomainStates(latency)));
         List<LatencyResultResponse> results = new ArrayList<>();
         for (Map.Entry<String, Integer> entry : safeMap(latency).entrySet()) {
-            Integer measured = entry.getValue();
-            boolean timedOut = measured == null || measured < 0;
-            results.add(new LatencyResultResponse(
-                entry.getKey(), timedOut ? 0 : measured, timedOut));
+            results.add(chapterResult(entry.getKey(), entry.getValue()));
         }
         LatencyResultsResponse result = new LatencyResultsResponse(List.copyOf(results));
         long timedOut = results.stream().filter(LatencyResultResponse::timedOut).count();
@@ -121,22 +122,10 @@ public final class NetworkService implements AutoCloseable {
         if (!getDomainStates().domains().stream().anyMatch(item -> item.domain().equals(domain))) {
             throw ApiException.invalidRequest("无效的 API 域名");
         }
-        long started = System.nanoTime();
-        HttpRequest request = HttpRequest.newBuilder(URI.create("https://" + domain))
-            .timeout(java.time.Duration.ofSeconds(5))
-            .method("HEAD", HttpRequest.BodyPublishers.noBody())
-            .build();
-        try {
-            HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(5)).build()
-                .send(request, HttpResponse.BodyHandlers.discarding());
-            return new LatencyResultResponse(domain,
-                (int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), false);
-        } catch (java.io.IOException error) {
-            return new LatencyResultResponse(domain, 0, true);
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            return new LatencyResultResponse(domain, 0, true);
-        }
+        int measured = operations.measureDomain().applyAsInt(domain);
+        // 测速会改变共享路由，其他窗口需要完整快照以保留未重测的线路。
+        publish(NetworkProbeEvent.result(toDomainStates(operations.domainStates().get())));
+        return chapterResult(domain, measured);
     }
 
     public void reprobeDomains() {
@@ -363,21 +352,21 @@ public final class NetworkService implements AutoCloseable {
 
     private static DomainStatesResponse toDomainStates(Map<String, Integer> rawStates) {
         Map<String, Integer> states = safeMap(rawStates);
-        boolean allDeadFallback = !states.isEmpty()
-            && states.values().stream().allMatch(value -> value != null && value == -1);
         int alive = 0;
         List<DomainStateResponse> domains = new ArrayList<>();
         for (Map.Entry<String, Integer> entry : states.entrySet()) {
-            boolean reachable = isReachable(entry.getValue());
-            if (reachable) alive++;
-            domains.add(new DomainStateResponse(entry.getKey(), reachable));
+            var result = chapterResult(entry.getKey(), entry.getValue());
+            if (result.reachable()) alive++;
+            domains.add(new DomainStateResponse(result.domain(), result.reachable(), result.latencyMs(), result.timedOut()));
         }
         return new DomainStatesResponse(
-            List.copyOf(domains), alive, domains.size(), allDeadFallback);
+            List.copyOf(domains), alive, domains.size(), !domains.isEmpty() && alive == 0);
     }
 
-    private static boolean isReachable(Integer state) {
-        return state != null && state >= 0 && state < (Integer.MAX_VALUE / 2);
+    private static LatencyResultResponse chapterResult(String domain, Integer state) {
+        boolean reachable = state != null && state >= 0 && state < (Integer.MAX_VALUE / 2);
+        return new LatencyResultResponse(domain, reachable ? state : 0,
+            state != null && state == ReadingApiRoutes.TIMED_OUT, reachable);
     }
 
     private static Map<String, Integer> safeMap(Map<String, Integer> values) {
@@ -411,7 +400,7 @@ public final class NetworkService implements AutoCloseable {
      */
     public record Operations(
         Supplier<Map<String, Integer>> domainStates,
-        Supplier<Map<String, Integer>> latency,
+        ToIntFunction<String> measureDomain,
         Runnable reprobe,
         Runnable recoverNetwork,
         BooleanSupplier clientReady,
@@ -419,24 +408,24 @@ public final class NetworkService implements AutoCloseable {
     ) {
         public Operations(
             Supplier<Map<String, Integer>> domainStates,
-            Supplier<Map<String, Integer>> latency,
+            ToIntFunction<String> measureDomain,
             Runnable reprobe
         ) {
-            this(domainStates, latency, reprobe, null, null, null);
+            this(domainStates, measureDomain, reprobe, null, null, null);
         }
 
         public Operations(
             Supplier<Map<String, Integer>> domainStates,
-            Supplier<Map<String, Integer>> latency,
+            ToIntFunction<String> measureDomain,
             Runnable reprobe,
             Runnable recoverNetwork
         ) {
-            this(domainStates, latency, reprobe, recoverNetwork, null, null);
+            this(domainStates, measureDomain, reprobe, recoverNetwork, null, null);
         }
 
         public Operations {
             Objects.requireNonNull(domainStates, "domainStates");
-            Objects.requireNonNull(latency, "latency");
+            Objects.requireNonNull(measureDomain, "measureDomain");
             Objects.requireNonNull(reprobe, "reprobe");
         }
 
@@ -444,7 +433,7 @@ public final class NetworkService implements AutoCloseable {
             Objects.requireNonNull(client, "client");
             return new Operations(
                 () -> ReadingApiRoutes.of(client).states(),
-                client::getDomainLatency,
+                domain -> ReadingApiRoutes.of(client).measureDomain(domain),
                 () -> ReadingApiRoutes.of(client).refresh(),
                 client::recoverNetwork,
                 () -> true,

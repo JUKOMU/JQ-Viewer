@@ -188,6 +188,7 @@ import {
 } from '@ionic/vue'
 import { createAppAlert } from '@/services/AppAlertService'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
+import { watchDownloadProgress } from '@/services/jmcomic/watchDownloadProgress'
 import {
   bookOutline,
   downloadOutline,
@@ -382,7 +383,6 @@ const downloadedAlbumIds = ref<Set<string>>(new Set())
 let downloadProgressHandle: ListenerHandle | null = null
 
 let downloadStatusRequest = 0
-let favoriteUnmounted = false
 const refreshDownloadStatuses = async () => {
   const request = ++downloadStatusRequest
   const context = captureViewContext()
@@ -1435,7 +1435,6 @@ async function performMultiFavoriteAction(
 
 // 组件卸载时清理
 onBeforeUnmount(() => {
-  favoriteUnmounted = true
   downloadStatusRequest++
   downloadProgressHandle?.remove()
   stopPageResizeObserver()
@@ -2364,22 +2363,20 @@ watch([isLoggedIn, accountId], ([loggedIn, currentAccount], [wasLoggedIn, previo
   }
 })
 
-onMounted(async () => {
+onMounted(() => {
   startPageResizeObserver()
   void initOnlineFolders()
   nextTick(() => {
     void resolveScrollElement()
   })
-  const handle = await JmcomicService.addDownloadProgressListener((data) => {
+  downloadProgressHandle = watchDownloadProgress((data) => {
     if (
       ['completed', 'failed', 'cancelled'].includes(data.status) &&
       displayItems.value.some((entry) => entry.item.id === data.albumId)
     ) {
       void refreshDownloadStatuses()
     }
-  })
-  if (favoriteUnmounted) void handle.remove()
-  else downloadProgressHandle = handle
+  }, () => void refreshDownloadStatuses())
 })
 
 // --- keepAlive 状态保存 ---

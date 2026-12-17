@@ -19,6 +19,7 @@ import okhttp3.FormBody;
 import okhttp3.JavaNetCookieJar;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
+import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import okhttp3.internal.connection.RealCall;
@@ -42,7 +43,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -422,6 +425,10 @@ public class AuthPluginContractInstrumentedTest {
     }
 
     private static String encryptLoginResponse(String username, String timestamp) {
+        return encryptApiResponse("{\"username\":\"" + username + "\",\"s\":\"" + username + "\"}", timestamp);
+    }
+
+    private static String encryptApiResponse(String json, String timestamp) {
         try {
             byte[] digest = MessageDigest.getInstance("MD5").digest(
                 (timestamp + JmConstants.APP_DATA_SECRET).getBytes(StandardCharsets.UTF_8));
@@ -429,11 +436,192 @@ public class AuthPluginContractInstrumentedTest {
             for (byte value : digest) key.append(String.format("%02x", value));
             var cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
             cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key.toString().getBytes(StandardCharsets.UTF_8), "AES"));
-            String json = "{\"username\":\"" + username + "\",\"s\":\"" + username + "\"}";
             return android.util.Base64.encodeToString(cipher.doFinal(json.getBytes(StandardCharsets.UTF_8)),
                 android.util.Base64.NO_WRAP);
         } catch (GeneralSecurityException error) {
             throw new AssertionError(error);
+        }
+    }
+
+    @Test
+    public void dailyCheckInRejectsInvalidArgumentsBeforeDispatch() {
+        var missingId = call("doDailyCheckIn", "uid", "user-1");
+        plugin.doDailyCheckIn(missingId);
+        assertRejected(missingId, "签到活动 ID 无效", false);
+        assertEquals("internal", missingId.rejectionCode);
+
+        var invalidId = call("doDailyCheckIn", "uid", "user-1", "dailyId", 0);
+        plugin.doDailyCheckIn(invalidId);
+        assertRejected(invalidId, "签到活动 ID 无效", false);
+
+        var blankUid = call("getDailyCheckInStatus", "uid", " ");
+        plugin.getDailyCheckInStatus(blankUid);
+        assertRejected(blankUid, "uid不能为空", false);
+        assertEquals("internal", blankUid.rejectionCode);
+    }
+
+    @Test
+    public void dailyCheckInFlattensRecordsAndPreservesNullableStatus() throws Exception {
+        try (var session = new CheckInSession()) {
+            session.login();
+            var query = call("getDailyCheckInStatus", "uid", "user-1");
+            plugin.getDailyCheckInStatus(query);
+            assertTrue(query.awaitCompletion(5, TimeUnit.SECONDS));
+            assertNull(query.rejectionMessage);
+            assertEquals(1, query.completionCount);
+            assertEquals(1, session.requests.size());
+            Request request = session.requests.get(0);
+            assertEquals("GET", request.method());
+            assertEquals("user-1", request.url().queryParameter("user_id"));
+            assertEquals(75, query.resolvedData.getInt("dailyId"));
+            assertEquals("12月 圣诞月", query.resolvedData.getString("eventName"));
+            JSONArray days = query.resolvedData.getJSONArray("days");
+            assertEquals(3, days.length());
+            assertEquals("01", days.getJSONObject(0).getString("date"));
+            assertTrue(days.getJSONObject(0).getBoolean("signed"));
+            assertEquals("02", days.getJSONObject(1).getString("date"));
+            assertSame(JSONObject.NULL, days.getJSONObject(1).get("signed"));
+            assertFalse(days.getJSONObject(1).has("bonus"));
+            assertEquals("03", days.getJSONObject(2).getString("date"));
+            assertFalse(days.getJSONObject(2).getBoolean("signed"));
+        }
+    }
+
+    @Test
+    public void dailyCheckInSubmitsOnlyForCurrentAccountAndKeepsNullRewards() throws Exception {
+        try (var session = new CheckInSession()) {
+            session.login();
+            var wrongUser = call("doDailyCheckIn", "uid", "user-2", "dailyId", 75);
+            plugin.doDailyCheckIn(wrongUser);
+            assertTrue(wrongUser.awaitCompletion(5, TimeUnit.SECONDS));
+            assertRejected(wrongUser, "登录账号已变化", true);
+            assertEquals("cancelled", wrongUser.rejectionCode);
+            assertTrue(session.requests.isEmpty());
+
+            var submit = call("doDailyCheckIn", "uid", "user-1", "dailyId", 75);
+            plugin.doDailyCheckIn(submit);
+            assertTrue(submit.awaitCompletion(5, TimeUnit.SECONDS));
+            assertNull(submit.rejectionMessage);
+            assertEquals(1, submit.completionCount);
+            assertSame(JSONObject.NULL, submit.resolvedData.get("coin"));
+            assertSame(JSONObject.NULL, submit.resolvedData.get("exp"));
+            assertEquals(1, session.requests.size());
+            Request request = session.requests.get(0);
+            assertEquals("POST", request.method());
+            assertEquals("/daily_chk", request.url().encodedPath());
+            FormBody form = (FormBody) request.body();
+            JSONObject fields = new JSONObject();
+            for (int i = 0; i < form.size(); i++) fields.put(form.name(i), form.value(i));
+            assertEquals("user-1", fields.getString("user_id"));
+            assertEquals("75", fields.getString("daily_id"));
+
+            var logout = call("logout");
+            plugin.logout(logout);
+            assertTrue(logout.awaitCompletion(5, TimeUnit.SECONDS));
+            assertNull(logout.rejectionMessage);
+            var loggedOut = call("doDailyCheckIn", "uid", "user-1", "dailyId", 75);
+            plugin.doDailyCheckIn(loggedOut);
+            assertTrue(loggedOut.awaitCompletion(5, TimeUnit.SECONDS));
+            assertRejected(loggedOut, "请先登录", true);
+            assertEquals("permission-denied", loggedOut.rejectionCode);
+            assertEquals(1, session.requests.size());
+        }
+    }
+
+    @Test
+    public void dailyCheckInReturnsCoinAndExperienceSeparately() throws Exception {
+        try (var session = new CheckInSession()) {
+            session.login();
+            session.receipt = "Jcoin:70 EXP:35";
+            var submit = call("doDailyCheckIn", "uid", "user-1", "dailyId", 75);
+            plugin.doDailyCheckIn(submit);
+            assertTrue(submit.awaitCompletion(5, TimeUnit.SECONDS));
+            assertNull(submit.rejectionMessage);
+            assertEquals(70, submit.resolvedData.getInt("coin"));
+            assertEquals(35, submit.resolvedData.getInt("exp"));
+        }
+    }
+
+    @Test
+    public void logoutCancelsQueuedDailyCheckInBeforeItReachesJm() throws Exception {
+        try (var session = new CheckInSession()) {
+            session.login();
+            // 单线程队列中，先让前一个任务占住执行器，确保签到排在退出操作之前入队。
+            var release = new CompletableFuture<Void>();
+            session.executor.execute(release::join);
+            var pending = call("doDailyCheckIn", "uid", "user-1", "dailyId", 75);
+            try {
+                plugin.doDailyCheckIn(pending);
+                var logout = call("logout");
+                plugin.logout(logout);
+                assertTrue(logout.awaitCompletion(5, TimeUnit.SECONDS));
+                assertNull(logout.rejectionMessage);
+            } finally {
+                release.complete(null);
+            }
+            assertTrue(pending.awaitCompletion(5, TimeUnit.SECONDS));
+            assertRejected(pending, "认证状态已变化", true);
+            assertEquals("cancelled", pending.rejectionCode);
+            assertTrue(session.requests.isEmpty());
+        }
+    }
+
+    /** 只在 HTTP 边界提供本地响应，保留插件、会话校验、JM 解析和 JSON 转换。 */
+    private final class CheckInSession implements AutoCloseable {
+        private final ExecutorService executor = Executors.newSingleThreadExecutor();
+        private final ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor();
+        private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
+        private final JmApiClient client;
+        private String receipt = "签到成功";
+
+        CheckInSession() throws Exception {
+            var cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+            var http = new OkHttpClient.Builder().cookieJar(new JavaNetCookieJar(cookies))
+                .addInterceptor(chain -> {
+                    Request request = chain.request();
+                    String json = switch (request.url().encodedPath()) {
+                        case "/login" -> "{\"uid\":\"user-1\",\"username\":\"alice\",\"s\":\"alice\"}";
+                        case "/logout" -> "{}";
+                        case "/daily" -> {
+                            requests.add(request);
+                            yield """
+                                {"daily_id":75,"event_name":"12月 圣诞月","record":[
+                                    [{"date":"01","signed":true,"bonus":false}],
+                                    [{"date":"02","signed":null,"bonus":true},{"date":"03","signed":false}]
+                                ]}
+                                """;
+                        }
+                        case "/daily_chk" -> {
+                            requests.add(request);
+                            yield "{\"msg\":\"" + receipt + "\"}";
+                        }
+                        default -> throw new IOException("未预期的测试请求：" + request.url().encodedPath());
+                    };
+                    String timestamp = request.header("tokenparam").split(",")[0];
+                    String data = encryptApiResponse(json, timestamp);
+                    return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                        .code(200).message("OK")
+                        .body(ResponseBody.create("{\"code\":200,\"data\":\"" + data + "\"}", null)).build();
+                }).build();
+            client = new JmApiClient(config, http, cookies, new JmDomainManager(List.of("a.test")));
+            manageTestClient(client, http, "a.test");
+            injectAuthHandler(plugin, new AuthPluginHandler(context, new ApiService(client, executor, timers),
+                client::getCookies, callSession));
+        }
+
+        void login() throws Exception {
+            var login = call("login", "username", "alice", "password", "test", "rememberMe", false);
+            plugin.login(login);
+            assertTrue(login.awaitCompletion(5, TimeUnit.SECONDS));
+            assertNull(login.rejectionMessage);
+            assertEquals("user-1", login.resolvedData.getString("uid"));
+        }
+
+        @Override
+        public void close() {
+            executor.shutdownNow();
+            timers.shutdownNow();
+            client.close();
         }
     }
 

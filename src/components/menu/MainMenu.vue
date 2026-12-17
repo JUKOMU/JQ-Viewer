@@ -4,7 +4,7 @@
     :class="{
       interactive: isInteractive,
       'wide-menu': isWideMenuActive,
-      'wide-menu-collapsed': isWideMenuActive && wideMenuCollapsed,
+      'wide-menu-collapsed': isMenuCollapsed,
     }"
     :aria-hidden="menuAriaHidden ? 'true' : undefined"
   >
@@ -66,40 +66,50 @@
                   isLoggedIn && userInfo ? userInfo.username : pendingProfile?.username || '未登录'
                 }}
               </div>
-              <div class="hero-subtitle">
+              <div v-if="isLoggedIn && userInfo" class="hero-subtitle hero-level">
+                <span>Lv.{{ userInfo.level }}</span>
+                <span class="hero-level-name">{{ userInfo.levelName }}</span>
+              </div>
+              <div v-else class="hero-subtitle">
                 {{
-                  isLoggedIn && userInfo
-                    ? 'Lv.' + userInfo.level + ' ' + userInfo.levelName
-                    : authStatus === 'loading'
-                      ? '正在登录'
-                      : authStatus === 'retryable-error' || authStatus === 'state-check-error'
-                        ? '登录失败，点击重试'
-                        : authStatus === 'credentials-invalid'
-                          ? '凭据已失效，点击登录'
-                          : authStatus === 'no-credentials'
-                            ? '没有可用的自动登录凭据，点击登录'
-                            : '点击查看账号信息'
+                  authStatus === 'loading'
+                    ? '正在登录'
+                    : authStatus === 'retryable-error' || authStatus === 'state-check-error'
+                      ? '登录失败，点击重试'
+                      : authStatus === 'credentials-invalid'
+                        ? '凭据已失效，点击登录'
+                        : authStatus === 'no-credentials'
+                          ? '没有可用的自动登录凭据，点击登录'
+                          : '点击查看账号信息'
                 }}
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            class="online-status-button"
-            :class="onlineStatusClass"
-            :aria-label="onlineStatusLabel"
-            :disabled="onlineStatusBusy"
-            @click="toggleOnlineCapability"
-          >
-            <IonSpinner v-if="onlineStatusBusy" name="crescent" aria-hidden="true" />
-            <IonIcon v-else-if="onlineRecoveryFailed" :icon="onlineStatusIcon" aria-hidden="true" />
-            <svg v-else class="online-wifi-mark" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M2.5 8.5a14.5 14.5 0 0 1 19 0" />
-              <path d="M5 12.55a9 9 0 0 1 14 0" />
-              <path d="M8.5 16.05a4 4 0 0 1 7 0" />
-              <circle cx="12" cy="20" r="1" />
-            </svg>
-          </button>
+          <div class="menu-header-actions">
+            <button
+              type="button"
+              class="menu-action-button online-status-button"
+              :class="onlineStatusClass"
+              :aria-label="onlineStatusLabel"
+              :disabled="onlineStatusBusy"
+              @click="toggleOnlineCapability"
+            >
+              <IonSpinner v-if="onlineStatusBusy" name="crescent" aria-hidden="true" />
+              <IonIcon v-else-if="onlineRecoveryFailed" :icon="onlineStatusIcon" aria-hidden="true" />
+              <svg v-else class="online-wifi-mark" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 8.5a14.5 14.5 0 0 1 19 0" />
+                <path d="M5 12.55a9 9 0 0 1 14 0" />
+                <path d="M8.5 16.05a4 4 0 0 1 7 0" />
+                <circle cx="12" cy="20" r="1" />
+              </svg>
+            </button>
+            <DailyCheckInEntry
+              v-if="isLoggedIn && userInfo"
+              class="menu-action-button"
+              variant="icon"
+              @click="closeMenu"
+            />
+          </div>
           <button
             v-if="isWideMenuActive"
             type="button"
@@ -252,6 +262,7 @@
 
 <script setup lang="ts">
 import LoadableImage from '@/components/common/LoadableImage.vue'
+import DailyCheckInEntry from '@/components/account/DailyCheckInEntry.vue'
 import {
   createGesture,
   type Gesture,
@@ -880,6 +891,7 @@ const setupTaskProgress = async () => {
 }
 
 const isWideMenuActive = computed(() => isWideMenu.value && !props.disabled)
+const isMenuCollapsed = computed(() => isWideMenuActive.value && wideMenuCollapsed.value)
 const isInteractive = computed(
   () =>
     !isWideMenu.value &&
@@ -1275,6 +1287,7 @@ onUnmounted(() => {
 }
 
 .menu-collapse-button:focus-visible,
+.menu-action-button:focus-visible,
 .menu-hero:focus-visible,
 .menu-item:focus-visible {
   outline: 3px solid var(--jq-focus-ring-menu);
@@ -1328,29 +1341,33 @@ onUnmounted(() => {
   height: 14px;
 }
 
-.online-status-button {
+/* 让网络开关和签到入口共用一列，未登录时网络开关仍与头像垂直居中。 */
+.menu-header-actions {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  justify-content: center;
+  gap: 4px;
+  margin: calc(18px + var(--ion-safe-area-top)) 14px 14px 8px;
+}
+
+.menu-action-button {
   position: relative;
   display: grid;
-  flex: 0 0 28px;
-  align-self: flex-start;
   place-items: center;
   width: 28px;
   height: 28px;
-  margin: calc(18px + var(--ion-safe-area-top) + 16px) 14px 0 8px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: var(--jq-network-indicator-bg);
-  color: var(--jq-network-online-text);
   font-size: 15px;
   cursor: pointer;
   box-shadow: inset 0 0 0 0.5px var(--jq-shadow-network-button);
 }
 
-.online-status-button:focus-visible,
-.online-status-button:hover {
-  outline: 0;
-  box-shadow: inset 0 0 0 0.5px var(--jq-shadow-network-button);
+.online-status-button {
+  color: var(--jq-network-online-text);
 }
 
 .online-status-button--offline {
@@ -1410,11 +1427,16 @@ onUnmounted(() => {
 }
 
 .hero-copy {
+  position: relative;
+  flex: 1;
   pointer-events: none;
   min-width: 0;
 }
 
 .hero-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--jq-text-title);
   font-size: 22px;
   font-weight: 700;
@@ -1424,6 +1446,18 @@ onUnmounted(() => {
   margin-top: 5px;
   color: var(--jq-text-hero-subtitle);
   font-size: 12px;
+}
+
+.hero-level {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.hero-level-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .menu-header {
@@ -1458,9 +1492,9 @@ onUnmounted(() => {
   display: none;
 }
 
-.main-menu.wide-menu.wide-menu-collapsed .online-status-button {
-  flex-basis: 28px;
+.main-menu.wide-menu.wide-menu-collapsed .menu-header-actions {
   align-self: center;
+  gap: 8px;
   margin: 0 auto 8px;
 }
 

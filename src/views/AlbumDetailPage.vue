@@ -154,6 +154,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { createGesture, type Gesture, IonContent, IonPage } from '@ionic/vue'
 import { createAppAlert } from '@/services/AppAlertService'
 import type { ListenerHandle } from '@/runtime/BackendEvents'
+import { watchDownloadProgress } from '@/services/jmcomic/watchDownloadProgress'
 import { getRuntime } from '@/runtime/runtimeContext'
 import { getImageUrl, JmcomicService, sanitizeError, showToast } from '@/services/JmcomicService'
 import { buildPdfDocumentParams, fetchPdfArrayBuffer } from '@/services/PdfReaderService'
@@ -270,6 +271,7 @@ const selectedChapterSources = computed(
 const selectedChapterCbz = computed(() => selectedChapterSources.value?.cbz ?? null)
 const selectedChapterPdf = computed(() => selectedChapterSources.value?.pdf ?? null)
 let downloadProgressHandle: ListenerHandle | null = null
+let downloadStatusRevision = 0
 
 type ReaderSource = ChapterSourceKind
 type PreviewSource = ChapterSourceKind
@@ -280,8 +282,13 @@ let previewPdfDoc: pdfjsLib.PDFDocumentProxy | null = null
 const previewObjectUrls = new Set<string>()
 
 const refreshDownloadStatuses = async () => {
+  const revision = ++downloadStatusRevision
+  const generation = albumLoadGeneration
+  const targetAlbumId = albumId.value
   try {
-    const result = await JmcomicService.getDownloadTaskStatuses(albumId.value)
+    const result = await JmcomicService.getDownloadTaskStatuses(targetAlbumId)
+    // 重连补读期间收到的进度比快照更新，不能被迟到的响应覆盖。
+    if (revision !== downloadStatusRevision || generation !== albumLoadGeneration || targetAlbumId !== albumId.value) return
     chapterDownloadStatuses.value = new Map(
       result.statuses.map((item) => [item.chapterId, item.status]),
     )
@@ -581,6 +588,8 @@ const loadAlbumData = async (force = false) => {
   if (!force && loadKey === activeAlbumLoadKey && loading.value) return
 
   const loadGeneration = ++albumLoadGeneration
+  void downloadProgressHandle?.remove()
+  downloadProgressHandle = null
   activeAlbumLoadKey = loadKey
   detailStateAlbumId = targetAlbumId
   resetAlbumState(force)
@@ -634,9 +643,9 @@ const loadAlbumData = async (force = false) => {
   if (!isCurrentLoad()) return
   await refreshLocalFileRecordStatuses()
   if (!isCurrentLoad()) return
-  downloadProgressHandle?.remove()
-  downloadProgressHandle = await JmcomicService.addDownloadProgressListener((data) => {
+  downloadProgressHandle = watchDownloadProgress((data) => {
     if (data.albumId !== targetAlbumId || !isCurrentLoad()) return
+    downloadStatusRevision++
     const map = new Map(chapterDownloadStatuses.value)
     if (data.status === 'cancelled') {
       map.delete(data.chapterId)
@@ -644,6 +653,8 @@ const loadAlbumData = async (force = false) => {
       map.set(data.chapterId, data.status)
     }
     chapterDownloadStatuses.value = map
+  }, () => {
+    if (isCurrentLoad()) void refreshDownloadStatuses()
   })
 
   if (isCurrentLoad() && activeTab.value === 'preview') {
@@ -1308,6 +1319,7 @@ onDeactivated(() => {
 })
 
 onUnmounted(() => {
+  albumLoadGeneration++
   tabSwipeGesture?.destroy()
   tabResizeObserver?.disconnect()
   setLeftMenuGestureEnabled(true)

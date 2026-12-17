@@ -1,9 +1,13 @@
 import { JmcomicService } from './JmcomicService'
 import { initialImageRouteRead, SettingsStore } from './SettingsService'
 
-// 图片线路的成功顺序在当前应用实例内共享；单张图片的失败记录由组件持有。
+// 封面组件共享当前前端实例的线路状态，重新加载前端后清空。
 const recentHosts: { origin: string; order: number }[] = []
 const awaitingConfirmation = new Map<string, number>()
+const failureCounts = new Map<string, number>()
+const disabledHosts = new Set<string>()
+const countedAttempts = new WeakSet<AbortSignal>()
+const failureLimit = 5
 let resultOrder = 0
 let pending: Promise<string[]> | undefined
 
@@ -60,7 +64,22 @@ export function forgetImageHost(host: string) {
   if (index >= 0) recentHosts.splice(index, 1)
 }
 
+export function isImageHostDisabled(host: string): boolean {
+  return disabledHosts.has(host)
+}
+
+/** 共享传输的读者使用同一信号标识请求，失败只累计一次。 */
+export function recordImageHostFailure(host: string, attempt: AbortSignal) {
+  if (disabledHosts.has(host) || countedAttempts.has(attempt)) return
+  countedAttempts.add(attempt)
+  forgetImageHost(host)
+  const count = (failureCounts.get(host) ?? 0) + 1
+  failureCounts.set(host, count)
+  if (count === failureLimit) disabledHosts.add(host)
+}
+
 export function rememberImageHost(host: string, candidates?: Promise<string[]>) {
+  if (disabledHosts.has(host)) return
   const order = ++resultOrder
   const confirm = () => {
     forgetImageHost(host)
@@ -85,6 +104,6 @@ export function rememberImageHost(host: string, candidates?: Promise<string[]>) 
 export function nextImageHost(hosts: string[], tried: Set<string>): string | undefined {
   const recent = recentHosts.find((entry) => !tried.has(entry.origin))
   if (recent) return recent.origin
-  const remaining = hosts.filter((host) => !tried.has(host))
+  const remaining = hosts.filter((host) => !tried.has(host) && !disabledHosts.has(host))
   if (remaining.length) return remaining[Math.floor(Math.random() * remaining.length)]
 }

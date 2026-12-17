@@ -31,6 +31,7 @@ public class ApiService {
     private final ReadingApiRoutes readingRoutes;
     private final AtomicLong authSequence = new AtomicLong();
     private long successfulLogin;
+    private volatile String authenticatedUid;
     private final ExecutorService apiExecutor;
     private final ScheduledExecutorService timeoutExecutor;
 
@@ -266,7 +267,13 @@ public class ApiService {
      * 应用放弃已提交的登录时立即撤销本地 JM 会话，后续请求使用空 Cookie 容器。
      */
     public void discardLoginSession() {
+        clearAuthenticatedUid();
         client.setCookies(List.of());
+    }
+
+    /** 本地会话清除后，排队中的签到不能继续使用旧身份。 */
+    public void clearAuthenticatedUid() {
+        authenticatedUid = null;
     }
 
     public void login(String username, String password, ApiCallback callback) {
@@ -293,11 +300,13 @@ public class ApiService {
         }
         if (!accepted) throw new IllegalStateException("认证状态已变化");
         successfulLogin = attempt;
+        authenticatedUid = user.getUid();
         return toUserInfoObject(user);
     }
 
     public void logout(ApiCallback callback) {
         long attempt = authSequence.incrementAndGet();
+        clearAuthenticatedUid();
         try {
             runTask("logout", () -> {
                 synchronized (this) {
@@ -310,6 +319,47 @@ public class ApiService {
         } catch (Exception e) {
             reportImmediateFailure("logout", callback, e);
         }
+    }
+
+    /**
+     * 未指定活动 ID 时只查询月历。与登录及远端注销使用同一把锁，
+     * 在实际发起请求前核对本次登录的身份，拒绝跨会话调用。
+     */
+    public void dailyCheckIn(String expectedUid, Integer dailyId, ApiCallback callback) {
+        long attempt = authSequence.get();
+        String operation = dailyId == null ? "getDailyCheckInStatus" : "doDailyCheckIn";
+        runTask(operation, () -> {
+            synchronized (this) {
+                // 先核对身份再准备线路，避免为已失效的签到触发续登。
+                if (attempt != authSequence.get()) throw new CancellationException("认证状态已变化");
+                String uid = authenticatedUid;
+                if (uid == null) throw new SecurityException("请先登录");
+                if (!uid.equals(expectedUid)) throw new CancellationException("登录账号已变化");
+                if (readingRoutes != null) readingRoutes.prepareForRequest();
+                if (attempt != authSequence.get()) throw new CancellationException("认证状态已变化");
+                JSONObject result = new JSONObject();
+                if (dailyId == null) {
+                    var status = client.getDailyCheckInStatus(uid);
+                    JSONArray days = new JSONArray();
+                    for (var group : status.record()) {
+                        for (var day : group) {
+                            days.put(new JSONObject()
+                                .put("date", day.date())
+                                .put("signed", day.signed() == null ? JSONObject.NULL : day.signed()));
+                        }
+                    }
+                    result.put("dailyId", status.dailyId());
+                    result.put("eventName", status.eventName());
+                    result.put("days", days);
+                } else {
+                    var receipt = client.doDailyCheckin(uid, dailyId);
+                    result.put("coin", receipt.coin() == null ? JSONObject.NULL : receipt.coin());
+                    result.put("exp", receipt.exp() == null ? JSONObject.NULL : receipt.exp());
+                }
+                if (attempt != authSequence.get()) throw new CancellationException("认证状态已变化");
+                return result;
+            }
+        }, callback);
     }
 
     // ---- 查询构建 ----

@@ -102,6 +102,10 @@ export function createBackendClient(
     autoLogin: () => call<'autoLogin'>('autoLogin', {}),
     getUserProfile: (options: Parameters<JmcomicClient['getUserProfile']>[0]) =>
       call<'getUserProfile'>('getUserProfile', options),
+    getDailyCheckInStatus: (options: Parameters<JmcomicClient['getDailyCheckInStatus']>[0]) =>
+      call<'getDailyCheckInStatus'>('getDailyCheckInStatus', options),
+    doDailyCheckIn: (options: Parameters<JmcomicClient['doDailyCheckIn']>[0]) =>
+      call<'doDailyCheckIn'>('doDailyCheckIn', options),
     getAllSettings: () => call<'getAllSettings'>('getAllSettings', {}),
     getImageRoutePreference: () => call<'getImageRoutePreference'>('getImageRoutePreference', {}),
     setPreloadConcurrency: (options: Parameters<JmcomicClient['setPreloadConcurrency']>[0]) =>

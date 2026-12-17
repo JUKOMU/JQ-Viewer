@@ -12,15 +12,8 @@ import io.github.jukomu.platform.persistence.SettingsStore;
 import io.github.jukomu.runtime.ImageHostOptimizer;
 import io.github.jukomu.runtime.JmcomicSessionManager;
 import io.github.jukomu.runtime.ReadingApiRoutes;
-import okhttp3.HttpUrl;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
 
-import java.io.IOException;
-import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 在线功能JMComic插件。本地功能在 {@link JqViewerPlugin} 中。
@@ -245,56 +238,39 @@ public class JmcomicPlugin extends Plugin {
 
     @PluginMethod
     public void measureLatency(PluginCall call) {
-        JmApiClient client = requireClient(call);
-        if (client == null) return;
-        try {
-            JSArray items = new JSArray();
-            for (Map.Entry<String, Integer> entry : client.getDomainLatency().entrySet()) {
-                JSObject item = new JSObject();
-                item.put("domain", entry.getKey());
-                int latency = entry.getValue();
-                item.put("latencyMs", latency == -1 ? 0 : latency);
-                item.put("timedOut", latency == -1);
-                items.put(item);
-            }
-            JSObject result = new JSObject();
-            result.put("results", items);
-            call.resolve(result);
-        } catch (RuntimeException error) {
-            call.reject("测速失败，请稍后重试", error);
-        }
+        measureChapters(call, null);
     }
 
     @PluginMethod
     public void measureDomainLatency(PluginCall call) {
-        JmApiClient client = requireClient(call);
-        if (client == null) return;
         String domain = call.getString("domain");
-        if (domain == null || domain.isBlank() || !client.getDomainStates().containsKey(domain)) {
+        if (domain == null || domain.isBlank()) {
             call.reject("无效的 API 域名");
             return;
         }
-        HttpUrl parsedUrl = HttpUrl.get(domain.contains("://") ? domain : "https://" + domain);
-        // 域名状态键可能包含协议，测速请求只使用其 Host。
-        HttpUrl url = new HttpUrl.Builder().scheme("https").host(parsedUrl.host()).build();
-        Request request = new Request.Builder().url(url).head().build();
-        OkHttpClient probeClient = new OkHttpClient.Builder()
-            .callTimeout(Duration.ofSeconds(5))
-            .connectTimeout(Duration.ofSeconds(5))
-            .readTimeout(Duration.ofSeconds(5))
-            .build();
-        long started = System.nanoTime();
-        boolean timedOut = false;
-        try (Response ignored = probeClient.newCall(request).execute()) {
-            // HEAD 响应完成即表示该域名的单项延迟测量完成。
-        } catch (IOException error) {
-            timedOut = true;
+        measureChapters(call, domain);
+    }
+
+    private void measureChapters(PluginCall call, String domain) {
+        JmApiClient client = requireClient(call);
+        if (client == null) return;
+        if (domain != null && !ReadingApiRoutes.of(client).states().containsKey(domain)) {
+            call.reject("无效的 API 域名");
+            return;
         }
-        JSObject result = new JSObject();
-        result.put("domain", domain);
-        result.put("latencyMs", timedOut ? 0 : TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-        result.put("timedOut", timedOut);
-        call.resolve(result);
+        sessionManager.measureChapters(client, domain).whenComplete((states, error) -> {
+            if (error != null) {
+                call.reject("测速失败，请稍后重试", new Exception(error));
+            } else if (domain != null) {
+                call.resolve(chapterResult(domain, states.get(domain)));
+            } else {
+                JSArray items = new JSArray();
+                states.forEach((host, measured) -> items.put(chapterResult(host, measured)));
+                JSObject result = new JSObject();
+                result.put("results", items);
+                call.resolve(result);
+            }
+        });
     }
 
     /**
@@ -445,6 +421,18 @@ public class JmcomicPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getDailyCheckInStatus(PluginCall call) {
+        AuthPluginHandler handler = requireAuthHandler(call);
+        if (handler != null) handler.getDailyCheckInStatus(call);
+    }
+
+    @PluginMethod
+    public void doDailyCheckIn(PluginCall call) {
+        AuthPluginHandler handler = requireAuthHandler(call);
+        if (handler != null) handler.doDailyCheckIn(call);
+    }
+
+    @PluginMethod
     public void checkLoginState(PluginCall call) {
         AuthPluginHandler handler = requireAuthHandler(call);
         if (handler != null) handler.checkLoginState(call);
@@ -510,15 +498,11 @@ public class JmcomicPlugin extends Plugin {
         JSArray domains = new JSArray();
         int alive = 0;
         for (Map.Entry<String, Integer> entry : states.entrySet()) {
-            JSObject domain = new JSObject();
-            domain.put("domain", entry.getKey());
-            boolean reachable = isDomainReachable(entry.getValue());
-            domain.put("reachable", reachable);
-            if (reachable) alive++;
+            JSObject domain = chapterResult(entry.getKey(), entry.getValue());
+            if (entry.getValue() >= 0) alive++;
             domains.put(domain);
         }
-        boolean allDeadFallback = !states.isEmpty()
-            && states.values().stream().allMatch(value -> value != null && value == -1);
+        boolean allDeadFallback = !states.isEmpty() && alive == 0;
         JSObject result = new JSObject();
         result.put("domains", domains);
         result.put("alive", alive);
@@ -527,7 +511,12 @@ public class JmcomicPlugin extends Plugin {
         return result;
     }
 
-    private static boolean isDomainReachable(Integer state) {
-        return state != null && state >= 0 && state < (Integer.MAX_VALUE / 2);
+    private static JSObject chapterResult(String domain, int measured) {
+        JSObject item = new JSObject();
+        item.put("domain", domain);
+        item.put("reachable", measured >= 0);
+        item.put("latencyMs", Math.max(0, measured));
+        item.put("timedOut", measured == ReadingApiRoutes.TIMED_OUT);
+        return item;
     }
 }

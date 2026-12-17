@@ -20,7 +20,7 @@ export function sanitizeError(error: unknown, fallback: string): string {
 /** 显示简短 toast 提示 */
 export async function showToast(
   message: string,
-  color: 'success' | 'danger' | 'medium' = 'medium',
+  color: 'success' | 'warning' | 'danger' | 'medium' = 'medium',
   duration: number = 1500,
   position: 'top' | 'bottom' | 'middle' = 'bottom',
 ) {

@@ -2,6 +2,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { EventStreamTimeoutError } from '@/runtime/errors'
 
 const mocks = vi.hoisted(() => ({
   ionViewWillEnter: undefined as (() => void) | undefined,
@@ -789,6 +790,36 @@ describe('DownloadPage PDF keepAlive 生命周期', () => {
     await flushPromises()
     expect(wrapper.findAll('.tab-btn')[1].attributes('aria-selected')).toBe('true')
     wrapper.unmount()
+  })
+
+  test('重连超时后重新订阅下载事件并补读快照，卸载时释放恢复的监听', async () => {
+    let resumeProgress!: () => void
+    let resumeInvalidation!: () => void
+    const removeProgress = vi.fn()
+    const removeInvalidation = vi.fn()
+    mocks.addDownloadProgressListener
+      .mockRejectedValueOnce(new EventStreamTimeoutError())
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resumeProgress = () => resolve({ remove: removeProgress })
+      }))
+    mocks.addStateInvalidatedListener
+      .mockRejectedValueOnce(new EventStreamTimeoutError())
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resumeInvalidation = () => resolve({ remove: removeInvalidation })
+      }))
+    const wrapper = mount(DownloadPage)
+    await flushPromises()
+    expect(mocks.getDownloadTasksPage).toHaveBeenCalled()
+    mocks.getDownloadTasksPage.mockClear()
+    resumeProgress()
+    resumeInvalidation()
+    await flushPromises()
+    expect(mocks.getDownloadTasksPage).toHaveBeenCalled()
+    expect(mocks.addDownloadProgressListener).toHaveBeenCalledTimes(2)
+    expect(mocks.addStateInvalidatedListener).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    expect(removeProgress).toHaveBeenCalledOnce()
+    expect(removeInvalidation).toHaveBeenCalledOnce()
   })
 
   test('先注册下载监听，再读取初始权威快照', async () => {

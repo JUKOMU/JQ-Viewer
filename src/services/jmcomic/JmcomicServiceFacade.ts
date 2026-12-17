@@ -127,6 +127,16 @@ export const JmcomicService = {
     return native.getUserProfile({ uid })
   },
 
+  /** 读取当前登录账号的签到活动与本月记录。 */
+  getDailyCheckInStatus(uid: string) {
+    return native.getDailyCheckInStatus({ uid })
+  },
+
+  /** 仅在用户手动确认时提交当前活动的签到。 */
+  doDailyCheckIn(uid: string, dailyId: number) {
+    return native.doDailyCheckIn({ uid, dailyId })
+  },
+
   /**
    * 将图片预加载请求提交到平台图片服务。
    * @param photoId 章节 ID
@@ -291,11 +301,12 @@ export const JmcomicService = {
     return native.reprobeDomains()
   },
 
-  /** 对可达域名进行延迟测试（HEAD 请求计时，并行执行） */
+  /** 并行探测候选线路，返回通过章节校验的请求耗时及各线路状态。 */
   measureLatency() {
     return native.measureLatency()
   },
 
+  /** 仅重测指定线路的章节请求。 */
   measureDomainLatency(domain: string) {
     return native.measureDomainLatency({ domain })
   },

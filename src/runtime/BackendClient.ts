@@ -64,6 +64,8 @@ export const COMMON_BACKEND_METHODS = [
   'checkLoginState',
   'autoLogin',
   'getUserProfile',
+  'getDailyCheckInStatus',
+  'doDailyCheckIn',
   'getBrowseHistory',
   'getBrowseHistoryOverview',
   'recordBrowse',

@@ -42,9 +42,8 @@ public record NetworkProbeEvent(
     }
 
     public static NetworkProbeEvent result(DomainStatesResponse state) {
-        String message = state.allDeadFallback()
-            ? "探活完成 · 全部不可达"
-            : "探活完成 · " + state.alive() + "/" + state.total() + " 可达";
+        long timeouts = state.domains().stream().filter(DomainStateResponse::timedOut).count();
+        String message = "探活完成 · " + state.alive() + "/" + state.total() + " 可用，" + timeouts + " 超时";
         return standard("result", message, state.domains(), state.alive(), state.total(),
             state.allDeadFallback());
     }

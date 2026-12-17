@@ -41,14 +41,44 @@ class NetworkServiceTest {
     }
 
     @Test
+    void schedulesReprobeForTimeoutsEvenWithoutAnUnavailableDomain() {
+        assertTrue(NetworkService.needsReprobe(Map.of("slow.test", ReadingApiRoutes.TIMED_OUT)));
+        assertTrue(NetworkService.needsReprobe(Map.of("fast.test", 42, "slow.test", ReadingApiRoutes.TIMED_OUT)));
+        assertTrue(NetworkService.needsReprobe(Map.of("dead.test", -1)));
+        assertFalse(NetworkService.needsReprobe(Map.of("fast.test", 0, "other.test", 42)));
+        assertFalse(NetworkService.needsReprobe(Map.of()));
+    }
+
+    @Test
+    void measurementsPublishCompleteSnapshotsForOtherWindows() {
+        var states = linkedMap("first.test", -1, "second.test", -1);
+        List<NetworkProbeEvent> events = new ArrayList<>();
+        NetworkService service = service(() -> states, domain -> {
+            states.put(domain, 38);
+            return 38;
+        }, () -> {
+            states.put("first.test", 25);
+            states.put("second.test", ReadingApiRoutes.TIMED_OUT);
+        }, Runnable::run, events::add);
+
+        service.measureLatency();
+        service.measureDomainLatency("second.test");
+
+        assertEquals(List.of("result", "result"), events.stream().map(NetworkProbeEvent::phase).toList());
+        assertTrue(events.get(0).domains().get(1).timedOut());
+        assertEquals(2, events.get(1).alive());
+        assertEquals(25, events.get(1).domains().get(0).latencyMs());
+        assertEquals(38, events.get(1).domains().get(1).latencyMs());
+    }
+
+    @Test
     void returnsCompleteSnapshotsAndTimeoutResults() {
         AtomicReference<Map<String, Integer>> states = new AtomicReference<>(linkedMap(
                 "https://fast.invalid", 42,
                 "https://dead.invalid", Integer.MAX_VALUE));
-        NetworkService service = service(states::get, () -> linkedMap(
+        NetworkService service = service(states::get, domain -> -1, () -> states.set(linkedMap(
                 "https://fast.invalid", 37,
-                "https://dead.invalid", -1), () -> {
-        }, Runnable::run, ignored -> {
+                "https://dead.invalid", ReadingApiRoutes.TIMED_OUT)), Runnable::run, ignored -> {
         });
 
         var snapshot = service.getDomainStates();
@@ -63,9 +93,14 @@ class NetworkServiceTest {
         assertFalse(latency.results().get(0).timedOut());
         assertEquals(0, latency.results().get(1).latencyMs());
         assertTrue(latency.results().get(1).timedOut());
+        assertFalse(latency.results().get(1).reachable());
+        assertTrue(service.getDomainStates().domains().get(1).timedOut());
+        var rejected = service.measureDomainLatency("https://dead.invalid");
+        assertFalse(rejected.reachable());
+        assertFalse(rejected.timedOut());
 
         states.set(linkedMap(
-                "https://fast.invalid", -1,
+                "https://fast.invalid", ReadingApiRoutes.TIMED_OUT,
                 "https://dead.invalid", -1));
         snapshot = service.getDomainStates();
         assertEquals(0, snapshot.alive());
@@ -80,7 +115,7 @@ class NetworkServiceTest {
         AtomicInteger reprobes = new AtomicInteger();
         NetworkService service = service(
                 () -> Map.of("https://fast.invalid", 20),
-                Map::of,
+                domain -> -1,
                 reprobes::incrementAndGet,
                 tasks::add,
                 events::add);
@@ -104,7 +139,7 @@ class NetworkServiceTest {
         List<NetworkProbeEvent> events = new ArrayList<>();
         NetworkService failed = service(
                 Map::of,
-                Map::of,
+                domain -> -1,
                 () -> {
                     throw new IllegalStateException("offline");
                 },
@@ -118,7 +153,7 @@ class NetworkServiceTest {
 
         Queue<Runnable> tasks = new ArrayDeque<>();
         events.clear();
-        NetworkService closed = service(Map::of, Map::of, () -> {
+        NetworkService closed = service(Map::of, domain -> -1, () -> {
         }, tasks::add, events::add);
         closed.reprobeDomains();
         closed.close();
@@ -131,7 +166,7 @@ class NetworkServiceTest {
 
     private static NetworkService service(
             java.util.function.Supplier<Map<String, Integer>> states,
-            java.util.function.Supplier<Map<String, Integer>> latency,
+            java.util.function.ToIntFunction<String> latency,
             Runnable reprobe,
             java.util.concurrent.Executor executor,
             java.util.function.Consumer<NetworkProbeEvent> events

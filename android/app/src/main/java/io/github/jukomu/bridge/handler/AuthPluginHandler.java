@@ -7,6 +7,7 @@ import io.github.jukomu.bridge.PluginCallSession;
 import io.github.jukomu.feature.auth.data.CredentialStore;
 import io.github.jukomu.feature.catalog.ApiCallback;
 import io.github.jukomu.feature.catalog.ApiService;
+import io.github.jukomu.jmcomic.api.exception.NetworkException;
 import io.github.jukomu.jmcomic.api.exception.ResponseException;
 import io.github.jukomu.platform.persistence.SettingsStore;
 import io.github.jukomu.runtime.ReadingApiRoutes;
@@ -19,6 +20,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -70,6 +72,7 @@ public final class AuthPluginHandler {
      * 删除缓存的 Cookie、用户名和用户信息，不删除加密登录凭据。
      */
     public void clearAuthState(SettingsStore settingsStore) {
+        apiService.clearAuthenticatedUid();
         settingsStore.deleteKey(AUTH_COOKIES_KEY);
         settingsStore.deleteKey(AUTH_USERNAME_KEY);
         settingsStore.deleteKey(AUTH_USER_INFO_KEY);
@@ -234,6 +237,55 @@ public final class AuthPluginHandler {
         } catch (Exception error) {
             call.reject(error.getMessage(), error);
         }
+    }
+
+    /** 查询当前账号的签到记录。 */
+    public void getDailyCheckInStatus(PluginCall call) {
+        startCheckIn(call, null);
+    }
+
+    /** 活动 ID 缺失时拒绝提交，避免将错误的写请求当成查询。 */
+    public void doDailyCheckIn(PluginCall call) {
+        Integer dailyId = call.getInt("dailyId");
+        if (dailyId == null || dailyId <= 0) {
+            call.reject("签到活动 ID 无效", "internal");
+            return;
+        }
+        startCheckIn(call, dailyId);
+    }
+
+    private void startCheckIn(PluginCall call, Integer dailyId) {
+        String uid = call.getString("uid");
+        if (uid == null || uid.isBlank()) {
+            call.reject("uid不能为空", "internal");
+            return;
+        }
+        startAsync(call, trackedCall -> apiService.dailyCheckIn(uid, dailyId, new ApiCallback() {
+            @Override
+            public void onSuccess(JSONObject result) {
+                try {
+                    trackedCall.resolve(JSObject.fromJSONObject(result));
+                } catch (JSONException error) {
+                    trackedCall.reject(error.getMessage(), error);
+                }
+            }
+
+            @Override
+            public void onError(String message, Exception error) {
+                trackedCall.reject(message, checkInErrorCode(error), error);
+            }
+        }));
+    }
+
+    /** 与桌面端共用错误码，只有网络中断、超时或服务端故障允许重试查询。 */
+    private static String checkInErrorCode(Exception error) {
+        if (error instanceof CancellationException) return "cancelled";
+        if (error instanceof SecurityException) return "permission-denied";
+        if (error instanceof ResponseException response) {
+            return isAuthenticationFailure(response) ? "permission-denied" : errorCode(response);
+        }
+        // ApiService 的超时回调只传消息，不携带异常。
+        return error == null || error instanceof NetworkException ? "network" : "internal";
     }
 
     /**

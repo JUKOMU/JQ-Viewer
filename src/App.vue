@@ -20,6 +20,7 @@
         </div>
       </div>
       <RouteSwitchButton />
+      <DailyCheckInPanel />
     </div>
   </ion-app>
 </template>
@@ -34,6 +35,8 @@ import { useRoute, useRouter } from 'vue-router'
 import MainMenu from '@/components/menu/MainMenu.vue'
 import { useSideMenuState } from '@/composables/useSideMenuState'
 import { useAuth } from '@/composables/useAuth'
+import { dailyCheckInKey, useDailyCheckIn } from '@/composables/useDailyCheckIn'
+import DailyCheckInPanel from '@/components/account/DailyCheckInPanel.vue'
 import { initSettings } from '@/services/SettingsService'
 import { disposeNetworkProbeStore, initNetworkProbeStore } from '@/composables/networkProbeStore'
 import { JmcomicService, showToast } from '@/services/JmcomicService'
@@ -57,6 +60,8 @@ import {
 useDesktopBackButton()
 
 const { isMenuNavigation, isWideMenu } = useSideMenuState()
+const auth = useAuth()
+provide(dailyCheckInKey, useDailyCheckIn(computed(() => auth.userInfo.value?.uid)))
 
 const route = useRoute()
 const router = useRouter()
@@ -433,8 +438,6 @@ onMounted(async () => {
   initialReaderRestorePending = false
   syncReaderRouteSnapshot(route.path, route.fullPath)
 
-  const auth = useAuth()
-
   // 初始化网络探活事件 store（模块级，持续记录启动以来全部事件）
   initNetworkProbeStore()
   await initSettings()
@@ -576,21 +579,18 @@ onMounted(async () => {
           void showToast('网络已断开', 'danger')
         }
       }
-      if (import.meta.env.MODE === 'desktop' && event.phase === 'network_restored') {
-        void showToast(
-          event.allDeadFallback ? '网络已恢复，但线路暂不可用' : '网络已恢复，正在恢复服务',
-          event.allDeadFallback ? 'danger' : 'medium',
-        )
+      if (event.phase !== 'network_restored') return
+      if (import.meta.env.MODE !== 'desktop' && authState !== 'idle') return
+      if (event.allDeadFallback && event.domains?.some((domain) => domain.timedOut)) {
+        void showToast('网络已恢复，线路探测超时，暂未确认可用线路', 'warning')
+      } else if (event.allDeadFallback) {
+        void showToast('网络已恢复，但线路暂不可用', 'danger')
+      } else {
+        void showToast('网络已恢复，正在恢复服务', 'medium')
+      }
+      if (import.meta.env.MODE === 'desktop') {
         void recoverDesktopNetwork()
-      } else if (
-        import.meta.env.MODE !== 'desktop' &&
-        event.phase === 'network_restored' &&
-        authState === 'idle'
-      ) {
-        void showToast(
-          event.allDeadFallback ? '网络已恢复，但线路暂不可用' : '网络已恢复，正在恢复服务',
-          event.allDeadFallback ? 'danger' : 'medium',
-        )
+      } else {
         networkRecoveryPending = true
         void JmcomicService.getClientState()
           .then((state) => handleClientState(state))

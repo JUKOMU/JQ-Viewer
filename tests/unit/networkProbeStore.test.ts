@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   addStateInvalidatedListener: vi.fn(),
   getClientState: vi.fn(),
   getDomainStates: vi.fn(),
+  measureLatency: vi.fn(),
+  measureDomainLatency: vi.fn(),
   getImageRoutePreference: vi.fn(),
   removeClientState: vi.fn(),
   removeProbe: vi.fn(),
@@ -19,6 +21,8 @@ vi.mock('@/services/JmcomicService', () => ({
     addStateInvalidatedListener: mocks.addStateInvalidatedListener,
     getClientState: mocks.getClientState,
     getDomainStates: mocks.getDomainStates,
+    measureLatency: mocks.measureLatency,
+    measureDomainLatency: mocks.measureDomainLatency,
     getImageRoutePreference: mocks.getImageRoutePreference,
   },
 }))
@@ -40,6 +44,40 @@ afterEach(async () => {
 })
 
 describe('networkProbeStore', () => {
+  test('监听失效释放测速状态，旧请求结束不会解除新请求的锁定', async () => {
+    vi.useFakeTimers()
+    mocks.addNetworkProbeListener
+      .mockRejectedValueOnce(new Error('连接超时'))
+      .mockResolvedValue({ remove: mocks.removeProbe })
+    mocks.addStateInvalidatedListener.mockResolvedValue(null)
+    mocks.getDomainStates.mockResolvedValue({
+      domains: [{ domain: 'api.test', reachable: false }], allDeadFallback: true,
+    })
+    let finishOld!: () => void
+    let finishNew!: () => void
+    mocks.measureLatency.mockImplementation(() => new Promise((resolve) => {
+      finishOld = () => resolve({ results: [] })
+    }))
+    mocks.measureDomainLatency.mockImplementation(() => new Promise((resolve) => {
+      finishNew = () => resolve({ domain: 'api.test', timedOut: false, latencyMs: 28 })
+    }))
+    const { initNetworkProbeStore, useNetworkProbeStore } = await import('@/composables/networkProbeStore')
+    initNetworkProbeStore()
+    const store = useNetworkProbeStore()
+    const old = store.measureChapters()
+    expect(store.measuring.value).toBe(true)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(store.measuring.value).toBe(false)
+    const current = store.measureChapters('api.test')
+    finishOld()
+    await old
+    expect(store.measuringDomain.value).toBe('api.test')
+    finishNew()
+    await current
+    expect(store.measuringDomain.value).toBe('')
+    expect(store.domains.value[0].latencyMs).toBe(28)
+  })
+
   test('测速结果只刷新后端已生效的线路', async () => {
     let notify!: (event: Record<string, unknown>) => void
     mocks.addNetworkProbeListener.mockImplementation(async listener => {

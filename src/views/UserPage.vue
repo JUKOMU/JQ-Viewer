@@ -20,6 +20,7 @@
           <div class="username">{{ userInfo.username }}</div>
           <div class="level">Lv.{{ userInfo.level }} {{ userInfo.levelName }}</div>
           <div v-if="userInfo.message" class="signature">{{ userInfo.message }}</div>
+          <DailyCheckInEntry class="profile-check-in" />
         </div>
 
         <!-- 经验卡 -->
@@ -107,6 +108,7 @@
 
 <script setup lang="ts">
 import LoadableImage from '@/components/common/LoadableImage.vue'
+import DailyCheckInEntry from '@/components/account/DailyCheckInEntry.vue'
 defineOptions({ name: 'UserPage' })
 
 import { computed, onMounted, ref } from 'vue'
@@ -218,6 +220,11 @@ async function confirmLogout() {
   align-items: center;
   box-sizing: border-box;
   min-width: 0;
+}
+
+.profile-check-in {
+  width: 100%;
+  margin-top: 16px;
 }
 
 .avatar {

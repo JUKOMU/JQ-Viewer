@@ -34,6 +34,19 @@ export interface UserProfile {
   website: string
 }
 
+/** 当前活动的日号记录。未到的日期和当天尚未签到都可能为 null。 */
+export interface DailyCheckInStatus {
+  dailyId: number
+  eventName: string
+  days: { date: string; signed: boolean | null }[]
+}
+
+/** 仅表示本次成功签到所得，服务端未提供的奖励保留为空。 */
+export interface DailyCheckInReceipt {
+  coin: number | null
+  exp: number | null
+}
+
 // --- 搜索 ---
 
 export interface SearchQuery {
@@ -432,7 +445,7 @@ export interface DownloadProgressEvent {
  * getDomainStates() 返回的当前域名状态快照。
  */
 export interface DomainStates {
-  domains: { domain: string; reachable: boolean }[]
+  domains: DomainState[]
   alive: number
   total: number
   allDeadFallback: boolean
@@ -471,7 +484,7 @@ export interface NetworkProbeEvent {
     | 'error'
   message: string
   timestamp: number
-  domains?: { domain: string; reachable: boolean }[]
+  domains?: DomainState[]
   alive?: number
   total?: number
   allDeadFallback?: boolean
@@ -550,9 +563,18 @@ export interface UpdateProgressEvent {
 
 // --- 网络测速 ---
 
-/** 单域名延迟测试结果 */
+/** 旧版后端的域名快照只提供可达性。 */
+export interface DomainState {
+  domain: string
+  reachable: boolean
+  latencyMs?: number
+  timedOut?: boolean
+}
+
+/** 章节响应校验成功后才使用耗时，超时表示可用性未知。 */
 export interface LatencyResult {
   domain: string
+  reachable?: boolean
   latencyMs: number
   timedOut: boolean
 }

@@ -127,6 +127,23 @@ ion-modal.update-prompt-modal:focus-visible {
   outline: 0;
 }
 
+/* Android 从底部弹出签到面板，桌面保持居中。 */
+ion-modal.daily-check-in-modal {
+  --width: min(436px, calc(100% - 32px));
+  --height: auto;
+  --max-height: calc(100% - 48px);
+  --border-radius: 24px;
+  --background: var(--jq-surface-card);
+  --box-shadow: 0 12px 40px var(--jq-shadow-modal);
+  --backdrop-opacity: 0.35;
+}
+
+html[data-runtime-platform='android'] ion-modal.daily-check-in-modal {
+  --width: min(100%, 480px);
+  --border-radius: 24px 24px 0 0;
+  align-items: flex-end;
+}
+
 /* API 线路选择弹窗 */
 ion-modal.route-switch-modal {
   --width: min(480px, calc(100% - 48px));
@@ -249,6 +266,10 @@ ion-toast.warm-toast {
 /* Toast 颜色变体 */
 ion-toast.toast-danger {
   --color: var(--jq-status-danger);
+}
+
+ion-toast.toast-warning {
+  --color: var(--jq-network-latency-timeout);
 }
 
 ion-toast.toast-success {

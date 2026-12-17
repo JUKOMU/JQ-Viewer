@@ -166,7 +166,7 @@ export function createFacadeClient(runtime: FrontendRuntime): JmcomicClient {
       if (
         typeof property !== 'string' ||
         typeof value !== 'function' ||
-        !PUBLIC_ONLINE_METHODS.has(property)
+        !ONLINE_METHODS.has(property)
       ) {
         return value
       }
@@ -175,6 +175,8 @@ export function createFacadeClient(runtime: FrontendRuntime): JmcomicClient {
           return Promise.reject(new RuntimeError('unavailable', '在线能力已关闭'))
         }
         const operation = () => Promise.resolve(Reflect.apply(value, target, args))
+        // 签到可能已在服务端生效，网络恢复时不能自动重放提交。
+        if (property === 'doDailyCheckIn') return operation()
         // 图片线路直接访问 CDN，API 域名恢复不能决定该请求是否需要重试。
         if (property === 'measureImageHosts' || property === 'measureImageHost') return operation()
         const replacesPendingImages =
@@ -186,13 +188,15 @@ export function createFacadeClient(runtime: FrontendRuntime): JmcomicClient {
   })
 }
 
-/** 手动关闭在线能力时需要拦截的公开调用。 */
-const PUBLIC_ONLINE_METHODS = new Set([
+/** 手动关闭在线能力时需要拦截的调用。 */
+const ONLINE_METHODS = new Set([
   'search',
   'categories',
   'getAlbum',
   'getPhoto',
   'getComments',
+  'getDailyCheckInStatus',
+  'doDailyCheckIn',
   'getDomainStates',
   'getUsedDomain',
   'measureLatency',
@@ -242,6 +246,8 @@ async function retryAfterNetworkRestore<T>(
         })
         .catch(() => finish(false))
     })
+    // 等待线路恢复期间用户可能已经切到离线。
+    if (manualOffline.value) throw new RuntimeError('unavailable', '在线能力已关闭')
     return operation()
   }
 }

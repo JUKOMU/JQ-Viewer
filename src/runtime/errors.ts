@@ -19,6 +19,13 @@ export class RuntimeError extends Error {
   }
 }
 
+/** 单次订阅等待事件流就绪超时，可由仍在使用该订阅的页面重新注册。 */
+export class EventStreamTimeoutError extends RuntimeError {
+  constructor() {
+    super('unavailable', '事件流连接超时')
+  }
+}
+
 function isRuntimeErrorCode(value: unknown): value is RuntimeErrorCode {
   return (
     value === 'unavailable' ||

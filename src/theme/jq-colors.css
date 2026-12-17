@@ -388,6 +388,7 @@
   --jq-network-indicator-bg: rgb(255 255 255 / 0.5);
   --jq-network-latency-bad: #d15d55;
   --jq-network-latency-good: #4eaa73;
+  --jq-network-latency-timeout: #bc9000;
   --jq-network-latency-unmeasured: #bd652a;
   --jq-network-mode-bg: #f8eee8;
   --jq-network-mode-selected-bg: #fce3d5;

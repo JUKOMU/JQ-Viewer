@@ -5,14 +5,9 @@
 import { computed, ref } from 'vue'
 import { JmcomicService } from '@/services/JmcomicService'
 import { refreshImageRouteSettings, SettingsStore } from '@/services/SettingsService'
-import type { ClientStateSnapshot, NetworkProbeEvent } from '@/services/JmcomicTypes'
+import type { ClientStateSnapshot, DomainState, NetworkProbeEvent } from '@/services/JmcomicTypes'
 import type { JmcomicListenerHandle } from '@/services/jmcomic/JmcomicClient'
 import { normalizeRuntimeError } from '@/runtime/errors'
-
-interface DomainState {
-  domain: string
-  reachable: boolean
-}
 
 interface LogEntry {
   phase: string
@@ -21,6 +16,8 @@ interface LogEntry {
 }
 
 const domains = ref<DomainState[]>([])
+const measuring = ref(false)
+const measuringDomain = ref('')
 const clientState = ref<ClientStateSnapshot>({ state: 'initializing', timestamp: 0 })
 const allDeadFallback = ref(false)
 const events = ref<LogEntry[]>([])
@@ -73,6 +70,54 @@ export async function refreshDomainStates() {
   } finally {
     if (sequence === refreshSequence) loading.value = false
   }
+}
+
+/** 两个线路入口共享同一轮测速，手动单测仅替换所选域名。 */
+async function measureChapters(domain?: string, fallbackDomains: DomainState[] = []) {
+  if (measuring.value || measuringDomain.value) return
+  measuring.value = !domain
+  measuringDomain.value = domain ?? ''
+  const currentGeneration = generation
+  const sequence = refreshSequence
+  try {
+    const results = domain
+      ? [await JmcomicService.measureDomainLatency(domain)]
+      : (await JmcomicService.measureLatency()).results
+    if (generation !== currentGeneration) return
+    if (sequence !== refreshSequence) {
+      // 后台探活或客户端变化与测速重叠时，读取后端已发布的最新快照。
+      await refreshDomainStates()
+      return
+    }
+    refreshSequence++
+    loading.value = false
+    const measured = results.map((item) => ({
+      ...item,
+      reachable: item.reachable ?? !item.timedOut,
+    }))
+    // 选择器可独立取得候选列表，首次快照失败时也要保留未参与单测的线路。
+    const candidates = domains.value.length ? domains.value : fallbackDomains
+    domains.value = domain
+      ? candidates.map((item) => (item.domain === domain ? measured[0] : item))
+      : measured
+    allDeadFallback.value = domains.value.length > 0 && !domains.value.some((item) => item.reachable)
+    probeErrorMessage.value = ''
+    snapshotErrorMessage.value = ''
+  } finally {
+    if (currentGeneration === generation) {
+      measuring.value = false
+      measuringDomain.value = ''
+    }
+  }
+}
+
+/** 状态文字与颜色始终来自同一份章节探测结果。 */
+export function chapterStatus(item: DomainState, pending: boolean) {
+  if (pending) return { tone: 'pending', text: '测速中' }
+  if (item.timedOut) return { tone: 'timeout', text: '超时' }
+  if (!item.reachable) return { tone: 'unavailable', text: '不可用' }
+  if (item.latencyMs == null) return { tone: 'pending', text: '未测速' }
+  return { tone: 'available', text: `${item.latencyMs} ms` }
 }
 
 export function initNetworkProbeStore() {
@@ -228,6 +273,9 @@ async function handleListenerRegistrationFailure(
   listenerErrorMessage.value = normalizeRuntimeError(reason, '网络状态监听失败').message
   initiated = false
   generation++
+  // 旧一代请求的 finally 不再拥有测速状态，换代时主动释放按钮。
+  measuring.value = false
+  measuringDomain.value = ''
   latestClientStateTimestamp = -Infinity
   scheduleListenerRetry()
 }
@@ -247,6 +295,8 @@ async function removeListenerHandles(handles: JmcomicListenerHandle[]) {
 
 export async function disposeNetworkProbeStore() {
   initiated = false
+  measuring.value = false
+  measuringDomain.value = ''
   generation++
   refreshSequence++
   if (listenerRetryTimer) {
@@ -274,6 +324,9 @@ export async function disposeNetworkProbeStore() {
 export function useNetworkProbeStore() {
   return {
     domains,
+    measuring,
+    measuringDomain,
+    measureChapters,
     clientState,
     allDeadFallback,
     events,

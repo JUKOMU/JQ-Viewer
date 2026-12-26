@@ -36,7 +36,8 @@ let observer: IntersectionObserver
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useImageLoadRequest } from '@/composables/useImagePreloadWindow'
 import { getRuntime } from '@/runtime/runtimeContext'
 import { checkImageRequest, imageAbortReason } from '@/runtime/imageRequest'
 import { readSharedImage } from '@/services/SharedImageRead'
@@ -57,6 +58,8 @@ const props = defineProps<{
   fallbackSrc?: string
   alt: string
   albumCover?: boolean
+  /** 在所属预加载列表中的连续序号，跨页按当前展示顺序计算。 */
+  preloadIndex?: number
   referrerpolicy?: ReferrerPolicy
 }>()
 const emit = defineEmits<{ loaded: [url: string] }>()
@@ -68,7 +71,12 @@ const currentSrc = computed(() => {
   if (primaryFailed.value && props.fallbackSrc) return props.fallbackSrc
   return props.src || props.fallbackSrc
 })
-const state = ref<'pending' | 'loaded' | 'failed'>('pending')
+const state = ref<'pending' | 'loaded' | 'failed' | 'deferred'>('pending')
+const requested = useImageLoadRequest(
+  () => props.preloadIndex,
+  visible,
+  () => !!currentSrc.value && state.value === 'pending',
+)
 const frame = shallowRef<{ id: number; url: string; loaded: () => void; failed: () => void }>()
 const tried = new Set<string>()
 let address: URL
@@ -85,6 +93,11 @@ function clearFrame() {
 }
 
 function failSource() {
+  // 屏外失败先让出预加载名额，真正进入视口时再按当前线路完整尝试一次。
+  if (!visible.value && requested.value) {
+    state.value = 'deferred'
+    return
+  }
   state.value = 'failed'
   primaryFailed.value = true
 }
@@ -110,6 +123,11 @@ async function display(url: string, signal: AbortSignal) {
 }
 
 async function load(src: string, signal: AbortSignal) {
+  // 先让同批可见图片发出请求，后台预加载不抢占首屏的传输顺序。
+  if (!visible.value) {
+    await nextTick()
+    if (signal.aborted) return
+  }
   const remote =
     ['http:', 'https:'].includes(address.protocol) &&
     address.origin !== window.location.origin &&
@@ -213,8 +231,8 @@ watch(
   { flush: 'sync' },
 )
 watch(
-  [currentSrc, visible, retry],
-  ([src, shown, round], previous, onCleanup) => {
+  [currentSrc, requested, retry],
+  ([src, shouldLoad, round], previous, onCleanup) => {
     if (src !== previous[0] || round !== previous[2]) {
       clearFrame()
       state.value = 'pending'
@@ -231,7 +249,7 @@ watch(
         }
       }
     }
-    if (!src || !shown || state.value !== 'pending') return
+    if (!src || !shouldLoad || state.value !== 'pending') return
     const controller = new AbortController()
     onCleanup(() => {
       controller.abort()
@@ -248,6 +266,7 @@ onMounted(() => {
   })
   visibilityHandlers.set(container.value!, (shown) => {
     visible.value = shown
+    if (shown && state.value === 'deferred') retry.value++
   })
   observer.observe(container.value!)
 })

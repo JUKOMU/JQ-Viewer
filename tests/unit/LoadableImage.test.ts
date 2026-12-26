@@ -1,4 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { h, KeepAlive, ref } from 'vue'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type LoadableImageComponent from '@/components/common/LoadableImage.vue'
 import type DownloadTaskCardComponent from '@/components/download/DownloadTaskCard.vue'
@@ -353,6 +354,109 @@ test('相同封面共享传输，仅最后一个组件离开时取消', async ()
   expect(signal.aborted).toBe(false)
   await visibility(second.element, false)
   expect(signal.aborted).toBe(true)
+})
+
+function resultProps(count: number, mode: 'grid' | 'list') {
+  const items = Array.from({ length: count }, (_, index) => ({
+    page: 2,
+    indexInPage: index,
+    item: {
+      id: String(index),
+      title: `作品${index}`,
+      coverUrl: `https://a.test/media/albums/${index}.jpg`,
+      authors: [],
+      tags: [],
+    },
+  }))
+  return {
+    items, mode, loading: false, errorMessage: '',
+    result: { currentPage: 2, totalItems: count, totalPages: 2, content: [] },
+  }
+}
+
+test('网格按作品顺序从可见范围向两侧各预加载十张，每次最多两张', async () => {
+  const { default: Results } = await import('@/components/search/SearchResultContainer.vue')
+  const wrapper = mount(Results, { props: resultProps(24, 'grid') })
+  const covers = wrapper.findAllComponents(LoadableImage)
+  expect(wrapper.findAll('img')).toHaveLength(0)
+  notify([11, 12].map(index => ({ target: covers[index].element, isIntersecting: true })))
+  await flushPromises()
+  expect(covers[11].find('img').exists()).toBe(true)
+  expect(covers[12].find('img').exists()).toBe(true)
+  for (let distance = 1; distance <= 10; distance++) {
+    expect(wrapper.findAll('img')).toHaveLength(2 + 2 * distance)
+    await covers[11 - distance].get('img').trigger('load')
+    await covers[12 + distance].get('img').trigger('load')
+    await flushPromises()
+  }
+  expect(covers[0].find('img').exists()).toBe(false)
+  expect(covers[23].find('img').exists()).toBe(false)
+  const loaded = covers[22].get('img').element
+  await visibility(covers[22].element, true)
+  expect(covers[22].get('img').element).toBe(loaded)
+})
+
+test('可见请求优先，预加载转为可见或前插页面时复用传输，跳滚和切走时取消', async () => {
+  const { default: Results } = await import('@/components/search/SearchResultContainer.vue')
+  mocks.reader.available = true
+  mocks.reader.api.getBlob.mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  }))
+  const props = resultProps(30, 'list')
+  const items = ref(props.items)
+  const active = ref(true)
+  const wrapper = mount({
+    setup: () => () => h(KeepAlive, null, () =>
+      active.value ? h(Results, { ...props, items: items.value }) : null),
+  })
+  const covers = wrapper.findAllComponents(LoadableImage)
+  await visibility(covers[0].element, true)
+  const calls = mocks.reader.api.getBlob.mock.calls
+  expect(calls).toHaveLength(3)
+  expect(calls[0][0]).toBe(props.items[0].item.coverUrl)
+  // 上一页插入了距离更近的封面，原有两张仍在窗口内，应继续传输。
+  items.value = [{ ...props.items[29], page: 1 }, ...props.items]
+  await flushPromises()
+  expect(calls).toHaveLength(3)
+  notify([
+    { target: covers[0].element, isIntersecting: false },
+    { target: covers[1].element, isIntersecting: true },
+  ])
+  await flushPromises()
+  expect(calls).toHaveLength(3)
+  expect(calls.every(([, { signal }]) => !signal.aborted)).toBe(true)
+  notify([
+    { target: covers[1].element, isIntersecting: false },
+    { target: covers[26].element, isIntersecting: true },
+  ])
+  await flushPromises()
+  expect(calls.slice(0, 3).every(([, { signal }]) => signal.aborted)).toBe(true)
+  expect(calls).toHaveLength(6)
+  expect(calls[3][0]).toBe(props.items[26].item.coverUrl)
+  active.value = false
+  await flushPromises()
+  expect(calls.every(([, { signal }]) => signal.aborted)).toBe(true)
+  active.value = true
+  await flushPromises()
+  expect(calls).toHaveLength(9)
+  expect(calls[6][0]).toBe(props.items[26].item.coverUrl)
+})
+
+test('屏外封面失败让出名额，进入视口后重新尝试，仍失败才显示重试', async () => {
+  const { default: Results } = await import('@/components/search/SearchResultContainer.vue')
+  mocks.candidates.mockResolvedValue({ hosts: ['a.test'] })
+  const wrapper = mount(Results, { props: resultProps(4, 'list') })
+  const covers = wrapper.findAllComponents(LoadableImage)
+  await visibility(covers[0].element, true)
+  await covers[1].get('img').trigger('error')
+  await flushPromises()
+  expect(covers[1].find('button').exists()).toBe(false)
+  expect(covers[1].find('img').exists()).toBe(false)
+  expect(covers[3].find('img').exists()).toBe(true)
+  await visibility(covers[1].element, true)
+  await covers[1].get('img').trigger('error')
+  await flushPromises()
+  expect(covers[1].find('button').exists()).toBe(true)
 })
 
 test('复用组件时丢弃旧图片的加载事件，普通头像失败后只重试原地址', async () => {

@@ -81,7 +81,7 @@
       >
         <div :class="resultLayoutClass" :style="resultLayoutStyle">
           <article
-            v-for="entry in items"
+            v-for="(entry, index) in items"
             :key="getEntryKey(entry)"
             :data-entry-key="getEntryKey(entry)"
             :class="[
@@ -105,6 +105,7 @@
                 class="cover-img"
                 :src="entry.item.coverUrl"
                 :alt="entry.item.title"
+                :preload-index="index"
                 album-cover
               />
             </div>
@@ -166,6 +167,7 @@
 
 <script setup lang="ts">
 import LoadableImage from '@/components/common/LoadableImage.vue'
+import { provideImagePreloadWindow } from '@/composables/useImagePreloadWindow'
 defineOptions({ name: 'SearchResultContainer' })
 
 const props = withDefaults(
@@ -264,6 +266,7 @@ const persistGridColumns = (count: GridColumnCount) => {
   }
 }
 
+provideImagePreloadWindow()
 const rootRef = ref<HTMLElement | null>(null)
 const gridColumns = ref<GridColumnCount>(readInitialGridColumns())
 const pullDistance = ref(0)

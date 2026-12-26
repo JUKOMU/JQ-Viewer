@@ -59,7 +59,7 @@ function pointer(pointerId: number, clientX: number, clientY: number, pointerTyp
 
 async function openPreview() {
   const wrapper = mount(AlbumHeader, {
-    props: { ...baseProps, coverUrl: 'https://example.com/cover.jpg' },
+    props: { ...baseProps, coverUrl: 'data:image/png;base64,YQ==' },
     attachTo: document.body,
   })
   await wrapper.get('[aria-label="预览封面"]').trigger('click')
@@ -74,7 +74,8 @@ describe('AlbumHeader 阅读来源', () => {
     const { wrapper, overlay } = await openPreview()
     const [main, preview] = wrapper.findAllComponents(LoadableImage)
     expect(preview.props('albumCover')).toBe(true)
-    expect(preview.props('src')).toBe(main.props('src'))
+    expect(main.get('img').attributes('src')).toBe(main.props('src'))
+    expect(preview.get('img').attributes('src')).toBe(main.props('src'))
     expect(overlay.get('.cover-preview-img').element).toBe(preview.element)
     main.vm.$emit('loaded', 'blob:main-cover')
     await wrapper.vm.$nextTick()

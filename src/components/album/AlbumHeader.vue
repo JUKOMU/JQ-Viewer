@@ -24,6 +24,7 @@
             class="cover-img"
             :alt="title"
             album-cover
+            eager
             @loaded="loadedCover = $event"
           />
           <div v-else class="cover-placeholder" />
@@ -128,6 +129,7 @@
           :alt="title"
           class="cover-preview-img"
           album-cover
+          eager
           :style="previewImageStyle"
           @dragstart.prevent
         />

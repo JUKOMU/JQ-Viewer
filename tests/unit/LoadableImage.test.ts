@@ -92,6 +92,59 @@ test('启动时本地图片立即展示，首个远程封面等待轻量线路�
   expect(remote.get('img').attributes('src')).toBe(cover('dynamic.test'))
 })
 
+test('立即加载的封面取得地址后直接显示，失败后无需进入视口即可重试', async () => {
+  const observe = vi.spyOn(IntersectionObserver.prototype, 'observe')
+  mocks.candidates.mockResolvedValue({ hosts: ['a.test'] })
+  const image = mount(LoadableImage, {
+    props: { src: '', alt: '详情封面', albumCover: true, eager: true },
+  })
+  expect(image.find('img').exists()).toBe(false)
+  await image.setProps({ src: cover('a.test') })
+  expect(image.get('img').attributes('src')).toBe(cover('a.test'))
+  expect(image.attributes('aria-busy')).toBe('true')
+  await image.get('img').trigger('error')
+  await flushPromises()
+  await image.get('button').trigger('click')
+  await image.get('img').trigger('load')
+  await flushPromises()
+  expect(image.attributes('data-state')).toBe('loaded')
+  expect(observe).not.toHaveBeenCalled()
+})
+
+test('缓存页面离开时取消立即加载的请求，返回时只恢复未完成的封面', async () => {
+  mocks.reader.available = true
+  mocks.reader.api.getBlob.mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  }))
+  const active = ref(true)
+  const page = {
+    setup: () => () => h('div', [
+      h(LoadableImage, { src: 'data:image/png;base64,YQ==', alt: '主封面', eager: true }),
+      h(LoadableImage, { src: cover('a.test'), alt: '相关作品', albumCover: true, eager: true }),
+    ]),
+  }
+  const wrapper = mount({
+    setup: () => () => h(KeepAlive, null, () => active.value ? h(page) : null),
+  })
+  await flushPromises()
+  const main = wrapper.get('img')
+  await main.trigger('load')
+  await flushPromises()
+  const calls = mocks.reader.api.getBlob.mock.calls
+  expect(calls).toHaveLength(1)
+  active.value = false
+  await flushPromises()
+  expect(calls[0][1].signal.aborted).toBe(true)
+  active.value = true
+  await flushPromises()
+  expect(wrapper.get('img').element).toBe(main.element)
+  expect(calls).toHaveLength(2)
+  expect(calls[1][1].signal.aborted).toBe(false)
+  wrapper.unmount()
+  await flushPromises()
+  expect(calls[1][1].signal.aborted).toBe(true)
+})
+
 test('另一标签页切线后，本页下一张首载和失败封面的手动重试都使用新线路', async () => {
   mocks.route.mockResolvedValue({ imageRouteMode: 'manual', imageRouteHost: 'a.test', albumCoverHost: 'a.test' })
   mocks.listen.mockResolvedValue({ remove: vi.fn() })

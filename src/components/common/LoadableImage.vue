@@ -3,7 +3,7 @@
     ref="container"
     class="loadable-image"
     :data-state="state"
-    :aria-busy="visible && state === 'pending' && !!currentSrc"
+    :aria-busy="foreground && state === 'pending' && !!currentSrc"
   >
     <img
       v-if="frame"
@@ -30,17 +30,27 @@
 </template>
 
 <script lang="ts">
-// 所有实例共同观察实际占位元素，滚动容器的裁剪也计入可见范围。
+// 按可见性加载的实例共同观察实际占位元素，滚动容器的裁剪也计入可见范围。
 const visibilityHandlers = new WeakMap<Element, (visible: boolean) => void>()
 let observer: IntersectionObserver
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { useImageLoadRequest } from '@/composables/useImagePreloadWindow'
-import { getRuntime } from '@/runtime/runtimeContext'
-import { checkImageRequest, imageAbortReason } from '@/runtime/imageRequest'
-import { readSharedImage } from '@/services/SharedImageRead'
+import {
+  computed,
+  nextTick,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
+import {useImageLoadRequest} from '@/composables/useImagePreloadWindow'
+import {getRuntime} from '@/runtime/runtimeContext'
+import {checkImageRequest, imageAbortReason} from '@/runtime/imageRequest'
+import {readSharedImage} from '@/services/SharedImageRead'
 import {
   getImageRouteHosts,
   isImageHostDisabled,
@@ -50,7 +60,7 @@ import {
   recordImageHostFailure,
   rememberImageHost,
 } from '@/services/ImageRoutePreference'
-import { initialImageRouteRead, SettingsStore } from '@/services/SettingsService'
+import {initialImageRouteRead, SettingsStore} from '@/services/SettingsService'
 
 const props = defineProps<{
   src: string
@@ -60,11 +70,14 @@ const props = defineProps<{
   albumCover?: boolean
   /** 在所属预加载列表中的连续序号，跨页按当前展示顺序计算。 */
   preloadIndex?: number
+  /** 不等待可见性，组件挂载后立即开始加载。 */
+  eager?: boolean
   referrerpolicy?: ReferrerPolicy
 }>()
 const emit = defineEmits<{ loaded: [url: string] }>()
 const container = ref<HTMLElement>()
-const visible = ref(false)
+// 立即加载的图片按页面激活状态判断，其他图片按是否进入视口判断。
+const foreground = ref(false)
 const retry = ref(0)
 const primaryFailed = ref(false)
 const currentSrc = computed(() => {
@@ -74,7 +87,7 @@ const currentSrc = computed(() => {
 const state = ref<'pending' | 'loaded' | 'failed' | 'deferred'>('pending')
 const requested = useImageLoadRequest(
   () => props.preloadIndex,
-  visible,
+  foreground,
   () => !!currentSrc.value && state.value === 'pending',
 )
 const frame = shallowRef<{ id: number; url: string; loaded: () => void; failed: () => void }>()
@@ -94,7 +107,7 @@ function clearFrame() {
 
 function failSource() {
   // 屏外失败先让出预加载名额，真正进入视口时再按当前线路完整尝试一次。
-  if (!visible.value && requested.value) {
+  if (!foreground.value && requested.value) {
     state.value = 'deferred'
     return
   }
@@ -109,7 +122,7 @@ async function display(url: string, signal: AbortSignal) {
   try {
     await new Promise<void>((resolve, reject) => {
       cancel = () => reject(imageAbortReason(signal))
-      signal.addEventListener('abort', cancel, { once: true })
+      signal.addEventListener('abort', cancel, {once: true})
       frame.value = {
         id: ++frameId,
         url,
@@ -124,7 +137,7 @@ async function display(url: string, signal: AbortSignal) {
 
 async function load(src: string, signal: AbortSignal) {
   // 先让同批可见图片发出请求，后台预加载不抢占首屏的传输顺序。
-  if (!visible.value) {
+  if (!foreground.value) {
     await nextTick()
     if (signal.aborted) return
   }
@@ -166,7 +179,7 @@ async function load(src: string, signal: AbortSignal) {
     const request = new AbortController()
     let attempt = request.signal
     const cancel = () => request.abort()
-    signal.addEventListener('abort', cancel, { once: true })
+    signal.addEventListener('abort', cancel, {once: true})
     const timer = setTimeout(
       () => request.abort(new DOMException('图片加载超时', 'TimeoutError')),
       timeoutMs,
@@ -179,13 +192,13 @@ async function load(src: string, signal: AbortSignal) {
         blob = await readSharedImage(
           url,
           request.signal,
-          (sharedSignal) => reader.api.getBlob(url, { signal: sharedSignal, timeoutMs }),
+          (sharedSignal) => reader.api.getBlob(url, {signal: sharedSignal, timeoutMs}),
           (sharedSignal) => {
             attempt = sharedSignal
           },
         )
       } else if (!remote && ['http:', 'https:'].includes(address.protocol)) {
-        const response = await fetch(url, { signal: request.signal })
+        const response = await fetch(url, {signal: request.signal})
         if (!response.ok) throw new Error(`读取图片失败：HTTP ${response.status}`)
         blob = await response.blob()
       }
@@ -228,7 +241,7 @@ watch(
   () => {
     primaryFailed.value = false
   },
-  { flush: 'sync' },
+  {flush: 'sync'},
 )
 watch(
   [currentSrc, requested, retry],
@@ -257,25 +270,35 @@ watch(
     })
     void load(src, controller.signal)
   },
-  { immediate: true },
+  {immediate: true},
 )
 
-onMounted(() => {
-  observer ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) visibilityHandlers.get(entry.target)?.(entry.isIntersecting)
+if (props.eager) {
+  const activate = () => {
+    foreground.value = true
+  }
+  onMounted(activate)
+  onActivated(activate)
+  onDeactivated(() => {
+    foreground.value = false
   })
-  visibilityHandlers.set(container.value!, (shown) => {
-    visible.value = shown
-    if (shown && state.value === 'deferred') retry.value++
+} else {
+  onMounted(() => {
+    observer ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) visibilityHandlers.get(entry.target)?.(entry.isIntersecting)
+    })
+    visibilityHandlers.set(container.value!, (shown) => {
+      foreground.value = shown
+      if (shown && state.value === 'deferred') retry.value++
+    })
+    observer.observe(container.value!)
   })
-  observer.observe(container.value!)
-})
-onBeforeUnmount(() => {
-  visible.value = false
-  observer.unobserve(container.value!)
-  visibilityHandlers.delete(container.value!)
-  clearFrame()
-})
+  onBeforeUnmount(() => {
+    observer.unobserve(container.value!)
+    visibilityHandlers.delete(container.value!)
+  })
+}
+onBeforeUnmount(clearFrame)
 </script>
 
 <style scoped>
@@ -285,6 +308,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   vertical-align: middle;
 }
+
 .loadable-image img {
   display: block;
   width: 100%;
@@ -292,9 +316,11 @@ onBeforeUnmount(() => {
   object-fit: inherit;
   object-position: inherit;
 }
+
 .pending {
   visibility: hidden;
 }
+
 .loadable-image[aria-busy='true']::before {
   content: '';
   position: absolute;
@@ -305,6 +331,7 @@ onBeforeUnmount(() => {
   background: var(--jq-loading-image-wash);
   pointer-events: none;
 }
+
 .image-retry {
   position: absolute;
   top: 0;

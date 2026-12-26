@@ -181,6 +181,7 @@
                 :alt="related.title"
                 class="related-cover"
                 album-cover
+                eager
               />
             </div>
             <p class="related-title">{{ related.title }}</p>
